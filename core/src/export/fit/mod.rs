@@ -267,21 +267,79 @@ pub fn write_fit(
     options: &FitOptions,
     w: &mut impl io::Write,
 ) -> Result<(), FitExportError> {
-    let fixes = collect_fixes(handle);
-    if fixes.is_empty() {
+    let part = FitPart { handle, laps: options.laps.clone() };
+    write_fit_merged(&[part], options.sport, w).map(|_| ())
+}
+
+/// One session's share of a merged FIT activity ([`write_fit_merged`]).
+pub struct FitPart<'a> {
+    /// The session to read GPS and heart rate from.
+    pub handle: &'a SessionHandle,
+    /// Its laps, or `None` for one lap over the whole session.
+    pub laps: Option<Vec<FitLap>>,
+}
+
+/// What [`write_fit_merged`] wrote.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FitMergeReport {
+    /// Indices into the `parts` argument of sessions left out because they
+    /// have no GPS fixes, ascending.
+    pub skipped: Vec<usize>,
+    /// Lap messages written (a part without laps counts as one).
+    pub laps: u16,
+}
+
+/// Write several sessions as ONE FIT activity to `w` (TASKS "FIT export of
+/// several sessions merged into one activity", Isaac 2026-11-08): records and
+/// laps concatenated in time order, one `session` message over all of them.
+///
+/// - Parts are ordered by their first GPS fix, whatever order they come in.
+/// - Distance (metres) accumulates across parts; the gap from one part's last
+///   fix to the next part's first adds nothing (the rider was not logged there).
+/// - A fix at or before the last written fix's time is dropped, so records
+///   stay strictly time-ordered when sessions overlap.
+/// - Elapsed time is wall clock, first fix to last; timer time is the sum of
+///   the parts' own spans (the gaps between sessions are not riding).
+/// - A part with no GPS fixes is skipped and listed in
+///   [`FitMergeReport::skipped`].
+///
+/// Returns [`FitExportError::NoGpsData`] when no part has GPS fixes.
+pub fn write_fit_merged(
+    parts: &[FitPart<'_>],
+    sport: FitSport,
+    w: &mut impl io::Write,
+) -> Result<FitMergeReport, FitExportError> {
+    // Per part with fixes: (index into `parts`, fixes, hr), in time order.
+    let mut skipped = Vec::new();
+    let mut prepared: Vec<(usize, Vec<Fix>, HrSeries)> = Vec::with_capacity(parts.len());
+    for (i, part) in parts.iter().enumerate() {
+        let fixes = collect_fixes(part.handle);
+        if fixes.is_empty() {
+            skipped.push(i);
+            continue;
+        }
+        let hr = collect_hr(part.handle, part.handle.metadata().timestamp_utc_ms);
+        prepared.push((i, fixes, hr));
+    }
+    if prepared.is_empty() {
         return Err(FitExportError::NoGpsData);
     }
-    let session_start_ms = handle.metadata().timestamp_utc_ms;
-    let hr = collect_hr(handle, session_start_ms);
+    prepared.sort_by_key(|(_, fixes, _)| fixes[0].epoch_ms);
 
-    let has_alt = fixes.iter().any(|f| f.alt_m.is_some());
-    let has_speed = fixes.iter().any(|f| f.speed_kmh.is_some());
-    let has_hr = !hr.wall_ms.is_empty();
+    let has_alt = prepared.iter().any(|(_, f, _)| f.iter().any(|x| x.alt_m.is_some()));
+    let has_speed = prepared.iter().any(|(_, f, _)| f.iter().any(|x| x.speed_kmh.is_some()));
+    let has_hr = prepared.iter().any(|(_, _, hr)| !hr.wall_ms.is_empty());
 
     let mut fw = FitWriter::new();
 
-    let first_ts = fit_timestamp(fixes.first().unwrap().epoch_ms);
-    let last_ts = fit_timestamp(fixes.last().unwrap().epoch_ms);
+    let first_ms = prepared[0].1[0].epoch_ms;
+    let last_ms = prepared
+        .iter()
+        .map(|(_, f, _)| f.last().unwrap().epoch_ms)
+        .max()
+        .unwrap();
+    let first_ts = fit_timestamp(first_ms);
+    let last_ts = fit_timestamp(last_ms);
 
     write_file_id(&mut fw, first_ts);
     write_device_info(&mut fw);
@@ -306,40 +364,51 @@ pub fn write_fit(
 
     // ---- record data ----
     let mut cumulative_m = 0.0f64;
-    let mut prev: Option<&Fix> = None;
+    let mut last_written_ms: Option<i64> = None;
     let mut hr_values: Vec<u8> = Vec::new();
-    for fix in &fixes {
-        if let Some(p) = prev {
-            cumulative_m += haversine_m(p.lat_deg, p.lon_deg, fix.lat_deg, fix.lon_deg);
-        }
-        fw.data_header(0);
-        fw.push_u32(fit_timestamp(fix.epoch_ms));
-        fw.push_i32(to_semicircles(fix.lat_deg));
-        fw.push_i32(to_semicircles(fix.lon_deg));
-        fw.push_u32((cumulative_m * 100.0).round().clamp(0.0, u32::MAX as f64) as u32);
-        if has_alt {
-            fw.push_u16(fix.alt_m.map(altitude_stored).unwrap_or(U16_INVALID));
-        }
-        if has_speed {
-            fw.push_u16(fix.speed_kmh.map(speed_stored).unwrap_or(U16_INVALID));
-        }
-        if has_hr {
-            let bpm = hr.at(fix.epoch_ms);
-            if let Some(b) = bpm {
-                hr_values.push(b);
+    let mut total_timer_s = 0.0f64;
+    for (_, fixes, hr) in &prepared {
+        total_timer_s +=
+            (fixes.last().unwrap().epoch_ms - fixes[0].epoch_ms).max(0) as f64 / 1000.0;
+        // Restarts per part: no distance across the gap from the previous part.
+        let mut prev: Option<&Fix> = None;
+        for fix in fixes {
+            if last_written_ms.is_some_and(|t| fix.epoch_ms <= t) {
+                continue; // overlaps the previous part, or not ascending
             }
-            fw.push_u8(bpm.unwrap_or(U8_INVALID));
+            if let Some(p) = prev {
+                cumulative_m += haversine_m(p.lat_deg, p.lon_deg, fix.lat_deg, fix.lon_deg);
+            }
+            fw.data_header(0);
+            fw.push_u32(fit_timestamp(fix.epoch_ms));
+            fw.push_i32(to_semicircles(fix.lat_deg));
+            fw.push_i32(to_semicircles(fix.lon_deg));
+            fw.push_u32((cumulative_m * 100.0).round().clamp(0.0, u32::MAX as f64) as u32);
+            if has_alt {
+                fw.push_u16(fix.alt_m.map(altitude_stored).unwrap_or(U16_INVALID));
+            }
+            if has_speed {
+                fw.push_u16(fix.speed_kmh.map(speed_stored).unwrap_or(U16_INVALID));
+            }
+            if has_hr {
+                let bpm = hr.at(fix.epoch_ms);
+                if let Some(b) = bpm {
+                    hr_values.push(b);
+                }
+                fw.push_u8(bpm.unwrap_or(U8_INVALID));
+            }
+            prev = Some(fix);
+            last_written_ms = Some(fix.epoch_ms);
         }
-        prev = Some(fix);
     }
 
     let total_distance_m = cumulative_m;
-    let total_elapsed_s =
-        (fixes.last().unwrap().epoch_ms - fixes.first().unwrap().epoch_ms).max(0) as f64 / 1000.0;
+    let total_elapsed_s = (last_ms - first_ms).max(0) as f64 / 1000.0;
 
     // average / max speed in m/s over fixes that reported speed (km/h ÷ 3.6).
-    let speeds_mps: Vec<f64> = fixes
+    let speeds_mps: Vec<f64> = prepared
         .iter()
+        .flat_map(|(_, f, _)| f.iter())
         .filter_map(|f| f.speed_kmh)
         .map(|kmh| kmh / 3.6)
         .collect();
@@ -359,22 +428,27 @@ pub fn write_fit(
     };
     let max_hr = hr_values.iter().copied().max();
 
-    // ---- laps ----
-    let lap_specs: Vec<LapSpec> = match &options.laps {
-        Some(laps) if !laps.is_empty() => laps
-            .iter()
-            .map(|l| LapSpec {
+    // ---- laps: each part's own, or one over the part; then time order ----
+    let mut lap_specs: Vec<LapSpec> = Vec::new();
+    for (i, fixes, _) in &prepared {
+        match &parts[*i].laps {
+            Some(laps) if !laps.is_empty() => lap_specs.extend(laps.iter().map(|l| LapSpec {
                 start_ms: l.start_ms,
                 end_ms: l.end_ms,
                 elapsed_s: l.elapsed_ms.max(0) as f64 / 1000.0,
-            })
-            .collect(),
-        _ => vec![LapSpec {
-            start_ms: fixes.first().unwrap().epoch_ms,
-            end_ms: fixes.last().unwrap().epoch_ms,
-            elapsed_s: total_elapsed_s,
-        }],
-    };
+            })),
+            _ => {
+                let (s, e) = (fixes[0].epoch_ms, fixes.last().unwrap().epoch_ms);
+                lap_specs.push(LapSpec {
+                    start_ms: s,
+                    end_ms: e,
+                    elapsed_s: (e - s).max(0) as f64 / 1000.0,
+                });
+            }
+        }
+    }
+    lap_specs.sort_by_key(|l| l.start_ms);
+    lap_specs.truncate(u16::MAX as usize);
     let num_laps = lap_specs.len() as u16;
     for (i, spec) in lap_specs.iter().enumerate() {
         write_lap(&mut fw, i as u16, spec);
@@ -385,19 +459,20 @@ pub fn write_fit(
         first_ts,
         last_ts,
         total_elapsed_s,
+        total_timer_s,
         total_distance_m,
-        options.sport,
+        sport,
         num_laps,
         avg_speed_mps,
         max_speed_mps,
         avg_hr,
         max_hr,
     );
-    write_activity(&mut fw, last_ts, total_elapsed_s);
+    write_activity(&mut fw, last_ts, total_timer_s);
 
     let bytes = fw.finish();
     w.write_all(&bytes)?;
-    Ok(())
+    Ok(FitMergeReport { skipped, laps: num_laps })
 }
 
 fn write_file_id(fw: &mut FitWriter, time_created: u32) {
@@ -464,6 +539,7 @@ fn write_session(
     first_ts: u32,
     last_ts: u32,
     total_elapsed_s: f64,
+    total_timer_s: f64,
     total_distance_m: f64,
     sport: FitSport,
     num_laps: u16,
@@ -497,8 +573,9 @@ fn write_session(
     fw.push_u32(last_ts);
     fw.push_u32(first_ts);
     let elapsed = (total_elapsed_s * 1000.0).round().clamp(0.0, u32::MAX as f64) as u32;
+    let timer = (total_timer_s * 1000.0).round().clamp(0.0, u32::MAX as f64) as u32;
     fw.push_u32(elapsed);
-    fw.push_u32(elapsed);
+    fw.push_u32(timer);
     fw.push_u32((total_distance_m * 100.0).round().clamp(0.0, u32::MAX as f64) as u32);
     fw.push_enum(sport.enum_value());
     fw.push_enum(0); // sub_sport: generic
@@ -813,5 +890,119 @@ mod tests {
         let records = fitparser::from_bytes(&buf).expect("valid FIT file");
         let lap_count = records.iter().filter(|d| d.kind() == MesgNum::Lap).count();
         assert_eq!(lap_count, 2);
+    }
+
+    /// GPS-only handle: one fix per epoch, latitudes stepping north from `lat0`.
+    fn gps_handle(lat0: f64, epochs_ms: Vec<f64>) -> SessionHandle {
+        let n = epochs_ms.len();
+        handle_with(vec![
+            fixed("GPS_Latitude", (0..n).map(|i| lat0 + i as f64 * 0.001).collect()),
+            fixed("GPS_Longitude", vec![-1.0; n]),
+            fixed("GPS_EpochMs", epochs_ms),
+        ])
+    }
+
+    /// The value of field `name` in the one `session` message.
+    fn session_field(buf: &[u8], name: &str) -> fitparser::Value {
+        use fitparser::profile::MesgNum;
+        let records = fitparser::from_bytes(buf).expect("valid FIT file");
+        let session = records.iter().find(|d| d.kind() == MesgNum::Session).expect("session message");
+        session.fields().iter().find(|f| f.name() == name).expect(name).value().clone()
+    }
+
+    #[test]
+    fn write_fit_merged_two_sessions_given_out_of_order_records_in_time_order_one_session_laps_from_both() {
+        // Arrange — the later ride first; 10 s each, 100 s apart; the early one has two laps.
+        let late = gps_handle(46.0, vec![1_700_000_100_000.0, 1_700_000_110_000.0]);
+        let early = gps_handle(45.0, vec![1_700_000_000_000.0, 1_700_000_010_000.0]);
+        let early_laps = vec![
+            FitLap { start_ms: 1_700_000_000_000, end_ms: 1_700_000_005_000, elapsed_ms: 5_000 },
+            FitLap { start_ms: 1_700_000_005_000, end_ms: 1_700_000_010_000, elapsed_ms: 5_000 },
+        ];
+        let parts = [FitPart { handle: &late, laps: None }, FitPart { handle: &early, laps: Some(early_laps) }];
+        let mut buf = Vec::new();
+
+        // Act
+        let report = write_fit_merged(&parts, FitSport::Cycling, &mut buf).unwrap();
+
+        // Assert
+        use fitparser::profile::MesgNum;
+        let records = fitparser::from_bytes(&buf).expect("valid FIT file");
+        let times: Vec<String> = records
+            .iter()
+            .filter(|d| d.kind() == MesgNum::Record)
+            .map(|d| d.fields().iter().find(|f| f.name() == "timestamp").unwrap().value().to_string())
+            .collect();
+        let mut sorted = times.clone();
+        sorted.sort();
+        assert_eq!(times.len(), 4);
+        assert_eq!(times, sorted);
+        assert_eq!(records.iter().filter(|d| d.kind() == MesgNum::Session).count(), 1);
+        assert_eq!(records.iter().filter(|d| d.kind() == MesgNum::Lap).count(), 3);
+        assert_eq!(report, FitMergeReport { skipped: vec![], laps: 3 });
+    }
+
+    #[test]
+    fn write_fit_merged_a_gap_between_sessions_distance_skips_the_gap_and_timer_skips_the_wait() {
+        // Arrange — two rides of 0.001° north each (~111 m), 1° apart, 100 s apart.
+        let a = gps_handle(45.0, vec![1_700_000_000_000.0, 1_700_000_010_000.0]);
+        let b = gps_handle(46.0, vec![1_700_000_100_000.0, 1_700_000_110_000.0]);
+        let parts = [FitPart { handle: &a, laps: None }, FitPart { handle: &b, laps: None }];
+        let mut buf = Vec::new();
+
+        // Act
+        write_fit_merged(&parts, FitSport::Cycling, &mut buf).unwrap();
+
+        // Assert — ~222 m, not the ~111 km between the rides; 110 s elapsed, 20 s timer.
+        let dist = match session_field(&buf, "total_distance") { fitparser::Value::Float64(v) => v, v => panic!("{v:?}") };
+        assert!((dist - 222.4).abs() < 1.0, "distance {dist}");
+        let elapsed = match session_field(&buf, "total_elapsed_time") { fitparser::Value::Float64(v) => v, v => panic!("{v:?}") };
+        let timer = match session_field(&buf, "total_timer_time") { fitparser::Value::Float64(v) => v, v => panic!("{v:?}") };
+        assert_eq!((elapsed, timer), (110.0, 20.0));
+    }
+
+    #[test]
+    fn write_fit_merged_overlapping_sessions_no_record_goes_back_in_time() {
+        // Arrange — b starts inside a.
+        let a = gps_handle(45.0, vec![1_700_000_000_000.0, 1_700_000_010_000.0, 1_700_000_020_000.0]);
+        let b = gps_handle(45.0, vec![1_700_000_015_000.0, 1_700_000_025_000.0]);
+        let parts = [FitPart { handle: &a, laps: None }, FitPart { handle: &b, laps: None }];
+        let mut buf = Vec::new();
+
+        // Act
+        write_fit_merged(&parts, FitSport::Cycling, &mut buf).unwrap();
+
+        // Assert — a's three fixes, then only b's fix after a's end.
+        use fitparser::profile::MesgNum;
+        let records = fitparser::from_bytes(&buf).expect("valid FIT file");
+        assert_eq!(records.iter().filter(|d| d.kind() == MesgNum::Record).count(), 4);
+    }
+
+    #[test]
+    fn write_fit_merged_one_session_without_gps_skipped_and_reported() {
+        // Arrange
+        let a = gps_handle(45.0, vec![1_700_000_000_000.0, 1_700_000_010_000.0]);
+        let none = handle_with(vec![fixed("HR_BPM", vec![140.0])]);
+        let parts = [FitPart { handle: &none, laps: None }, FitPart { handle: &a, laps: None }];
+        let mut buf = Vec::new();
+
+        // Act
+        let report = write_fit_merged(&parts, FitSport::Cycling, &mut buf).unwrap();
+
+        // Assert
+        assert_eq!(report, FitMergeReport { skipped: vec![0], laps: 1 });
+        assert!(fitparser::from_bytes(&buf).is_ok());
+    }
+
+    #[test]
+    fn write_fit_merged_no_session_has_gps_no_gps_error() {
+        // Arrange
+        let none = handle_with(vec![fixed("HR_BPM", vec![140.0])]);
+
+        // Act
+        let result = write_fit_merged(&[FitPart { handle: &none, laps: None }], FitSport::Cycling, &mut Vec::new());
+
+        // Assert
+        assert!(matches!(result, Err(FitExportError::NoGpsData)));
     }
 }

@@ -9,7 +9,7 @@ mod csv;
 pub mod fit;
 mod json;
 
-pub use fit::{write_fit, FitExportError, FitLap, FitOptions, FitSport};
+pub use fit::{write_fit, write_fit_merged, FitExportError, FitLap, FitMergeReport, FitOptions, FitPart, FitSport};
 
 use std::borrow::Cow;
 use std::fmt;

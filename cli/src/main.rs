@@ -28,7 +28,7 @@ use std::process::ExitCode;
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
 use serde_json::{json, Value};
 
-use idl_rs::export::{self, ExportFormat, ExportOptions, FitLap, FitOptions, FitSport};
+use idl_rs::export::{self, ExportFormat, ExportOptions, FitLap, FitPart, FitSport};
 use idl_rs::fft::{Averaging, Detrend, FftWindow, Scaling};
 use idl_rs::laps::model::Lap;
 use idl_rs::math::MathLapContext;
@@ -205,11 +205,13 @@ enum Command {
         format: OutFormat,
     },
     /// Convert a session to a Garmin FIT activity file (GPS + speed + altitude
-    /// + heart rate) for Strava / Garmin Connect upload.
+    /// + heart rate) for Strava / Garmin Connect upload. Several files make one
+    /// activity: records and laps in time order, one session over all of them.
     Fit {
-        /// Path to an `.idl0` log file.
-        file: PathBuf,
-        /// Output `.fit` file. Defaults to the input path with a `.fit` extension.
+        /// Path to one or more `.idl0` log files.
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        /// Output `.fit` file. Defaults to the first input path with a `.fit` extension.
         #[arg(short, long)]
         output: Option<PathBuf>,
         /// Activity sport classification.
@@ -498,11 +500,11 @@ fn main() -> ExitCode {
             ),
         ),
         Command::Fit {
-            file,
+            files,
             output,
             sport,
             track,
-        } => emit_bulk("fit", cmd_fit(&file, output, sport, track.as_deref())),
+        } => emit_bulk("fit", cmd_fit(&files, output, sport, track.as_deref())),
         Command::Recover {
             device,
             output,
@@ -929,45 +931,52 @@ fn cmd_math(
     Ok(())
 }
 
-/// `fit` — convert a session to a Garmin FIT activity file.
+/// `fit` — convert one or more sessions to a single Garmin FIT activity file.
 fn cmd_fit(
-    file: &Path,
+    files: &[PathBuf],
     output: Option<PathBuf>,
     sport: SportArg,
     track: Option<&Path>,
 ) -> Result<(), CliError> {
-    let handle = load(file)?;
-    let laps = match track {
+    let track = match track {
         Some(track_path) => {
             let t = track_artifact::read_track(track_path)?;
             t.timing.as_ref().ok_or_else(|| no_timing_error(&t.name, track_path))?; // laps need gates
-            let detected = t.laps(&handle);
-            Some(
-                detected
+            Some(t)
+        }
+        None => None,
+    };
+    let handles = files.iter().map(|f| load(f)).collect::<Result<Vec<_>, _>>()?;
+    let parts: Vec<FitPart> = handles
+        .iter()
+        .map(|handle| FitPart {
+            handle,
+            laps: track.as_ref().map(|t| {
+                t.laps(handle)
                     .iter()
                     .map(|l| FitLap {
                         start_ms: l.start_ms,
                         end_ms: l.end_ms,
                         elapsed_ms: l.lap_time_ms,
                     })
-                    .collect(),
-            )
-        }
-        None => None,
-    };
-    let out_path = output.unwrap_or_else(|| default_fit_output(file));
-    let opts = FitOptions {
-        sport: sport.into(),
-        laps,
-    };
+                    .collect()
+            }),
+        })
+        .collect();
+    let out_path = output.unwrap_or_else(|| default_fit_output(&files[0]));
     let f = File::create(&out_path)
         .map_err(|e| CliError::io(format!("cannot write {}: {e}", out_path.display())))?;
     let mut wtr = BufWriter::new(f);
-    export::write_fit(&handle, &opts, &mut wtr)?;
+    let report = export::write_fit_merged(&parts, sport.into(), &mut wtr)?;
     wtr.flush()
         .map_err(|e| CliError::io(format!("cannot write {}: {e}", out_path.display())))?;
-    eprintln!("wrote {}", out_path.display());
-    warn_if_truncated(&handle.metadata());
+    for &i in &report.skipped {
+        eprintln!("skipped {} (no GPS fixes)", files[i].display());
+    }
+    eprintln!("wrote {} ({} laps)", out_path.display(), report.laps);
+    for handle in &handles {
+        warn_if_truncated(&handle.metadata());
+    }
     Ok(())
 }
 
