@@ -36,6 +36,55 @@ pub const CATALOG_SCHEMA_VERSION: i64 = 2;
 /// catalog's rows are not carried) side by side.
 static STALE_CATALOG_REBUILD: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+/// The process's listener for changes to the live catalog, set once by
+/// [`set_change_listener`].
+static CHANGE_LISTENER: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>> = std::sync::OnceLock::new();
+
+/// Registers `listener`, called after every committed transaction that
+/// changed rows of a live `<data>/catalog.sqlite` opened through
+/// [`open_catalog`] in this process, and after a rebuild swaps a new
+/// catalog in. It runs on the committing thread, inside SQLite's commit
+/// hook: it must not touch the catalog and should only signal (a flag, a
+/// channel send) for work done elsewhere. A burst of commits calls it once
+/// per commit, so a consumer that does more than signal debounces. Writes
+/// made by another process are not seen. Returns `false`, leaving the first
+/// listener in place, when one is already set.
+pub fn set_change_listener(listener: impl Fn() + Send + Sync + 'static) -> bool {
+    CHANGE_LISTENER.set(Box::new(listener)).is_ok()
+}
+
+/// Calls the [`set_change_listener`] listener, if any.
+fn notify_changed() {
+    if let Some(listener) = CHANGE_LISTENER.get() {
+        listener();
+    }
+}
+
+/// Installs the hooks that call `notify` ([`notify_changed`] for a live
+/// catalog) when a transaction on `conn` commits after changing at least
+/// one row. A transaction that changes nothing (a read, an `UPDATE`
+/// matching no row) or rolls back calls nothing, so a reader that reloads
+/// on the signal cannot set off another one. Rows are seen through SQLite's
+/// update hook, which misses `WITHOUT ROWID` tables and an unconditional
+/// `DELETE FROM t` (the truncate optimisation): the catalog has neither,
+/// and a delete of every row is written `DELETE FROM t WHERE 1`.
+fn watch_changes(conn: &Connection, notify: impl Fn() + Send + 'static) -> Result<(), CatalogError> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    let changed = Arc::new(AtomicBool::new(false));
+    let on_update = Arc::clone(&changed);
+    conn.update_hook(Some(move |_: rusqlite::hooks::Action, _: &str, _: &str, _: i64| on_update.store(true, Ordering::Relaxed)))?;
+    let on_commit = Arc::clone(&changed);
+    conn.commit_hook(Some(move || {
+        if on_commit.swap(false, Ordering::Relaxed) {
+            notify();
+        }
+        false
+    }))?;
+    conn.rollback_hook(Some(move || changed.store(false, Ordering::Relaxed)))?;
+    Ok(())
+}
+
 /// Discriminant for [`CatalogError`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CatalogErrorKind {
@@ -201,6 +250,9 @@ pub fn open_catalog(path: &Path) -> Result<Connection, CatalogError> {
                 != CATALOG_SCHEMA_VERSION)
         })?;
         return open_catalog(path);
+    }
+    if live {
+        watch_changes(&conn, notify_changed)?;
     }
     Ok(conn)
 }
@@ -462,6 +514,7 @@ pub fn rebuild_catalog_with_progress(
     // brand-new catalog.sqlite could otherwise be replayed against it.
     let _ = std::fs::remove_file(data_root.join("catalog.sqlite-wal"));
     let _ = std::fs::remove_file(data_root.join("catalog.sqlite-shm"));
+    notify_changed();
 
     Ok(report)
 }
@@ -1242,6 +1295,70 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("idl-rs-test-{}", Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    /// An in-memory table under [`watch_changes`], counting its notifications.
+    fn watched() -> (Connection, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE t (x INTEGER)").unwrap();
+        let count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counter = std::sync::Arc::clone(&count);
+        watch_changes(&conn, move || {
+            counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        })
+        .unwrap();
+        (conn, count)
+    }
+
+    #[test]
+    fn watch_changes_a_committed_insert_notifies_once() {
+        // Arrange
+        let (conn, count) = watched();
+
+        // Act
+        conn.execute_batch("BEGIN; INSERT INTO t VALUES (1); INSERT INTO t VALUES (2); COMMIT;").unwrap();
+
+        // Assert
+        assert_eq!(count.load(std::sync::atomic::Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn watch_changes_reads_and_empty_writes_do_not_notify() {
+        // Arrange
+        let (conn, count) = watched();
+
+        // Act
+        let _: i64 = conn.query_row("SELECT COUNT(*) FROM t", [], |r| r.get(0)).unwrap();
+        conn.execute("UPDATE t SET x = 2 WHERE x = 1", []).unwrap();
+
+        // Assert
+        assert_eq!(count.load(std::sync::atomic::Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn watch_changes_a_rolled_back_change_does_not_notify_later() {
+        // Arrange
+        let (conn, count) = watched();
+        conn.execute_batch("BEGIN; INSERT INTO t VALUES (1); ROLLBACK;").unwrap();
+
+        // Act
+        conn.execute("UPDATE t SET x = 2 WHERE x = 1", []).unwrap();
+
+        // Assert
+        assert_eq!(count.load(std::sync::atomic::Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn watch_changes_a_delete_notifies() {
+        // Arrange
+        let (conn, count) = watched();
+        conn.execute("INSERT INTO t VALUES (1)", []).unwrap();
+
+        // Act
+        conn.execute("DELETE FROM t WHERE x = 1", []).unwrap();
+
+        // Assert
+        assert_eq!(count.load(std::sync::atomic::Ordering::Relaxed), 2);
     }
 
     #[test]
