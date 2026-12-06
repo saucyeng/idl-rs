@@ -1247,14 +1247,14 @@ pub fn upsert_workbook(conn: &Connection, row: &WorkbookSummary) -> Result<(), C
 /// metadata for `updated_at_ms` (mtime) and `size_bytes`, and upserts the
 /// row. `file_name` is the file's own stem, not anything from the front
 /// matter (C4 §2: `file_name` names the file; `id`/`name` come from inside
-/// it). Returns the failure's message on a parse error — the caller
+/// it). Returns why on a read, parse or write failure — the caller
 /// ([`rebuild_catalog`]'s step 6) reports and skips, it does not abort the
 /// scan (CLAUDE.md §5).
-fn index_workbook_file(conn: &Connection, path: &Path) -> Result<(), String> {
-    let markdown = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
-    let (front_matter, _) = parse_front_matter(&markdown).map_err(|e| e.to_string())?;
+fn index_workbook_file(conn: &Connection, path: &Path) -> Result<(), IndexWorkbookError> {
+    let markdown = std::fs::read_to_string(path).map_err(IndexWorkbookError::Io)?;
+    let (front_matter, _) = parse_front_matter(&markdown).map_err(IndexWorkbookError::FrontMatter)?;
     let file_name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_string();
-    let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
+    let meta = std::fs::metadata(path).map_err(IndexWorkbookError::Io)?;
     let row = WorkbookSummary {
         workbook_id: front_matter.id,
         file_name,
@@ -1262,7 +1262,28 @@ fn index_workbook_file(conn: &Connection, path: &Path) -> Result<(), String> {
         updated_at_ms: file_mtime_ms(&meta),
         size_bytes: meta.len(),
     };
-    upsert_workbook(conn, &row).map_err(|e| e.to_string())
+    upsert_workbook(conn, &row).map_err(IndexWorkbookError::Catalog)
+}
+
+/// Why [`index_workbook_file`] failed; `Display` is the text `rebuild_catalog`
+/// puts in `report.skipped`.
+enum IndexWorkbookError {
+    /// The file could not be read or stat-ed.
+    Io(std::io::Error),
+    /// The front matter did not parse.
+    FrontMatter(idl_rs::workbook::v3::error::WorkbookError),
+    /// The catalog row could not be written.
+    Catalog(CatalogError),
+}
+
+impl fmt::Display for IndexWorkbookError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            IndexWorkbookError::Io(e) => write!(f, "{e}"),
+            IndexWorkbookError::FrontMatter(e) => write!(f, "{e}"),
+            IndexWorkbookError::Catalog(e) => write!(f, "{e}"),
+        }
+    }
 }
 
 fn io_err(e: std::io::Error) -> CatalogError {

@@ -535,10 +535,10 @@ pub fn fold_in(
                 }
                 FoldResult { path: entry.path.clone(), outcome, error: None, source_removed, warnings }
             }
-            Err(message) => FoldResult {
+            Err(e) => FoldResult {
                 path: entry.path.clone(),
                 outcome: FoldOutcome::Failed,
-                error: Some(message),
+                error: Some(e.to_string()),
                 source_removed: false,
                 warnings: Vec::new(),
             },
@@ -563,11 +563,28 @@ pub fn fold_in(
     summary
 }
 
+/// Why `import_one` failed; `Display` is the text `FoldResult.error` carries.
+enum ImportOneError {
+    /// The source file could not be read.
+    Read { path: PathBuf, source: std::io::Error },
+    /// The importer rejected the bytes.
+    Import(ImportError),
+}
+
+impl fmt::Display for ImportOneError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ImportOneError::Read { path, source } => write!(f, "reading {}: {source}", path.display()),
+            ImportOneError::Import(e) => write!(f, "{e}"),
+        }
+    }
+}
+
 /// Reads and imports one file, returning its report alongside the bytes that
-/// produced it (the `--move` verification needs both). The error arm is the
-/// typed core error's `Display`, never a bare string built here.
-fn import_one(data_root: &Path, path: &Path, importer_id: &str) -> Result<(import::ImportReport, Vec<u8>), String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("reading {}: {e}", path.display()))?;
+/// produced it (the `--move` verification needs both). The error's `Display`
+/// is the text `FoldResult.error` carries.
+fn import_one(data_root: &Path, path: &Path, importer_id: &str) -> Result<(import::ImportReport, Vec<u8>), ImportOneError> {
+    let bytes = std::fs::read(path).map_err(|source| ImportOneError::Read { path: path.to_path_buf(), source })?;
     let report: Result<import::ImportReport, ImportError> = if importer_id == "idl0" || importer_id == "idl1" {
         import::import_idl0(data_root, &bytes)
     } else {
@@ -575,7 +592,7 @@ fn import_one(data_root: &Path, path: &Path, importer_id: &str) -> Result<(impor
     };
     match report {
         Ok(report) => Ok((report, bytes)),
-        Err(e) => Err(e.to_string()),
+        Err(e) => Err(ImportOneError::Import(e)),
     }
 }
 

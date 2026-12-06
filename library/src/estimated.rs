@@ -24,6 +24,7 @@ use std::path::{Path, PathBuf};
 use arrow::array::{Float64Array, Int64Array};
 use arrow::record_batch::RecordBatch;
 use idl_rs::session::handle::SessionHandle;
+use crate::derived::{DerivedStoreError, DerivedStoreErrorKind};
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 
 /// The `derived_kind` the physics solver writes (`crate::physics`).
@@ -231,7 +232,7 @@ pub fn load_estimated_channels(data_root: &Path, session_id: &str) -> (Vec<Merge
         match read_solved_segment(&path) {
             Ok(Some(segment)) => segments.push(segment),
             Ok(None) => {}
-            Err(reason) => load.skipped.push((path, reason)),
+            Err(e) => load.skipped.push((path, e.message)),
         }
     }
     load.solves = segments.len();
@@ -315,9 +316,9 @@ pub fn solves_key_part(data_root: &Path, session_id: &str) -> String {
 
 /// One derived file as a [`SolvedSegment`], or `None` when it is not a
 /// physics solve. `Err` carries why a physics file could not be read.
-fn read_solved_segment(path: &Path) -> Result<Option<SolvedSegment>, String> {
-    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
-    let builder = ParquetRecordBatchReaderBuilder::try_new(file).map_err(|e| e.to_string())?;
+fn read_solved_segment(path: &Path) -> Result<Option<SolvedSegment>, DerivedStoreError> {
+    let file = std::fs::File::open(path).map_err(io_failure)?;
+    let builder = ParquetRecordBatchReaderBuilder::try_new(file).map_err(io_failure)?;
     let kv = builder.metadata().file_metadata().key_value_metadata().cloned().unwrap_or_default();
     let meta = |key: &str| kv.iter().find(|k| k.key == key).and_then(|k| k.value.clone());
     // Physics solves, and a linked video's own motion (`crate::camera`): both
@@ -328,13 +329,13 @@ fn read_solved_segment(path: &Path) -> Result<Option<SolvedSegment>, String> {
     }
     let computed_at_utc_ms = meta("computed_at_utc_ms").and_then(|v| v.parse().ok()).unwrap_or(0);
     let schema = builder.schema().clone();
-    let reader = builder.build().map_err(|e| e.to_string())?;
-    let batches: Vec<RecordBatch> = reader.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())?;
-    let batch = arrow::compute::concat_batches(&schema, &batches).map_err(|e| e.to_string())?;
+    let reader = builder.build().map_err(io_failure)?;
+    let batches: Vec<RecordBatch> = reader.collect::<Result<Vec<_>, _>>().map_err(io_failure)?;
+    let batch = arrow::compute::concat_batches(&schema, &batches).map_err(io_failure)?;
     let t_us = batch
         .column_by_name("t")
         .and_then(|c| c.as_any().downcast_ref::<Int64Array>().map(|a| a.values().to_vec()))
-        .ok_or_else(|| "missing or non-Int64 t column".to_string())?;
+        .ok_or_else(|| DerivedStoreError { kind: DerivedStoreErrorKind::Schema, message: "missing or non-Int64 t column".to_string() })?;
     let mut rate_hz = 0.0;
     let mut channels = Vec::new();
     for field in schema.fields() {
@@ -342,7 +343,7 @@ fn read_solved_segment(path: &Path) -> Result<Option<SolvedSegment>, String> {
             continue;
         }
         let Some(col) = batch.column_by_name(field.name()).and_then(|c| c.as_any().downcast_ref::<Float64Array>()) else {
-            return Err(format!("column {} is not Float64", field.name()));
+            return Err(DerivedStoreError { kind: DerivedStoreErrorKind::Schema, message: format!("column {} is not Float64", field.name()) });
         };
         if rate_hz == 0.0 {
             rate_hz = field.metadata().get("nominal_rate_hz").and_then(|v| v.parse().ok()).unwrap_or(0.0);
@@ -350,6 +351,11 @@ fn read_solved_segment(path: &Path) -> Result<Option<SolvedSegment>, String> {
         channels.push((field.name().clone(), col.values().to_vec()));
     }
     Ok(Some(SolvedSegment { computed_at_utc_ms, t_us, rate_hz, channels }))
+}
+
+/// An I/O, Parquet or Arrow failure as a [`DerivedStoreError`].
+fn io_failure(e: impl std::fmt::Display) -> DerivedStoreError {
+    DerivedStoreError { kind: DerivedStoreErrorKind::Io, message: e.to_string() }
 }
 
 #[cfg(test)]

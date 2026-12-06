@@ -156,15 +156,15 @@ fn recover_region(buf: &[u8], start: usize) -> Option<RecoveredRegion> {
 /// Read `buf.len()` bytes from `off` into `buf`, returning how many were read
 /// (short only at end-of-device/file). `off` and `buf.len()` should be
 /// sector-aligned for raw `\\.\PhysicalDrive` access.
-fn read_block(f: &mut File, off: u64, buf: &mut [u8]) -> Result<usize, String> {
-    f.seek(SeekFrom::Start(off)).map_err(|e| format!("seek to {off} failed: {e}"))?;
+fn read_block(f: &mut File, off: u64, buf: &mut [u8]) -> Result<usize, CliError> {
+    f.seek(SeekFrom::Start(off)).map_err(|e| CliError::io(format!("seek to {off} failed: {e}")))?;
     let mut total = 0;
     while total < buf.len() {
         match f.read(&mut buf[total..]) {
             Ok(0) => break,
             Ok(n) => total += n,
             Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-            Err(e) => return Err(format!("read at offset {} failed: {e}", off + total as u64)),
+            Err(e) => return Err(CliError::io(format!("read at offset {} failed: {e}", off + total as u64))),
         }
     }
     Ok(total)
@@ -178,7 +178,7 @@ fn find_next_header(
     from: u64,
     want_session: Option<&str>,
     scan_limit: u64,
-) -> Result<Option<u64>, String> {
+) -> Result<Option<u64>, CliError> {
     let mut chunk = vec![0u8; SCAN_CHUNK];
     let mut carry: Vec<u8> = Vec::new();
     let mut file_off = from - (from % SECTOR);
@@ -223,7 +223,7 @@ fn collect_region(
     f: &mut File,
     header_abs: u64,
     window_max: usize,
-) -> Result<Option<(RecoveredRegion, Vec<u8>, usize)>, String> {
+) -> Result<Option<(RecoveredRegion, Vec<u8>, usize)>, CliError> {
     let read_base = header_abs - (header_abs % SECTOR);
     let local = (header_abs - read_base) as usize;
     let mut buf: Vec<u8> = Vec::new();
@@ -274,16 +274,14 @@ pub fn run(
     window_max: usize,
     from: u64,
 ) -> Result<(), CliError> {
-    let mut f = open_ro(device).map_err(CliError::io)?;
+    let mut f = open_ro(device)?;
     eprintln!("opened {} (read-only)", device.display());
 
-    let header_abs = find_next_header(&mut f, from, want_session, scan_limit)
-        .map_err(CliError::io)?
+    let header_abs = find_next_header(&mut f, from, want_session, scan_limit)?
         .ok_or_else(|| CliError::new(CliErrorKind::NotFound, "no matching IDL0 header found"))?;
     eprintln!("found IDL0 header at byte offset {header_abs}");
 
-    let (region, buf, local) = collect_region(&mut f, header_abs, window_max)
-        .map_err(CliError::io)?
+    let (region, buf, local) = collect_region(&mut f, header_abs, window_max)?
         .ok_or_else(|| {
             CliError::new(
                 CliErrorKind::InvalidInput,
@@ -313,12 +311,12 @@ pub fn run(
 /// `out_dir` is set) write each recovered session to `<session>_<offset>.idl0`.
 /// Read-only on the source.
 pub fn scan_all(device: &Path, out_dir: Option<&Path>, scan_limit: u64) -> Result<(), CliError> {
-    let mut f = open_ro(device).map_err(CliError::io)?;
+    let mut f = open_ro(device)?;
     eprintln!(
         "scanning {} for IDL0 sessions (read-only) — reads the device sequentially; this can take a while on a large card...",
         device.display()
     );
-    let found = scan_regions(&mut f, scan_limit).map_err(CliError::io)?;
+    let found = scan_regions(&mut f, scan_limit)?;
 
     if found.is_empty() {
         eprintln!("no IDL0 sessions found");
@@ -359,7 +357,7 @@ pub fn scan_all(device: &Path, out_dir: Option<&Path>, scan_limit: u64) -> Resul
 /// Walk the whole source, returning every recoverable session as
 /// `(offset, region, bytes)`. Skips false-positive magics; advances past each
 /// recovered region so records are never re-scanned as headers.
-fn scan_regions(f: &mut File, scan_limit: u64) -> Result<Vec<(u64, RecoveredRegion, Vec<u8>)>, String> {
+fn scan_regions(f: &mut File, scan_limit: u64) -> Result<Vec<(u64, RecoveredRegion, Vec<u8>)>, CliError> {
     let mut out = Vec::new();
     let mut pos = 0u64;
     loop {
@@ -379,11 +377,11 @@ fn scan_regions(f: &mut File, scan_limit: u64) -> Result<Vec<(u64, RecoveredRegi
     Ok(out)
 }
 
-fn open_ro(device: &Path) -> Result<File, String> {
+fn open_ro(device: &Path) -> Result<File, CliError> {
     OpenOptions::new()
         .read(true)
         .open(device)
-        .map_err(|e| format!("cannot open {} read-only: {e}", device.display()))
+        .map_err(|e| CliError::io(format!("cannot open {} read-only: {e}", device.display())))
 }
 
 fn end_note(clean: bool) -> &'static str {

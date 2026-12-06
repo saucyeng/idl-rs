@@ -25,7 +25,7 @@ use idl_rs::video::sync::{refine_offset_by_imu, SyncEstimate};
 use idl_rs::video::SyncMethod;
 
 use crate::blob::{blob_exists, blob_path};
-use crate::derived::{write_derived_parquet, DerivedOutput};
+use crate::derived::{write_derived_parquet, DerivedOutput, DerivedStoreError, DerivedStoreErrorKind};
 
 /// The `derived_kind` camera channels are written under.
 pub const CAMERA_DERIVED_KIND: &str = "camera";
@@ -151,10 +151,13 @@ fn is_current(cfg: &serde_json::Value, video_sha256: &str, offset_s: f64) -> boo
 /// Writes the camera channels of `video_sha256` at `offset_s` and deletes
 /// that video's other `"camera"` files (an older offset or parser). Returns
 /// the files written; nothing is written for a camera with no IMU streams.
-pub fn write_camera_channels(data_root: &Path, session_id: &str, video_sha256: &str, offset_s: f64, imu: &CameraImu, now_ms: i64) -> Result<Vec<PathBuf>, String> {
+/// Fails with `Schema` when `video_sha256` is not 64 hex digits, or with the
+/// derived store's own error when a file cannot be written.
+pub fn write_camera_channels(data_root: &Path, session_id: &str, video_sha256: &str, offset_s: f64, imu: &CameraImu, now_ms: i64) -> Result<Vec<PathBuf>, DerivedStoreError> {
+    let malformed = |message: String| DerivedStoreError { kind: DerivedStoreErrorKind::Schema, message };
     let mut sha = [0u8; 32];
     for (i, b) in sha.iter_mut().enumerate() {
-        *b = u8::from_str_radix(video_sha256.get(i * 2..i * 2 + 2).ok_or("short sha256")?, 16).map_err(|e| e.to_string())?;
+        *b = u8::from_str_radix(video_sha256.get(i * 2..i * 2 + 2).ok_or_else(|| malformed("short sha256".to_string()))?, 16).map_err(|e| malformed(e.to_string()))?;
     }
     let inputs = vec![(format!("video:{video_sha256}"), sha)];
     let mut written = Vec::new();
@@ -164,7 +167,7 @@ pub fn write_camera_channels(data_root: &Path, session_id: &str, video_sha256: &
             continue;
         }
         let config = serde_json::json!({ "video_sha256": video_sha256, "offset_s": offset_s, "stream": key, "parser": CAMERA_PARSER_VERSION });
-        written.push(write_derived_parquet(data_root, session_id, CAMERA_DERIVED_KIND, &inputs, &config, &outputs, now_ms).map_err(|e| e.to_string())?);
+        written.push(write_derived_parquet(data_root, session_id, CAMERA_DERIVED_KIND, &inputs, &config, &outputs, now_ms)?);
     }
     for (path, cfg) in camera_files(data_root, session_id) {
         if cfg["video_sha256"].as_str() == Some(video_sha256) && !written.contains(&path) {
