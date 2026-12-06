@@ -646,6 +646,83 @@ pub fn reimport_session(data_root: &Path, session_id: &str) -> Result<ImportRepo
     })
 }
 
+/// Test fixture shared by the re-import tests here and in `index_job`: fills
+/// every user-owned `session.json` field, and strips the fields lap indexing
+/// owns so two documents compare on the user's fields alone.
+#[cfg(test)]
+pub(crate) mod user_fields_fixture {
+    use idl_rs::store::session_json::{LapGateJson, OverlayLapKeyJson, RunningSheet, SectorGateJson, SessionBikeLog, SessionJson};
+    use idl_rs::video::{SyncMethod, VideoLink};
+
+    /// Sets every field a user edits (the ride form's `save_session_metadata`
+    /// fields, lap flags, gates, the bike and its log, linked videos, a
+    /// user-supplied start) to a non-default value. The lap flags name
+    /// `lap_numbers`, which must be laps the session's index really has (a
+    /// re-index clears a flag on a lap that no longer exists, by design).
+    /// Also marks the cached laps stale (`lap_detector_version`), so the next
+    /// import, rebuild or index run rewrites `session.json`.
+    pub(crate) fn fill_every_user_field(doc: &mut SessionJson, lap_numbers: [u32; 3]) {
+        let gate = LapGateJson { lat1_deg: 0.05, lon1_deg: -0.001, lat2_deg: 0.05, lon2_deg: 0.001, name: "Start".to_string() };
+        doc.rider = "Rider A".to_string();
+        doc.bike = "Enduro bike".to_string();
+        doc.bike_comment = "160 psi rear".to_string();
+        doc.venue_name = "Cadwell Park".to_string();
+        doc.event_name = "Club race".to_string();
+        doc.event_session = "Q1".to_string();
+        doc.short_comment = "dusty".to_string();
+        doc.long_comment = "front too soft on the mountain".to_string();
+        doc.tag = "wet".to_string();
+        doc.bike_profile_snapshot = Some(serde_json::json!({ "fork_travel_mm": 170 }));
+        doc.lap_gates = vec![gate.clone()];
+        doc.sector_gates = vec![SectorGateJson { name: "S1".to_string(), gate }];
+        doc.reference_lap_number = Some(lap_numbers[0]);
+        doc.ignored_lap_numbers = vec![lap_numbers[1]];
+        doc.main_lap_number = Some(lap_numbers[2]);
+        doc.starred_lap_number = Some(lap_numbers[0]);
+        doc.overlay_lap_key = Some(OverlayLapKeyJson { session_id: "other-session".to_string(), lap_number: 4 });
+        doc.timestamp_utc_ms = Some(1_700_000_000_000);
+        doc.timestamp_source = Some(idl_rs::session::TimestampSource::User);
+        doc.bike_id = "bike-1".to_string();
+        doc.bike_log = Some(SessionBikeLog {
+            entry_ids: vec!["entry-1".to_string()],
+            after_ms: Some(1_600_000_000_000),
+            until_ms: 1_700_000_400_000,
+            setup_sheet: RunningSheet {
+                baseline: Some("sheet-1".to_string()),
+                values: [("rear_psi".to_string(), serde_json::json!(160))].into_iter().collect(),
+                since: vec!["note-1".to_string()],
+            },
+        });
+        doc.videos = vec![VideoLink {
+            blob_sha256: "ab".repeat(32),
+            size_bytes: 1_000_000,
+            file_name: "GX010001.MP4".to_string(),
+            video_codec: "h264".to_string(),
+            width_px: 1920,
+            height_px: 1080,
+            fps: 59.94,
+            duration_s: 400.0,
+            offset_s: -2.5,
+            sync_method: SyncMethod::Manual,
+            unlinked: false,
+            updated_at_ms: 1_700_000_500_000,
+        }];
+        doc.lap_detector_version = Some("stale".to_string());
+    }
+
+    /// `doc` without the fields lap indexing writes (`laps`, `track_visits`,
+    /// their library hash and detector version): what is left is the user's.
+    pub(crate) fn user_fields(doc: &SessionJson) -> SessionJson {
+        SessionJson {
+            laps: Vec::new(),
+            track_visits: Vec::new(),
+            track_visits_library_hash: None,
+            lap_detector_version: None,
+            ..doc.clone()
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1393,6 +1470,92 @@ mod tests {
         assert_eq!(doc.tag, "wet");
         assert_eq!(doc.timestamp_utc_ms, Some(1_700_000_000_000));
         assert_eq!(doc.timestamp_source, Some(idl_rs::session::TimestampSource::User));
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Imports `gpx_three_lap_bytes()` against a matching track, so the
+    /// session has three real laps, then fills every user field
+    /// ([`super::user_fields_fixture::fill_every_user_field`]) and marks the
+    /// lap index stale. Returns `(root, session_id, the document as saved)`.
+    fn imported_gpx_with_every_user_field() -> (PathBuf, String, idl_rs::store::session_json::SessionJson) {
+        let root = temp_root();
+        write_track(&root, &circuit_track_fixture("loop-1")).unwrap();
+        let report = import_file(&root, "gpx", &gpx_three_lap_bytes()).unwrap();
+        let session_id = report.session_id.clone();
+        let json_path = root.join("sessions").join(&session_id).join("session.json");
+        let based_on = idl_rs::store::atomic::sha256_hex(&std::fs::read(&json_path).unwrap());
+        let mut doc = read_session_json(&json_path).unwrap();
+        let laps: Vec<u32> = doc.laps.iter().map(|l| l.lap_number).collect();
+        assert_eq!(laps.len(), 3);
+        super::user_fields_fixture::fill_every_user_field(&mut doc, [laps[0], laps[1], laps[2]]);
+        write_session_json(&root, &session_id, &doc, Some(&based_on)).unwrap();
+
+        (root, session_id, doc)
+    }
+
+    #[test]
+    fn reimport_session_every_user_field_survives_the_rebuild_and_the_lap_reindex() {
+        // Arrange
+        let (root, session_id, saved) = imported_gpx_with_every_user_field();
+
+        // Act
+        let report = reimport_session(&root, &session_id).unwrap();
+
+        // Assert — the rebuild re-indexed laps (so it rewrote
+        // `session.json`), and every user field came through it.
+        assert_eq!(report.outcome, ImportOutcome::Regenerated);
+        let lap_index = report.lap_index.as_ref().unwrap();
+        assert!(!lap_index.skipped_up_to_date);
+        assert!(lap_index.flags_cleared.is_empty());
+        let doc = read_session_json(&root.join("sessions").join(&session_id).join("session.json")).unwrap();
+        assert_eq!(doc.laps.len(), 3);
+        assert_eq!(super::user_fields_fixture::user_fields(&doc), super::user_fields_fixture::user_fields(&saved));
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn import_file_the_same_bytes_again_keeps_every_user_field_through_the_lap_reindex() {
+        // Arrange
+        let (root, session_id, saved) = imported_gpx_with_every_user_field();
+
+        // Act — the `Skip` plan for `data.parquet`, but a stale lap index.
+        let report = import_file(&root, "gpx", &gpx_three_lap_bytes()).unwrap();
+
+        // Assert
+        assert_eq!(report.outcome, ImportOutcome::Skipped);
+        assert!(!report.session_json_created);
+        assert!(!report.lap_index.as_ref().unwrap().skipped_up_to_date);
+        let doc = read_session_json(&root.join("sessions").join(&session_id).join("session.json")).unwrap();
+        assert_eq!(super::user_fields_fixture::user_fields(&doc), super::user_fields_fixture::user_fields(&saved));
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn import_file_after_an_importer_version_change_keeps_every_user_field() {
+        // Arrange — the session's `data.parquet` rewritten as an older
+        // importer's, so the next import of the same bytes regenerates it.
+        let (root, session_id, saved) = imported_gpx_with_every_user_field();
+        let bytes = gpx_three_lap_bytes();
+        let importer = idl_rs::import::importer_for_extension("gpx").unwrap();
+        let blob_sha256 = idl_rs::store::atomic::sha256_hex(&bytes);
+        let mut outcome = importer.import(&bytes, &blob_sha256).unwrap();
+        idl_rs::session::synthesis::synthesize_base_channels(&mut outcome.session);
+        outcome.session.blob_sha256 = blob_sha256;
+        std::fs::remove_file(root.join("sessions").join(&session_id).join("data.parquet")).unwrap();
+        write_session_parquet(&root, &outcome.session, "0.0.1").unwrap();
+
+        // Act
+        let report = import_file(&root, "gpx", &bytes).unwrap();
+
+        // Assert
+        assert_eq!(report.outcome, ImportOutcome::Regenerated);
+        assert!(!report.session_json_created);
+        assert!(!report.lap_index.as_ref().unwrap().skipped_up_to_date);
+        let doc = read_session_json(&root.join("sessions").join(&session_id).join("session.json")).unwrap();
+        assert_eq!(super::user_fields_fixture::user_fields(&doc), super::user_fields_fixture::user_fields(&saved));
 
         let _ = std::fs::remove_dir_all(&root);
     }

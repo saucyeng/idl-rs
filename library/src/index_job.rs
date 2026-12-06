@@ -1003,6 +1003,38 @@ mod tests {
     }
 
     #[test]
+    fn index_library_a_stale_session_keeps_every_user_field_through_the_reindex() {
+        // Arrange -- an indexed session, then every user field filled and
+        // its lap index marked stale.
+        let root = temp_root();
+        write_track(&root, &circuit_track("loop-1")).unwrap();
+        write_session(&root, "s1", &three_lap_fixes());
+        let cancel = AtomicBool::new(false);
+        index_library(&root, &IndexJobOptions::new(&NoBudget, &cancel)).unwrap();
+        let json_path = root.join("sessions/s1/session.json");
+        let based_on = idl_rs::store::atomic::sha256_hex(&std::fs::read(&json_path).unwrap());
+        let mut saved = read_session_json(&json_path).unwrap();
+        let laps: Vec<u32> = saved.laps.iter().map(|l| l.lap_number).collect();
+        assert_eq!(laps.len(), 3);
+        crate::import::user_fields_fixture::fill_every_user_field(&mut saved, [laps[0], laps[1], laps[2]]);
+        idl_rs::store::session_json::write_session_json(&root, "s1", &saved, Some(&based_on)).unwrap();
+
+        // Act
+        let report = index_library(&root, &IndexJobOptions::new(&NoBudget, &cancel)).unwrap();
+
+        // Assert -- the run rewrote `session.json` and kept every user field.
+        assert_eq!(report.indexed, 1);
+        let doc = read_session_json(&json_path).unwrap();
+        assert_eq!(doc.laps.len(), 3);
+        assert_eq!(
+            crate::import::user_fields_fixture::user_fields(&doc),
+            crate::import::user_fields_fixture::user_fields(&saved)
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn index_phase_wire_spellings_are_the_c3_strings() {
         // Act + Assert -- byte-exact, the frontend compares against these.
         assert_eq!(IndexPhase::Tracks.as_str(), "tracks");
