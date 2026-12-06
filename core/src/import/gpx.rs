@@ -3,7 +3,7 @@
 //! derivation rules are documented in `docs/IDL0_SPEC.md` §15a.3.
 
 use quick_xml::events::{BytesStart, Event};
-use quick_xml::Reader;
+use quick_xml::{Reader, XmlVersion};
 
 use crate::session::{Channel, Session, SourceFormat, TimestampSource};
 
@@ -279,7 +279,7 @@ fn read_lat_lon(e: &BytesStart, out: &mut TrkPt) -> Result<(), ImporterError> {
         let key = String::from_utf8_lossy(attr.key.as_ref()).into_owned();
         if key == "lat" || key == "lon" {
             let val = attr
-                .unescape_value()
+                .normalized_value(XmlVersion::Implicit1_0)
                 .map_err(|err| ImporterError::GpxMalformedXml(err.to_string()))?
                 .into_owned();
             let parsed = val

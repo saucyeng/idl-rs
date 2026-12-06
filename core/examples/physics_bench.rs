@@ -12,9 +12,8 @@ use std::time::Instant;
 #[path = "common/physics_fixture.rs"]
 mod physics_fixture;
 use physics_fixture::{bike_from, sample};
-use idl_rs::estimate::physics::la::V3;
 use idl_rs::estimate::physics::readings::{pod_readings, readings_and_jacobian, Sample, NZ};
-use num_dual::{Dual64, DualNum, HyperDual};  // DualNum: HyperDual::from_re
+use num_dual::{Dual64, HyperDual};
 
 fn main() {
     let doc: serde_json::Value = serde_json::from_str(include_str!("../tests/fixtures/physics_golden.json")).unwrap();
