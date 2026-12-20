@@ -342,6 +342,23 @@ mod tests {
     /// thing — condition — result: golden fixture — a duplicate timestamp
     /// dropped, decimal-degree lat/lon (R27), and a no-double-offset
     /// `GPS_EpochMs`.
+    /// The FIT importer's output history (see `import::output_gate`).
+    const FIT_HISTORY: &[(&str, &str)] = &[("0.1.0", "17a384bf8d0d69dad94f1f7d50e68d6e07f20eda1d83f2befd5c23bda5964681")];
+
+    #[test]
+    fn fit_importer_output_matches_its_version() {
+        // Arrange
+        let bytes = build_fit_fixture(&golden_rows());
+
+        // Act
+        let mut session = FitImporter.import(&bytes, &"ef".repeat(32)).unwrap().session;
+        crate::session::synthesis::synthesize_base_channels(&mut session);
+
+        // Assert
+        let fp = crate::import::output_gate::fingerprint(&session);
+        crate::import::output_gate::assert_output_matches_version("fit", FIT_IMPORTER_VERSION, &fp, FIT_HISTORY);
+    }
+
     #[test]
     fn fit_importer_golden_fixture_maps_channels_and_drops_duplicate_timestamp() {
         // Arrange
