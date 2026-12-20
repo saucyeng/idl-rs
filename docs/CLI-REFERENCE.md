@@ -281,6 +281,9 @@ Print one cell's evaluated series or table.
 | `--session` | path | Session to evaluate against: an `.idl0` file, or a session id inside --data-dir (its data.parquet, laps from session.json); repeat it to evaluate the workbook's session tables over those sessions |
 | `--track` | path | `.idl0t` track artifact, required only when a cell is lap-bound |
 | `--main-lap` | integer | 1-based lap number that lap-scoped expressions mean; needs --track |
+| `--from-ms` | integer | Print only samples from here, ms from the session's first sample (time-axis series; the cell is still evaluated over the whole session) |
+| `--to-ms` | integer | Print only samples up to here, ms from the session's first sample |
+| `--def` | text | Print only this definition; repeat it for more |
 | `--data-dir` | path | Data directory root (contract C4 §1's <data>); defaults to $IDL1_DATA_DIR |
 | `--json` | switch | Emit the result as JSON on stdout (schema_version 1); errors become typed JSON on stderr |
 

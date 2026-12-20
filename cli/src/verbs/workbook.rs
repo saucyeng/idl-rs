@@ -41,11 +41,11 @@ use idl_rs::workbook::v3::session_set::{parse_session_set, SessionSet, SetGroup,
 use idl_rs::workbook::v3::set_eval::{MemberResults, MemberValue, PlanScope};
 use idl_rs::workbook::v3::table_value::{definition_values, evaluate_table_in_window};
 use idl_rs::workbook::v3::{
-    eval_cells, parse_workbook, AxisKind, CellDoc, CellError, CellEvalResult, CellKindToken, WorkbookDoc,
+    eval_cells, parse_workbook, AxisKind, CellDoc, CellError, CellEvalResult, CellKindToken, HostChannel, WorkbookDoc,
 };
 
 use crate::envelope::{CliError, ErrorKind};
-use crate::verbs::{opt_integer, opt_path, opt_text, path, text, Ctx, VerbOutput};
+use crate::verbs::{many, opt_integer, opt_path, opt_text, path, text, Ctx, VerbOutput};
 
 /// Why a `js` cell has no value in a headless run.
 const JS_NOT_EVALUATED: &str =
@@ -351,21 +351,35 @@ pub fn data(ctx: &Ctx, m: &ArgMatches) -> Result<VerbOutput, CliError> {
         ));
     }
 
+    // `--def` narrows the definitions printed, `--from-ms`/`--to-ms` the
+    // samples of a time-axis series (one 10 s question used to print 2 GB).
+    let wanted = many(m, "def");
+    if let Some(missing) = wanted.iter().find(|w| !cell.defs.iter().any(|d| &d.name == *w)) {
+        return Err(CliError::with_details(
+            ErrorKind::NotFound,
+            format!("no definition `{missing}` in cell `{cell_id}`"),
+            json!({ "available": cell.defs.iter().map(|d| &d.name).collect::<Vec<_>>() }),
+        ));
+    }
+    let window_s = (opt_integer(m, "from-ms").map(|ms| ms as f64 / 1000.0), opt_integer(m, "to-ms").map(|ms| ms as f64 / 1000.0));
+
     let series: Vec<Value> = cell
         .defs
         .iter()
+        .filter(|def| wanted.is_empty() || wanted.contains(&def.name))
         .map(|def| match &def.value {
             Some(view) => {
-                // This verb prints the whole series, so it is the one place
-                // that materialises the seconds array.
+                // This verb prints the series, so it is the one place that
+                // materialises the seconds array.
                 let channel = view.to_host_channel();
+                let (t, v) = window_samples(&channel, window_s);
                 json!({
                     "name": def.name,
                     "label": def.label,
-                    "length": channel.length,
+                    "length": v.len(),
                     "sample_rate_hz": def.sample_rate_hz,
-                    "t": channel.t,
-                    "v": channel.v,
+                    "t": t,
+                    "v": v,
                 })
             }
             None => json!({
@@ -389,6 +403,18 @@ pub fn data(ctx: &Ctx, m: &ArgMatches) -> Result<VerbOutput, CliError> {
         text,
         json!({ "file": file.display().to_string(), "cell_id": cell_id, "series": series }),
     ))
+}
+
+/// The samples of `channel` inside `[from_s, to_s]` (seconds since the
+/// session's first sample, either end open when `None`). Only a time-axis
+/// series is cut: a lap or frequency axis, or a value with no axis, is
+/// returned whole.
+fn window_samples(channel: &HostChannel, (from_s, to_s): (Option<f64>, Option<f64>)) -> (Vec<f64>, Vec<f64>) {
+    if channel.axis != AxisKind::Time || (from_s.is_none() && to_s.is_none()) {
+        return (channel.t.clone(), channel.v.clone());
+    }
+    let inside = |t: f64| from_s.is_none_or(|a| t >= a) && to_s.is_none_or(|b| t <= b);
+    channel.t.iter().zip(&channel.v).filter(|(t, _)| inside(**t)).map(|(t, v)| (*t, *v)).unzip()
 }
 
 /// `workbook export` — re-render the source, or write the evaluated cells.
@@ -1129,6 +1155,71 @@ mod tests {
         assert!(out.text.lines().any(|l| l.starts_with("D1 S1") && l.trim_end().ends_with('4')), "{}", out.text);
         assert!(out.text.lines().any(|l| l.starts_with("D1 S2") && l.trim_end().ends_with('9')), "{}", out.text);
         assert!(!root.join("cache").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// `workbook data <wb> cccccccc --data-dir <root> --session s2 <extra…>`
+    /// over a workbook whose math cell holds two time series (`x = [Fork]`,
+    /// `y = [Fork] * 2`, samples at 0 s and 1 s) and a reduction.
+    fn data_run(extra: &[&str]) -> (PathBuf, Result<VerbOutput, CliError>) {
+        let (root, _) = library();
+        let wb = root.join("series.idl1wb");
+        std::fs::write(&wb, "---\nid: 1a2b3c4d-4b6a-4f1c-9c3d-2a7e8f9b0c1d\nname: Series\n---\n\n```math id=cccccccc\nx = [Fork]\ny = [Fork] * 2\npeak = max([Fork])\n```\n").unwrap();
+        let (wb, root_s) = (wb.display().to_string(), root.display().to_string());
+        let mut argv = vec!["idl-rs", "workbook", "data", wb.as_str(), "cccccccc", "--data-dir", root_s.as_str(), "--session", "s2"];
+        argv.extend_from_slice(extra);
+        let m = crate::verbs::augment(clap::Command::new("idl-rs"))
+            .try_get_matches_from(argv)
+            .unwrap()
+            .remove_subcommand()
+            .unwrap()
+            .1
+            .remove_subcommand()
+            .unwrap()
+            .1;
+        let out = data(&Ctx::from_matches(&m), &m);
+        (root, out)
+    }
+
+    #[test]
+    fn workbook_data_a_time_window_prints_only_the_samples_inside_it() {
+        // Arrange / Act — the window holds the 1 s sample only.
+        let (root, out) = data_run(&["--from-ms", "500", "--to-ms", "1500"]);
+
+        // Assert
+        let json = out.unwrap().data;
+        let x = &json["series"][0];
+        assert_eq!(x["name"], "x");
+        assert_eq!(x["length"], 1);
+        assert_eq!(x["t"], json!([1.0]));
+        assert_eq!(x["v"], json!([9.0]));
+        // A reduction has no time axis and is printed whole.
+        assert_eq!(json["series"][2]["v"], json!([9.0]));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn workbook_data_def_prints_only_the_named_definitions() {
+        // Arrange / Act
+        let (root, out) = data_run(&["--def", "y"]);
+
+        // Assert
+        let json = out.unwrap().data;
+        let names: Vec<&str> = json["series"].as_array().unwrap().iter().map(|s| s["name"].as_str().unwrap()).collect();
+        assert_eq!(names, ["y"]);
+        assert_eq!(json["series"][0]["v"], json!([4.0, 18.0]));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn workbook_data_an_unknown_def_is_not_found_listing_the_definitions() {
+        // Arrange / Act
+        let (root, out) = data_run(&["--def", "z"]);
+
+        // Assert
+        let Err(err) = out else { panic!("expected an error") };
+        assert_eq!(err.kind, ErrorKind::NotFound);
+        assert!(err.message.contains("`z`"), "{}", err.message);
         let _ = std::fs::remove_dir_all(&root);
     }
 
