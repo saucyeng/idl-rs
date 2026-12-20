@@ -225,8 +225,10 @@ pub fn plan_windows(mov: &[bool], w: usize, o: usize, min: usize) -> Vec<(usize,
 /// Watching a [`solve_ride_with`] run from another thread: told after each
 /// window, and able to stop the rest.
 pub struct SolveProgress<'a> {
-    /// Called after each window with (windows finished, windows planned),
-    /// from the solving threads.
+    /// Called once with (0, windows planned) as soon as the windows are
+    /// planned, before the force identification and the first window, then
+    /// after each window with (windows finished, windows planned), from the
+    /// solving threads.
     pub on_window: &'a (dyn Fn(usize, usize) + Sync),
     /// Set to stop: windows not yet started end as [`SolveError::Cancelled`].
     pub cancel: &'a std::sync::atomic::AtomicBool,
@@ -243,6 +245,10 @@ pub fn solve_ride_with(r: &Ride, bike: &Bike<f64>, bias_centre: [f64; NG], cfg: 
     use std::sync::atomic::{AtomicUsize, Ordering};
     let plan = plan(r, cfg);
     let finished = AtomicUsize::new(0);
+    // the count is known now; say so before the slow parts (force identification, first window)
+    if let Some(p) = progress {
+        (p.on_window)(0, plan.len());
+    }
     // the ground tie (F4) needs navigation in every force window, with or without its outputs
     let ground = cfg.forces.as_ref().is_some_and(|m| m.w.ground.is_some());
     let gps_all: Option<Vec<Option<GpsFix>>> = (cfg.nav || ground).then(|| gps_on_grid(r, gps_latency(r, bike)));
