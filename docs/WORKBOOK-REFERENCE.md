@@ -1985,6 +1985,12 @@ the results in, which is why a cell never awaits the engine.
 Every library is bundled with the app. There is no CDN, ever, so a cell that
 reaches for a URL will not load.
 
+A cell is either one expression, whose value it shows, or a body of
+statements that ends in an explicit `return`. A local declared in the body
+may reuse a host variable's name (`const breaks = …` in a workbook that
+defines `breaks`); it shadows that variable inside the cell only. A cell
+that does not compile shows its syntax error, and the other cells still run.
+
 ### The data a chart gets
 
 `channel(name)` returns an array of records, one per sample:
