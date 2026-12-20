@@ -1265,6 +1265,69 @@ fn index_workbook_file(conn: &Connection, path: &Path) -> Result<(), IndexWorkbo
     upsert_workbook(conn, &row).map_err(IndexWorkbookError::Catalog)
 }
 
+/// What [`refresh_workbooks`] changed in the `workbooks` table.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct WorkbookRefresh {
+    /// Files indexed because they were new or had changed (mtime or size).
+    pub indexed: usize,
+    /// Rows removed because their file is gone.
+    pub removed: usize,
+    /// Files that failed to read or parse, as `"<path>: <why>"`; their rows
+    /// are left as they were.
+    pub skipped: Vec<String>,
+}
+
+/// Brings the `workbooks` table up to date with `workbooks/*.idl1wb` without
+/// a whole rebuild, so a workbook written, edited or deleted outside the app
+/// shows in `list_workbooks` (C3 §3.2) at once (TASKS, found 2026-11-14).
+///
+/// One `read_dir` and one stat per file: a file is parsed only when no row
+/// has its `file_name`, or that row's `updated_at_ms` (mtime, ms) or
+/// `size_bytes` differ from the file's. A row whose file no longer exists is
+/// deleted (the catalog is an index; the file is the truth). A file that
+/// fails to parse is reported in [`WorkbookRefresh::skipped`] and changes
+/// nothing, as in [`rebuild_catalog`]'s step 6. No `workbooks/` folder is
+/// not an error: every row is then removed.
+pub fn refresh_workbooks(data_root: &Path) -> Result<WorkbookRefresh, CatalogError> {
+    let conn = open_catalog(&data_root.join("catalog.sqlite"))?;
+    let rows: Vec<(String, String, i64, i64)> = {
+        let mut stmt = conn.prepare("SELECT workbook_id, file_name, updated_at_ms, size_bytes FROM workbooks")?;
+        let mapped = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+        mapped.collect::<Result<Vec<_>, _>>()?
+    };
+    let dir = data_root.join("workbooks");
+    let mut files: Vec<(String, std::path::PathBuf)> = Vec::new();
+    if dir.is_dir() {
+        for entry in std::fs::read_dir(&dir).map_err(io_err)?.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("idl1wb") {
+                continue;
+            }
+            if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+                files.push((stem.to_string(), path));
+            }
+        }
+    }
+    let mut report = WorkbookRefresh::default();
+    for (stem, path) in &files {
+        let Ok(meta) = std::fs::metadata(path) else { continue };
+        let current = rows.iter().any(|(_, f, mtime, size)| f == stem && *mtime == file_mtime_ms(&meta) && *size == meta.len() as i64);
+        if current {
+            continue;
+        }
+        match index_workbook_file(&conn, path) {
+            Ok(()) => report.indexed += 1,
+            Err(e) => report.skipped.push(format!("{}: {e}", path.display())),
+        }
+    }
+    for (id, file_name, _, _) in &rows {
+        if !files.iter().any(|(stem, _)| stem == file_name) {
+            report.removed += conn.execute("DELETE FROM workbooks WHERE workbook_id = ?1 AND file_name = ?2", rusqlite::params![id, file_name])?;
+        }
+    }
+    Ok(report)
+}
+
 /// Why [`index_workbook_file`] failed; `Display` is the text `rebuild_catalog`
 /// puts in `report.skipped`.
 enum IndexWorkbookError {
@@ -1697,6 +1760,123 @@ mod tests {
         // Assert
         assert_eq!(report, RebuildReport::default());
 
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A workbook file with front matter only, for the refresh tests.
+    fn write_workbook_file(root: &Path, file_name: &str, id: &str, name: &str) {
+        use idl_rs::workbook::v3::front_matter::{render_front_matter, FrontMatter};
+        let fm = FrontMatter { id: id.to_string(), name: name.to_string(), constants: Default::default(), units: Default::default(), version: 3, unknown: Default::default() };
+        std::fs::create_dir_all(root.join("workbooks")).unwrap();
+        std::fs::write(root.join("workbooks").join(format!("{file_name}.idl1wb")), render_front_matter(&fm)).unwrap();
+    }
+
+    #[test]
+    fn refresh_workbooks_a_file_written_outside_the_app_is_listed() {
+        // Arrange — a catalog that exists, then a workbook written behind its back.
+        let root = temp_root();
+        rebuild_catalog(&root).unwrap();
+        write_workbook_file(&root, "Braking", "9f3c1e2d-4b6a-4f1c-9c3d-2a7e8f9b0c1d", "Braking");
+
+        // Act
+        let report = refresh_workbooks(&root).unwrap();
+
+        // Assert
+        assert_eq!((report.indexed, report.removed), (1, 0));
+        let rows = crate::catalog_read::list_workbooks(&root).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].file_name, "Braking");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn refresh_workbooks_nothing_changed_parses_nothing() {
+        // Arrange
+        let root = temp_root();
+        write_workbook_file(&root, "Braking", "9f3c1e2d-4b6a-4f1c-9c3d-2a7e8f9b0c1d", "Braking");
+        rebuild_catalog(&root).unwrap();
+
+        // Act
+        let report = refresh_workbooks(&root).unwrap();
+
+        // Assert
+        assert_eq!(report, WorkbookRefresh::default());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn refresh_workbooks_a_name_edited_outside_the_app_updates_the_same_row() {
+        // Arrange — the file grows, so its size differs even within one mtime tick.
+        let root = temp_root();
+        write_workbook_file(&root, "Braking", "9f3c1e2d-4b6a-4f1c-9c3d-2a7e8f9b0c1d", "Braking");
+        rebuild_catalog(&root).unwrap();
+        write_workbook_file(&root, "Braking", "9f3c1e2d-4b6a-4f1c-9c3d-2a7e8f9b0c1d", "Braking, front and rear");
+
+        // Act
+        let report = refresh_workbooks(&root).unwrap();
+
+        // Assert
+        assert_eq!(report.indexed, 1);
+        let rows = crate::catalog_read::list_workbooks(&root).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].name, "Braking, front and rear");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn refresh_workbooks_a_deleted_file_loses_its_row() {
+        // Arrange
+        let root = temp_root();
+        write_workbook_file(&root, "Braking", "9f3c1e2d-4b6a-4f1c-9c3d-2a7e8f9b0c1d", "Braking");
+        write_workbook_file(&root, "Jumps", "1a2b3c4d-4b6a-4f1c-9c3d-2a7e8f9b0c1d", "Jumps");
+        rebuild_catalog(&root).unwrap();
+        std::fs::remove_file(root.join("workbooks").join("Jumps.idl1wb")).unwrap();
+
+        // Act
+        let report = refresh_workbooks(&root).unwrap();
+
+        // Assert
+        assert_eq!((report.indexed, report.removed), (0, 1));
+        let rows = crate::catalog_read::list_workbooks(&root).unwrap();
+        assert_eq!(rows.iter().map(|r| r.file_name.as_str()).collect::<Vec<_>>(), ["Braking"]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn refresh_workbooks_a_file_renamed_outside_the_app_keeps_one_row() {
+        // Arrange
+        let root = temp_root();
+        write_workbook_file(&root, "Braking", "9f3c1e2d-4b6a-4f1c-9c3d-2a7e8f9b0c1d", "Braking");
+        rebuild_catalog(&root).unwrap();
+        let dir = root.join("workbooks");
+        std::fs::rename(dir.join("Braking.idl1wb"), dir.join("Brakes.idl1wb")).unwrap();
+
+        // Act
+        let report = refresh_workbooks(&root).unwrap();
+
+        // Assert — upserted by id, so the old row moved rather than a second appearing.
+        assert_eq!((report.indexed, report.removed), (1, 0));
+        let rows = crate::catalog_read::list_workbooks(&root).unwrap();
+        assert_eq!(rows.iter().map(|r| r.file_name.as_str()).collect::<Vec<_>>(), ["Brakes"]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn refresh_workbooks_a_malformed_file_is_skipped_and_reported() {
+        // Arrange
+        let root = temp_root();
+        rebuild_catalog(&root).unwrap();
+        std::fs::create_dir_all(root.join("workbooks")).unwrap();
+        std::fs::write(root.join("workbooks").join("Broken.idl1wb"), b"not front matter at all").unwrap();
+
+        // Act
+        let report = refresh_workbooks(&root).unwrap();
+
+        // Assert
+        assert_eq!(report.indexed, 0);
+        assert_eq!(report.skipped.len(), 1);
+        assert!(report.skipped[0].contains("Broken.idl1wb"));
+        assert!(crate::catalog_read::list_workbooks(&root).unwrap().is_empty());
         let _ = std::fs::remove_dir_all(&root);
     }
 
