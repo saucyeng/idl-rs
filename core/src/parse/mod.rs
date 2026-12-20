@@ -126,9 +126,40 @@ pub fn peek_session_start_ms(head: &[u8]) -> Option<i64> {
     Some(i64::from_le_bytes(buf))
 }
 
+/// Byte offset of the session UUID in an `.idl0` schema-3 header: magic 4 +
+/// schema version 1.
+const V3_SESSION_UUID_OFFSET: usize = 4 + 1;
+
+/// Byte offset of the session UUID in an `.idl1` header: magic 4 +
+/// format_version 2 + header_len 4 (`.idl1` DRAFT spec §4.1).
+const IDL1_SESSION_UUID_OFFSET: usize = 4 + 2 + 4;
+
+/// Bytes a caller needs to pass to [`peek_session_id`]: enough for either
+/// header's UUID.
+pub const SESSION_ID_PEEK_BYTES: usize = IDL1_SESSION_UUID_OFFSET + 16;
+
+/// Reads the session id a parse would give (the header's 16-byte session
+/// UUID as 32 lowercase hex digits, exactly as [`parse`] sets
+/// `Session::session_id`) out of the *first bytes* of an `.idl0` schema-3 or
+/// `.idl1` log, without decoding anything else. `None` when `head` is
+/// neither, or shorter than the UUID's end ([`SESSION_ID_PEEK_BYTES`]
+/// covers both). Lets the library find a session's blob when its
+/// `data.parquet`, which names the blob, is missing.
+pub fn peek_session_id(head: &[u8]) -> Option<String> {
+    let at = if head.len() >= 4 && &head[0..4] == b"IDL1" {
+        IDL1_SESSION_UUID_OFFSET
+    } else if head.len() >= 5 && &head[0..4] == b"IDL0" && head[4] == 3 {
+        V3_SESSION_UUID_OFFSET
+    } else {
+        return None;
+    };
+    let uuid = head.get(at..at + 16)?;
+    Some(records::to_hex(uuid))
+}
+
 #[cfg(test)]
 mod dispatch_tests {
-    use super::parse;
+    use super::{parse, peek_session_id, SESSION_ID_PEEK_BYTES};
     use crate::parse::test_buffers::*;
     use crate::session::ParseError;
 
@@ -144,6 +175,43 @@ mod dispatch_tests {
         let r = parse(&buf).unwrap();
         let ch = r.session.channels.iter().find(|c| c.channel_id == "IMU0_AccelX").unwrap();
         assert!((ch.materialize()[0] - 16.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn peek_session_id_idl0_v3_head_matches_the_parsed_session_id() {
+        // Arrange
+        let buf = cat(&[Header { schema_version: 3, ..Default::default() }.build(&[]), session_end()]);
+
+        // Act
+        let peeked = peek_session_id(&buf[..SESSION_ID_PEEK_BYTES]);
+
+        // Assert
+        assert_eq!(peeked, Some(parse(&buf).unwrap().session.session_id));
+    }
+
+    #[test]
+    fn peek_session_id_idl1_head_reads_the_uuid_after_the_length_field() {
+        // Arrange — magic, format_version 2 B, header_len 4 B, then the UUID.
+        let mut head = b"IDL1".to_vec();
+        head.extend_from_slice(&[1, 0, 0, 1, 0, 0]);
+        head.extend((0x10u8..0x20).collect::<Vec<u8>>());
+
+        // Act
+        let peeked = peek_session_id(&head);
+
+        // Assert
+        assert_eq!(peeked.as_deref(), Some("101112131415161718191a1b1c1d1e1f"));
+    }
+
+    #[test]
+    fn peek_session_id_not_a_log_or_too_short_is_none() {
+        // Arrange
+        let gpx = b"<?xml version=\"1.0\"?><gpx>".to_vec();
+        let short = b"IDL1\x01\x00".to_vec();
+
+        // Act / Assert
+        assert_eq!(peek_session_id(&gpx), None);
+        assert_eq!(peek_session_id(&short), None);
     }
 
     #[test]

@@ -50,6 +50,41 @@ pub fn blob_path(data_root: &Path, sha256_hex: &str) -> PathBuf {
     data_root.join("blobs").join("sha256").join(&sha256_hex[0..2]).join(&sha256_hex[2..])
 }
 
+/// The digest of the logger blob (`.idl0` schema 3 or `.idl1`) whose header
+/// names `session_id`, found by reading the first
+/// [`idl_rs::parse::SESSION_ID_PEEK_BYTES`] of every blob under
+/// `blobs/sha256/`. `None` when no blob's header names it (an imported GPX,
+/// CSV or FIT session, a video, or a blob that never arrived).
+///
+/// A session's `data.parquet` records its blob; this is how the library
+/// finds the blob when that file is missing (an import that never finished,
+/// a sync cut short: 107 of 179 sessions on 2026-11-25). Reads a few dozen
+/// bytes per blob and never a whole file; a blob that cannot be opened is
+/// skipped. Errors only when `blobs/sha256/` exists and cannot be listed.
+pub fn find_log_blob_for_session(data_root: &Path, session_id: &str) -> Result<Option<String>, BlobStoreError> {
+    use std::io::Read;
+    let root = data_root.join("blobs").join("sha256");
+    if !root.is_dir() {
+        return Ok(None);
+    }
+    let io = |e: std::io::Error| BlobStoreError::new(BlobStoreErrorKind::Io, format!("listing {}: {e}", root.display()));
+    for prefix in std::fs::read_dir(&root).map_err(io)?.flatten() {
+        let Ok(entries) = std::fs::read_dir(prefix.path()) else { continue };
+        for entry in entries.flatten() {
+            let mut head = [0u8; idl_rs::parse::SESSION_ID_PEEK_BYTES];
+            let Ok(mut file) = std::fs::File::open(entry.path()) else { continue };
+            if file.read_exact(&mut head).is_err() {
+                continue;
+            }
+            if idl_rs::parse::peek_session_id(&head).as_deref() == Some(session_id) {
+                let digest = format!("{}{}", prefix.file_name().to_string_lossy(), entry.file_name().to_string_lossy());
+                return Ok(Some(digest));
+            }
+        }
+    }
+    Ok(None)
+}
+
 /// `true` when a blob with this digest is already on disk.
 pub fn blob_exists(data_root: &Path, sha256_hex: &str) -> bool {
     blob_path(data_root, sha256_hex).is_file()

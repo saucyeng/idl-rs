@@ -527,6 +527,35 @@ fn finish_import(
     })
 }
 
+/// [`reimport_session`] for a session that has a `session.json` but no
+/// `data.parquet`, which is what names its blob: finds the logger blob whose
+/// header names the session ([`blob::find_log_blob_for_session`]) and imports
+/// it again through [`import_idl0_path`], which keeps every field of the
+/// existing `session.json`. An import that never finished, or a sync cut
+/// short, leaves such sessions (TASKS, 2026-11-25). `Io` when the
+/// session has no `session.json`, or no blob names it: an imported GPX, CSV
+/// or FIT session cannot be found this way.
+fn reimport_session_without_data(data_root: &Path, session_id: &str) -> Result<ImportReport, ImportError> {
+    let dir = data_root.join("sessions").join(session_id);
+    if !dir.join("session.json").is_file() {
+        return Err(ImportError::new(ImportErrorKind::Io, format!("session {session_id} not found")));
+    }
+    let Some(digest) = blob::find_log_blob_for_session(data_root, session_id)? else {
+        return Err(ImportError::new(
+            ImportErrorKind::Io,
+            format!("session {session_id} has no data.parquet, and no logger blob's header names it"),
+        ));
+    };
+    let report = import_idl0_path(data_root, &blob::blob_path(data_root, &digest))?;
+    if report.session_id != session_id {
+        return Err(ImportError::new(
+            ImportErrorKind::Collision,
+            format!("the blob for session {session_id} imported as {}", report.session_id),
+        ));
+    }
+    Ok(report)
+}
+
 /// Rebuilds `data.parquet` for an already-catalogued session from its
 /// existing blob (C3 §3.3 `reimport_sessions`): re-runs the *current*
 /// importer over the same bytes the session was originally imported from,
@@ -560,10 +589,7 @@ fn finish_import(
 pub fn reimport_session(data_root: &Path, session_id: &str) -> Result<ImportReport, ImportError> {
     let data_parquet_path = data_root.join("sessions").join(session_id).join("data.parquet");
     if !data_parquet_path.is_file() {
-        return Err(ImportError::new(
-            ImportErrorKind::Io,
-            format!("session {session_id} has no data.parquet to rebuild"),
-        ));
+        return reimport_session_without_data(data_root, session_id);
     }
     let existing_meta = read_session_metadata(&data_parquet_path)?;
 
@@ -1603,6 +1629,46 @@ mod tests {
         assert!(result.is_err());
         assert_eq!(std::fs::read(&parquet_path).unwrap(), before);
 
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn reimport_session_no_data_parquet_finds_the_blob_by_its_header_and_keeps_the_user_fields() {
+        // Arrange — an import that never finished: session.json and blob, no data.parquet.
+        let (root, session_id) = imported_session_with_human_fields();
+        let parquet_path = root.join("sessions").join(&session_id).join("data.parquet");
+        std::fs::remove_file(&parquet_path).unwrap();
+
+        // Act
+        let report = reimport_session(&root, &session_id).unwrap();
+
+        // Assert
+        assert_eq!(report.session_id, session_id);
+        assert!(parquet_path.is_file());
+        assert!(!report.session_json_created);
+        let doc = read_session_json(&root.join("sessions").join(&session_id).join("session.json")).unwrap();
+        assert_eq!(doc.venue_name, "Cadwell Park");
+        assert_eq!(doc.long_comment, "front too soft on the mountain");
+        assert_eq!(doc.timestamp_source, Some(idl_rs::session::TimestampSource::User));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn reimport_session_no_data_parquet_and_no_blob_names_it_is_an_io_error_saying_so() {
+        // Arrange — the blob is gone too.
+        let (root, session_id) = imported_session_with_human_fields();
+        let parquet_path = root.join("sessions").join(&session_id).join("data.parquet");
+        let meta = read_session_metadata(&parquet_path).unwrap();
+        std::fs::remove_file(&parquet_path).unwrap();
+        std::fs::remove_file(blob_path(&root, &meta.blob_sha256)).unwrap();
+
+        // Act
+        let result = reimport_session(&root, &session_id);
+
+        // Assert
+        let Err(err) = result else { panic!("expected an error") };
+        assert_eq!(err.kind, ImportErrorKind::Io);
+        assert!(err.message.contains("no logger blob"), "{}", err.message);
         let _ = std::fs::remove_dir_all(&root);
     }
 
