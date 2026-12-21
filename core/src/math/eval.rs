@@ -573,55 +573,70 @@ pub fn eval_with(
 fn apply_binary(op: BinOp, left: Value, right: Value) -> Result<Value, MathEvalError> {
     let name = format!("{op:?}");
     match op {
-        BinOp::Add => elemwise(left, right, &name, |a, b| Ok(a + b)),
-        BinOp::Sub => elemwise(left, right, &name, |a, b| Ok(a - b)),
-        BinOp::Mul => elemwise(left, right, &name, |a, b| Ok(a * b)),
-        BinOp::Div => elemwise(left, right, &name, |a, b| {
-            if b == 0.0 {
-                Err(err(
-                    MathEvalErrorKind::DivisionByZero,
-                    "Division by zero in math channel expression",
-                ))
-            } else {
-                Ok(a / b)
-            }
-        }),
-        BinOp::Lt => elemwise(left, right, &name, |a, b| Ok(if a < b { 1.0 } else { 0.0 })),
-        BinOp::Gt => elemwise(left, right, &name, |a, b| Ok(if a > b { 1.0 } else { 0.0 })),
-        BinOp::LtEq => elemwise(left, right, &name, |a, b| Ok(if a <= b { 1.0 } else { 0.0 })),
-        BinOp::GtEq => elemwise(left, right, &name, |a, b| Ok(if a >= b { 1.0 } else { 0.0 })),
-        BinOp::EqEq => elemwise(left, right, &name, |a, b| Ok(if a == b { 1.0 } else { 0.0 })),
-        BinOp::BangEq => elemwise(left, right, &name, |a, b| Ok(if a != b { 1.0 } else { 0.0 })),
+        BinOp::Add => elemwise(left, right, &name, |a, b| a + b),
+        BinOp::Sub => elemwise(left, right, &name, |a, b| a - b),
+        BinOp::Mul => elemwise(left, right, &name, |a, b| a * b),
+        BinOp::Div => elemwise_checked(left, right, &name, no_zero_divisor, |a, b| a / b),
+        BinOp::Lt => elemwise(left, right, &name, |a, b| if a < b { 1.0 } else { 0.0 }),
+        BinOp::Gt => elemwise(left, right, &name, |a, b| if a > b { 1.0 } else { 0.0 }),
+        BinOp::LtEq => elemwise(left, right, &name, |a, b| if a <= b { 1.0 } else { 0.0 }),
+        BinOp::GtEq => elemwise(left, right, &name, |a, b| if a >= b { 1.0 } else { 0.0 }),
+        BinOp::EqEq => elemwise(left, right, &name, |a, b| if a == b { 1.0 } else { 0.0 }),
+        BinOp::BangEq => elemwise(left, right, &name, |a, b| if a != b { 1.0 } else { 0.0 }),
         BinOp::And => {
-            elemwise(left, right, &name, |a, b| Ok(if a != 0.0 && b != 0.0 { 1.0 } else { 0.0 }))
+            elemwise(left, right, &name, |a, b| if a != 0.0 && b != 0.0 { 1.0 } else { 0.0 })
         }
         BinOp::Or => {
-            elemwise(left, right, &name, |a, b| Ok(if a != 0.0 || b != 0.0 { 1.0 } else { 0.0 }))
+            elemwise(left, right, &name, |a, b| if a != 0.0 || b != 0.0 { 1.0 } else { 0.0 })
         }
     }
 }
 
+/// [`elemwise_checked`]'s check for division: any divisor equal to zero is a
+/// typed error. Every divisor is read, with no early exit, so that the loop
+/// vectorises; a failing expression costs one pass over the divisors.
+fn no_zero_divisor(divisors: &[f64]) -> Result<(), MathEvalError> {
+    if divisors.iter().fold(false, |found, &b| found | (b == 0.0)) {
+        return Err(err(
+            MathEvalErrorKind::DivisionByZero,
+            "Division by zero in math channel expression",
+        ));
+    }
+    Ok(())
+}
+
 /// Element-wise binary op over channel×channel / channel×scalar /
 /// scalar×channel / scalar×scalar. Mirrors Dart `_elemwiseOp`: channel×channel
-/// requires equal rate AND length. `op` may itself fail (division by zero).
-//
-// TODO(idl0): perf — maps a fallible `Fn(f64,f64) -> Result` per element and
-// allocates a fresh output Vec per node. The per-element `Result` (potential
-// early-Err) can defeat LLVM auto-vectorization, and the per-node allocation is
-// memory-bandwidth-bound at season scale. When this shows up in a profile:
-// (1) split the infallible ops (Add/Sub/Mul/comparisons) into a plain
-// `f64 -> f64` slice map so they auto-vectorize, keeping the fallible path only
-// for Div; (2) fuse to drop intermediate allocations. Prefer this over a SIMD
-// crate (`wide`) — vector width is a target-feature/portability decision, not a
-// dependency choice (a baseline build lowers `f64x4` to 2×SSE2 anyway).
+/// requires equal rate AND length.
+///
+/// `op` cannot fail, and the loops run over slices with no index, so the
+/// compiler vectorises them for any `op` it can (idl1-app's
+/// `docs/superpowers/specs/2026-12-20-idl1-engine-benchmarks-DRAFT.md` §5). An
+/// operation that rejects some operands checks them first: [`elemwise_checked`].
 pub(crate) fn elemwise(
     left: Value,
     right: Value,
     op_name: &str,
-    op: impl Fn(f64, f64) -> Result<f64, MathEvalError>,
+    op: impl Fn(f64, f64) -> f64,
+) -> Result<Value, MathEvalError> {
+    elemwise_checked(left, right, op_name, |_| Ok(()), op)
+}
+
+/// [`elemwise`] with a check of the right operand's samples, made after the
+/// shapes are known to agree and before anything is computed. A scalar right
+/// operand is checked as one sample, and not at all against an empty channel.
+fn elemwise_checked(
+    left: Value,
+    right: Value,
+    op_name: &str,
+    check_right: impl Fn(&[f64]) -> Result<(), MathEvalError>,
+    op: impl Fn(f64, f64) -> f64,
 ) -> Result<Value, MathEvalError> {
     match (left, right) {
-        (Value::Scalar(a), Value::Scalar(b)) => Ok(Value::Scalar(op(a, b)?)),
+        (Value::Scalar(a), Value::Scalar(b)) => {
+            check_right(&[b])?;
+            Ok(Value::Scalar(op(a, b)))
+        }
         (Value::Channel(a), Value::Channel(b)) => {
             // Shape before rate: a `[lap]` value has no sample rate, so
             // combining one with a time series otherwise reports "different
@@ -630,7 +645,8 @@ pub(crate) fn elemwise(
             // for a mismatch that is not about rates at all.
             let axis = require_same_shape(op_name, &a, &b)?;
             let t_us = combine_t_us(op_name, &a.t_us, &b.t_us)?;
-            let out = collect_fallible(a.samples.len(), |i| op(a.samples[i], b.samples[i]))?;
+            check_right(&b.samples)?;
+            let out = a.samples.iter().zip(b.samples.iter()).map(|(&x, &y)| op(x, y)).collect();
             Ok(Value::Channel(ChannelValue {
                 samples: out,
                 sample_rate_hz: a.sample_rate_hz,
@@ -640,7 +656,10 @@ pub(crate) fn elemwise(
             }))
         }
         (Value::Channel(a), Value::Scalar(b)) => {
-            let out = collect_fallible(a.samples.len(), |i| op(a.samples[i], b))?;
+            if !a.samples.is_empty() {
+                check_right(&[b])?;
+            }
+            let out = a.samples.iter().map(|&x| op(x, b)).collect();
             Ok(Value::Channel(ChannelValue {
                 samples: out,
                 sample_rate_hz: a.sample_rate_hz,
@@ -652,7 +671,8 @@ pub(crate) fn elemwise(
             }))
         }
         (Value::Scalar(a), Value::Channel(b)) => {
-            let out = collect_fallible(b.samples.len(), |i| op(a, b.samples[i]))?;
+            check_right(&b.samples)?;
+            let out = b.samples.iter().map(|&y| op(a, y)).collect();
             Ok(Value::Channel(ChannelValue {
                 samples: out,
                 sample_rate_hz: b.sample_rate_hz,
@@ -1893,6 +1913,76 @@ mod tests {
 
         // Assert
         assert_eq!(err.kind, crate::math::MathEvalErrorKind::DivisionByZero);
+    }
+
+    #[test]
+    fn division_by_a_channel_holding_one_zero_is_a_typed_error_for_either_left_operand() {
+        // Arrange
+        let lk = lookup(&[("a", vec![1.0, 2.0, 3.0], 10.0), ("b", vec![1.0, 0.0, 2.0], 10.0)]);
+
+        // Act
+        let channel = evaluate("[a] / [b]", &lk, &MathLapContext::default()).unwrap_err();
+        let scalar = evaluate("1 / [b]", &lk, &MathLapContext::default()).unwrap_err();
+
+        // Assert
+        assert_eq!(channel.kind, crate::math::MathEvalErrorKind::DivisionByZero);
+        assert_eq!(scalar.kind, crate::math::MathEvalErrorKind::DivisionByZero);
+    }
+
+    #[test]
+    fn division_by_a_nan_sample_is_nan_not_an_error() {
+        // Arrange
+        let lk = lookup(&[("a", vec![1.0, 2.0], 10.0), ("b", vec![f64::NAN, 4.0], 10.0)]);
+
+        // Act
+        let out = evaluate("[a] / [b]", &lk, &MathLapContext::default()).unwrap();
+
+        // Assert
+        assert!(out.samples[0].is_nan());
+        assert_eq!(out.samples[1], 0.5);
+    }
+
+    #[test]
+    fn division_of_an_empty_channel_by_zero_stays_empty() {
+        // Arrange
+        let lk = lookup(&[("a", vec![], 10.0)]);
+
+        // Act
+        let out = evaluate("[a] / 0", &lk, &MathLapContext::default()).unwrap();
+
+        // Assert
+        assert!(out.samples.is_empty());
+    }
+
+    #[test]
+    fn where_every_mix_of_channel_and_scalar_branches_picks_by_condition() {
+        // Arrange — a NaN condition is non-zero, so it selects the first branch.
+        let lk = lookup(&[
+            ("c", vec![1.0, 0.0, f64::NAN], 10.0),
+            ("t", vec![1.0, 2.0, 3.0], 10.0),
+            ("f", vec![-1.0, -2.0, -3.0], 10.0),
+        ]);
+        let run = |expr: &str| evaluate(expr, &lk, &MathLapContext::default()).unwrap().samples;
+
+        // Act / Assert
+        assert_eq!(run("where([c], [t], [f])"), [1.0, -2.0, 3.0]);
+        assert_eq!(run("where([c], [t], 9)"), [1.0, 9.0, 3.0]);
+        assert_eq!(run("where([c], 9, [f])"), [9.0, -2.0, 9.0]);
+        assert_eq!(run("where([c], 9, 8)"), [9.0, 8.0, 9.0]);
+    }
+
+    #[test]
+    fn where_string_branch_is_an_error_only_when_a_sample_selects_it() {
+        // Arrange
+        let lk = lookup(&[("none", vec![0.0, 0.0], 10.0), ("some", vec![0.0, 1.0], 10.0)]);
+
+        // Act
+        let unselected = evaluate("where([none], \"x\", 5)", &lk, &MathLapContext::default()).unwrap();
+        let selected = evaluate("where([some], \"x\", 5)", &lk, &MathLapContext::default()).unwrap_err();
+
+        // Assert
+        assert_eq!(unselected.samples, [5.0, 5.0]);
+        assert_eq!(selected.kind, crate::math::MathEvalErrorKind::Type);
     }
 
     #[test]
@@ -3862,7 +3952,7 @@ mod tests {
         let series = time_value(vec![1.0, 2.0, 3.0], 0.0);
 
         // Act
-        let e = elemwise(laps, series, "-", |a, b| Ok(a - b)).unwrap_err();
+        let e = elemwise(laps, series, "-", |a, b| a - b).unwrap_err();
 
         // Assert
         assert_eq!(e.kind, MathEvalErrorKind::Type);
@@ -3876,7 +3966,7 @@ mod tests {
         let laps = lap_value(vec![94.0, 92.0], vec![1, 2]);
 
         // Act
-        let out = elemwise(laps, Value::Scalar(2.0), "*", |a, b| Ok(a * b)).unwrap();
+        let out = elemwise(laps, Value::Scalar(2.0), "*", |a, b| a * b).unwrap();
 
         // Assert — values scaled, axis and coordinates untouched.
         match out {
@@ -3896,7 +3986,7 @@ mod tests {
         let b = lap_value(vec![4.0, 2.0], vec![1, 2]);
 
         // Act
-        let out = elemwise(a, b, "-", |x, y| Ok(x - y)).unwrap();
+        let out = elemwise(a, b, "-", |x, y| x - y).unwrap();
 
         // Assert
         match out {

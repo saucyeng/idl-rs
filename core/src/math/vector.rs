@@ -55,13 +55,13 @@ fn require_scalar_or_channel(v: &Value, ctx: &str) -> Result<Value, MathEvalErro
 // Element-wise component combinators built on the evaluator's broadcasting
 // rules: scalar↔channel broadcast, channel↔channel requires equal rate+length.
 fn add2(a: &Value, b: &Value, ctx: &str) -> Result<Value, MathEvalError> {
-    elemwise(a.clone(), b.clone(), ctx, |p, q| Ok(p + q))
+    elemwise(a.clone(), b.clone(), ctx, |p, q| p + q)
 }
 fn sub2(a: &Value, b: &Value, ctx: &str) -> Result<Value, MathEvalError> {
-    elemwise(a.clone(), b.clone(), ctx, |p, q| Ok(p - q))
+    elemwise(a.clone(), b.clone(), ctx, |p, q| p - q)
 }
 fn mul2(a: &Value, b: &Value, ctx: &str) -> Result<Value, MathEvalError> {
-    elemwise(a.clone(), b.clone(), ctx, |p, q| Ok(p * q))
+    elemwise(a.clone(), b.clone(), ctx, |p, q| p * q)
 }
 fn scale1(v: &Value, k: f64) -> Result<Value, MathEvalError> {
     map_value(v.clone(), move |x| x * k)
@@ -161,7 +161,7 @@ pub fn normalize(v: &Value, ctx: &str) -> Result<Value, MathEvalError> {
 pub fn angle(a: &Value, b: &Value, ctx: &str) -> Result<Value, MathEvalError> {
     let cross_mag = norm(&cross(a, b, ctx)?, ctx)?;
     let d = dot(a, b, ctx)?;
-    elemwise(cross_mag, d, ctx, |y, x| Ok(y.atan2(x)))
+    elemwise(cross_mag, d, ctx, |y, x| y.atan2(x))
 }
 
 // ---- rotations ----

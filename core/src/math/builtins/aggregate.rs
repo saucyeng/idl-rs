@@ -87,7 +87,7 @@ fn aggregate_or_elementwise(
         Ok(Value::Scalar(aggregate(&samples[s..e])))
     } else {
         require_arg_count(name, args, 2)?;
-        elemwise(args[0].clone(), args[1].clone(), name, |a, b| Ok(pair(a, b)))
+        elemwise(args[0].clone(), args[1].clone(), name, pair)
     }
 }
 

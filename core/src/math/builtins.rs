@@ -345,14 +345,16 @@ pub(super) fn register(r: &mut Registry) -> Result<(), RegistryError> {
     Ok(())
 }
 
-/// An elementwise `f64 -> f64` map over a scalar or channel argument.
-fn unary(f: fn(f64) -> f64) -> impl Fn(Value) -> Result<Value, MathEvalError> + Send + Sync + 'static {
-    move |x: Value| map_value(x, f)
+/// An elementwise `f64 -> f64` map over a scalar or channel argument. Generic
+/// over the function rather than taking a pointer to it, so that the loop
+/// inlines it and `abs`, `sqrt` and the like vectorise.
+fn unary(f: impl Fn(f64) -> f64 + Send + Sync + 'static) -> impl Fn(Value) -> Result<Value, MathEvalError> + Send + Sync + 'static {
+    move |x: Value| map_value(x, &f)
 }
 
 /// An elementwise binary operation, broadcasting a scalar against a channel.
 fn binary(name: &'static str, f: fn(f64, f64) -> f64) -> impl Fn(Value, Value) -> Result<Value, MathEvalError> + Send + Sync + 'static {
-    move |a: Value, b: Value| elemwise(a, b, name, |x, y| Ok(f(x, y)))
+    move |a: Value, b: Value| elemwise(a, b, name, f)
 }
 
 /// `clip(ch, lo, hi)`: every sample limited to `[lo, hi]`, in the channel's unit.
@@ -400,13 +402,21 @@ fn where_(cond: Value, t: Value, f: Value) -> Result<Value, MathEvalError> {
     // combine_t_us already gives elemwise(), naming both spans.
     let t_us = combine_t_us("where(cond,t,f)", &cond.t_us, &value_t_us(&t))?;
     let t_us = combine_t_us("where(cond,t,f)", &t_us, &value_t_us(&f))?;
-    let out = collect_fallible(n, |i| {
-        if cond.samples[i] != 0.0 {
-            value_at(&t, i)
-        } else {
-            value_at(&f, i)
+    // The channel branches are as long as `cond` (checked above). These loops
+    // vectorise on x86-64-v3 but not on aarch64, where the compiler branches per
+    // sample; selecting with a bit mask does not change that (2026-12-20).
+    let pick = |c: f64, t: f64, f: f64| if c != 0.0 { t } else { f };
+    let c = cond.samples.iter();
+    let out = match (&t, &f) {
+        (Value::Channel(t), Value::Channel(f)) => {
+            c.zip(t.samples.iter()).zip(f.samples.iter()).map(|((&c, &t), &f)| pick(c, t, f)).collect()
         }
-    })?;
+        (Value::Channel(t), &Value::Scalar(f)) => c.zip(t.samples.iter()).map(|(&c, &t)| pick(c, t, f)).collect(),
+        (&Value::Scalar(t), Value::Channel(f)) => c.zip(f.samples.iter()).map(|(&c, &f)| pick(c, t, f)).collect(),
+        (&Value::Scalar(t), &Value::Scalar(f)) => c.map(|&c| pick(c, t, f)).collect(),
+        // a string or Vec3 branch is an error only where a sample selects it
+        _ => collect_fallible(n, |i| value_at(if cond.samples[i] != 0.0 { &t } else { &f }, i))?,
+    };
     Ok(channel_shared(out, cond.sample_rate_hz, t_us))
 }
 
