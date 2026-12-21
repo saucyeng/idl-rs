@@ -1,0 +1,27 @@
+{
+ "about": "The speed benches: one workbook expression and the numpy or scipy statement it is timed against. core/benches/math.rs and bench/bench_numpy.py both read this file. Channels a, b and c are fixed-rate 400 Hz inputs built by the same formula on both sides (bench/README.md).",
+ "sizes": [1000, 100000, 10000000],
+ "cases": [
+  {"id": "add", "expr": "[a] + [b]", "numpy": "a + b"},
+  {"id": "mul", "expr": "[a] * [b]", "numpy": "a * b"},
+  {"id": "div", "expr": "[a] / [b]", "numpy": "a / b"},
+  {"id": "greater", "expr": "[a] > [b]", "numpy": "(a > b).astype(np.float64)"},
+  {"id": "sqrt_abs", "expr": "sqrt(abs([a]))", "numpy": "np.sqrt(np.abs(a))"},
+  {"id": "sin", "expr": "sin([a])", "numpy": "np.sin(a)"},
+  {"id": "where", "expr": "where([a] > 0, [a], 0)", "numpy": "np.where(a > 0, a, 0.0)"},
+  {"id": "norm3", "expr": "sqrt([a]*[a] + [b]*[b] + [c]*[c])", "numpy": "np.sqrt(a*a + b*b + c*c)"},
+  {"id": "sum", "expr": "sum([a])", "numpy": "np.sum(a)"},
+  {"id": "mean", "expr": "mean([a])", "numpy": "np.mean(a)"},
+  {"id": "std", "expr": "std([a])", "numpy": "np.std(a)"},
+  {"id": "median", "expr": "median([a])", "numpy": "np.median(a)"},
+  {"id": "percentile", "expr": "percentile([a], 90)", "numpy": "np.percentile(a, 90)"},
+  {"id": "rolling_mean", "expr": "mean([a], 32)", "numpy": "rolling_mean(a, 32)"},
+  {"id": "rolling_std", "expr": "std([a], 32)", "numpy": "rolling_std(a, 32)"},
+  {"id": "cumtrapz", "expr": "cumulative_trapezoid([a])", "numpy": "integrate.cumulative_trapezoid(a, dx=1/400, initial=0)"},
+  {"id": "gradient", "expr": "gradient([a])", "numpy": "np.gradient(a, 1/400)"},
+  {"id": "detrend", "expr": "detrend([a])", "numpy": "signal.detrend(a)"},
+  {"id": "butter_low4", "expr": "butter(4, 50, \"low\", [a])", "numpy": "signal.sosfiltfilt(SOS_LOW4, a)"},
+  {"id": "welch", "expr": "welch([a])", "numpy": "signal.welch(a, 400)"},
+  {"id": "periodogram", "expr": "periodogram([a])", "numpy": "signal.periodogram(a, 400)"}
+ ]
+}

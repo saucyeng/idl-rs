@@ -37,3 +37,5 @@ pub use value::{ChannelValue, Value, ValueAxis, Vec3Value};
 mod tests_ahrs;
 #[cfg(test)]
 mod tests_parity;
+#[cfg(test)]
+mod tests_scipy_goldens;

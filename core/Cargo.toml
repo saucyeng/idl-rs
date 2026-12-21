@@ -34,6 +34,12 @@ num-dual = { version = "0.16.0", default-features = false }  # exact derivatives
 
 [dev-dependencies]
 approx = "0.5"
+criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
 
 [features]
 test-fixtures = []
+
+# Speed against numpy and scipy, run by hand (bench/README.md); never in CI.
+[[bench]]
+name = "math"
+harness = false

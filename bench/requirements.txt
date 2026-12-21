@@ -1,0 +1,3 @@
+# versions the goldens and the first timings were made with (Python 3.13.17)
+numpy>=2.5
+scipy>=1.18

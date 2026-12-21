@@ -1,2 +1,4 @@
 /target
 /.worktrees
+/bench/bench_numpy.json
+__pycache__/
