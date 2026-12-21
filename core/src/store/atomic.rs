@@ -183,6 +183,23 @@ fn write_and_fsync(path: &Path, bytes: &[u8]) -> Result<(), AtomicWriteError> {
     Ok(())
 }
 
+/// Moves a finished file already under `<data>/tmp/` into place: fsync, then
+/// the same retried rename as [`write_atomic`], replacing `to`. For a file
+/// too large to hold in memory (a synced `data.parquet` can pass 700 MB), so
+/// there is no optimistic-concurrency check: use it only for a file whose
+/// content does not depend on what it replaces.
+pub fn install_finished_file(from: &Path, to: &Path) -> Result<(), AtomicWriteError> {
+    // Windows flushes only through a handle opened for writing.
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(from)
+        .and_then(|f| f.sync_all())
+        .map_err(|e| AtomicWriteError::new(AtomicWriteErrorKind::Io, format!("fsync {}: {e}", from.display())))?;
+    rename_with_retry(from, to)?;
+    fsync_parent_dir_posix(to);
+    Ok(())
+}
+
 fn rename_with_retry(from: &Path, to: &Path) -> Result<(), AtomicWriteError> {
     if let Some(parent) = to.parent() {
         std::fs::create_dir_all(parent)

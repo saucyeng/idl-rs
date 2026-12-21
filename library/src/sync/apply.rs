@@ -26,7 +26,7 @@
 
 use std::path::{Path, PathBuf};
 
-use idl_rs::store::atomic::{sha256_hex, write_atomic, write_atomic_with_retry, AtomicWriteError};
+use idl_rs::store::atomic::{install_finished_file, sha256_hex, write_atomic, write_atomic_with_retry, AtomicWriteError};
 use crate::profile::{BikeProfile, ProfileError};
 use idl_rs::store::session_json::{
     empty_session_json, parse_session_json, read_session_json, SessionJson, SessionJsonError,
@@ -232,23 +232,53 @@ fn install_derived(data_root: &Path, item: &SyncItem, bytes: &[u8]) -> Result<In
     Ok(InstallOutcome::Installed)
 }
 
-/// Reads `bytes`' own embedded `(importer_version, seam_correction_version)`
-/// Parquet file-level metadata by writing them to a scratch file under
-/// `tmp/` (the `parquet` reader needs a `File`, not an in-memory slice) and
-/// removing it again immediately — never left behind, satisfying "nothing
-/// left in tmp/" regardless of whether the read succeeds.
+/// The `(importer_version, seam_correction_version)` a `data.parquet` file
+/// carries in its own metadata. Reads the footer only.
+fn read_data_parquet_versions(path: &Path) -> Option<(String, String)> {
+    let file = std::fs::File::open(path).ok()?;
+    let builder = parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder::try_new(file).ok()?;
+    let kv = builder.metadata().file_metadata().key_value_metadata()?;
+    let get = |k: &str| kv.iter().find(|e| e.key == k).and_then(|e| e.value.clone());
+    Some((get("importer_version")?, get("seam_correction_version")?))
+}
+
+/// Refuses a received `data.parquet` whose own versions (`actual`) are not
+/// the pair the manifest claimed (C4 §6).
+fn check_data_parquet_versions(actual: Option<(String, String)>, ctx: &InstallContext) -> Result<(), SyncError> {
+    let Some(claimed) = &ctx.claimed_data_parquet_versions else {
+        return Err(malformed("data.parquet: install called with no claimed version pair in InstallContext"));
+    };
+    let actual = actual.ok_or_else(|| malformed("data.parquet: received bytes have no readable importer/seam-correction metadata"))?;
+    if actual != *claimed {
+        return Err(malformed(format!("data.parquet: manifest claimed {claimed:?}, received bytes carry {actual:?}")));
+    }
+    Ok(())
+}
+
+/// Installs a session's `data.parquet` from a file already on disk (`part`,
+/// a finished download under `tmp/`) without reading it into memory: a 3 h
+/// ride's is over 700 MB (2026-12-20). Same version check as the in-memory
+/// install; on success `part` is renamed into place, on any error it is left
+/// for the caller to discard. No optimistic-concurrency check: the file is a
+/// function of its blob and version pair, never of the copy it replaces.
+pub fn install_data_parquet_file(data_root: &Path, session_id: &str, part: &Path, ctx: &InstallContext) -> Result<InstallOutcome, SyncError> {
+    let session_id = validated_id(session_id, IdClass::Session, "data.parquet")?;
+    check_data_parquet_versions(read_data_parquet_versions(part), ctx)?;
+    let target = joined_or_err(data_root, &["sessions", session_id, "data.parquet"])?;
+    install_finished_file(part, &target)?;
+    Ok(InstallOutcome::Installed)
+}
+
+/// [`read_data_parquet_versions`] for bytes in memory, by writing them to a
+/// scratch file under `tmp/` (the `parquet` reader needs a `File`, not an
+/// in-memory slice) and removing it again immediately — never left behind,
+/// satisfying "nothing left in tmp/" regardless of whether the read succeeds.
 fn read_data_parquet_versions_from_bytes(data_root: &Path, bytes: &[u8]) -> Option<(String, String)> {
     let tmp_dir = data_root.join("tmp");
     std::fs::create_dir_all(&tmp_dir).ok()?;
     let scratch = tmp_dir.join(format!("sync-verify-{}", uuid::Uuid::new_v4()));
     std::fs::write(&scratch, bytes).ok()?;
-    let result = (|| {
-        let file = std::fs::File::open(&scratch).ok()?;
-        let builder = parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder::try_new(file).ok()?;
-        let kv = builder.metadata().file_metadata().key_value_metadata()?;
-        let get = |k: &str| kv.iter().find(|e| e.key == k).and_then(|e| e.value.clone());
-        Some((get("importer_version")?, get("seam_correction_version")?))
-    })();
+    let result = read_data_parquet_versions(&scratch);
     let _ = std::fs::remove_file(&scratch);
     result
 }
@@ -261,16 +291,7 @@ fn read_data_parquet_versions_from_bytes(data_root: &Path, bytes: &[u8]) -> Opti
 fn install_data_parquet(data_root: &Path, item: &SyncItem, bytes: &[u8], ctx: &InstallContext) -> Result<InstallOutcome, SyncError> {
     let session_id = item.session_id.as_deref().ok_or_else(|| malformed("data.parquet: item has no session_id"))?;
     let session_id = validated_id(session_id, IdClass::Session, "data.parquet")?;
-    let Some(claimed) = &ctx.claimed_data_parquet_versions else {
-        return Err(malformed("data.parquet: install called with no claimed version pair in InstallContext"));
-    };
-    let actual = read_data_parquet_versions_from_bytes(data_root, bytes)
-        .ok_or_else(|| malformed("data.parquet: received bytes have no readable importer/seam-correction metadata"))?;
-    if actual != *claimed {
-        return Err(malformed(format!(
-            "data.parquet: manifest claimed {claimed:?}, received bytes carry {actual:?}"
-        )));
-    }
+    check_data_parquet_versions(read_data_parquet_versions_from_bytes(data_root, bytes), ctx)?;
     let target = joined_or_err(data_root, &["sessions", session_id, "data.parquet"])?;
     let based_on = std::fs::read(&target).ok().map(|b| sha256_hex(&b));
     write_atomic_with_retry(data_root, &target, bytes, based_on.as_deref(), |_current| bytes.to_vec())?;
@@ -755,6 +776,51 @@ mod tests {
         // Assert
         assert_eq!(outcome, InstallOutcome::Installed);
         assert_eq!(std::fs::read(root.join("sessions").join("0123456789abcdef").join("data.parquet")).unwrap(), bytes);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn install_data_parquet_file_versions_match_replaces_the_old_file_and_consumes_the_part() {
+        // Arrange
+        let root = temp_root();
+        let id = "0123456789abcdef";
+        let target = root.join("sessions").join(id).join("data.parquet");
+        std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(root.join("tmp")).unwrap();
+        std::fs::write(&target, b"older decode").unwrap();
+        let part = root.join("tmp").join("x.part");
+        let bytes = write_test_parquet(&part, "0.2.0", "v1");
+        let ctx = InstallContext { claimed_data_parquet_versions: Some(("0.2.0".to_string(), "v1".to_string())), ..Default::default() };
+
+        // Act
+        let outcome = install_data_parquet_file(&root, id, &part, &ctx).unwrap();
+
+        // Assert
+        assert_eq!(outcome, InstallOutcome::Installed);
+        assert_eq!(std::fs::read(&target).unwrap(), bytes);
+        assert!(!part.exists());
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn install_data_parquet_file_a_cut_short_file_refused_and_nothing_installed() {
+        // Arrange
+        let root = temp_root();
+        let id = "0123456789abcdef";
+        std::fs::create_dir_all(root.join("tmp")).unwrap();
+        let part = root.join("tmp").join("x.part");
+        let bytes = write_test_parquet(&part, "0.2.0", "v1");
+        std::fs::write(&part, &bytes[..bytes.len() / 2]).unwrap();
+        let ctx = InstallContext { claimed_data_parquet_versions: Some(("0.2.0".to_string(), "v1".to_string())), ..Default::default() };
+
+        // Act
+        let err = install_data_parquet_file(&root, id, &part, &ctx).unwrap_err();
+
+        // Assert
+        assert_eq!(err.kind, SyncErrorKind::Malformed);
+        assert!(!root.join("sessions").join(id).join("data.parquet").exists());
 
         let _ = std::fs::remove_dir_all(&root);
     }
