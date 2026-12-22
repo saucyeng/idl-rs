@@ -39,9 +39,13 @@ use idl_library::set_job::{engine_identity, run_session_set, SetJobOptions, SetJ
 use idl_rs::table::{CellResult, RowSource, TableModel};
 use idl_rs::workbook::v3::session_set::{parse_session_set, SessionSet, SetGroup, SetMember};
 use idl_rs::workbook::v3::set_eval::{MemberResults, MemberValue, PlanScope};
-use idl_rs::workbook::v3::table_value::{definition_values, evaluate_table_in_window};
+use idl_rs::workbook::v3::plan::{Demand, EvalPlan, PlanInputs};
+use idl_rs::workbook::v3::table_value::{
+    definition_values, evaluate_table_in_window, row_session_demand, RowSession, RowSessions,
+};
 use idl_rs::workbook::v3::{
-    eval_cells, parse_workbook, AxisKind, CellDoc, CellError, CellEvalResult, CellKindToken, HostChannel, WorkbookDoc,
+    eval_cells, eval_cells_planned, parse_workbook, AxisKind, CellDoc, CellError, CellEvalResult, CellKindToken, HostChannel, WorkbookDoc,
+    WorkbookError,
 };
 
 use crate::envelope::{CliError, ErrorKind};
@@ -254,10 +258,11 @@ pub fn eval(ctx: &Ctx, m: &ArgMatches) -> Result<VerbOutput, CliError> {
     // Each table's rows (`eval_cells` holds only definitions): a grid under
     // its line, and `table` in its JSON cell, as `workbook data` prints one.
     let definitions = definition_values(&results);
+    let rides = row_sessions(ctx, &doc, &structural, &handle, &lap_ctx);
     let tables: HashMap<&str, (TableModel, Vec<Vec<CellResult>>)> = doc
         .cells
         .iter()
-        .filter_map(|c| c.table.as_ref().map(|model| (c.id.as_str(), evaluate_table_in_window(model, &definitions, &handle, &lap_ctx))))
+        .filter_map(|c| c.table.as_ref().map(|model| (c.id.as_str(), evaluate_table_in_window(model, &definitions, &handle, &lap_ctx, &rides))))
         .collect();
 
     let text = if values {
@@ -343,7 +348,8 @@ pub fn data(ctx: &Ctx, m: &ArgMatches) -> Result<VerbOutput, CliError> {
     // A table prints its rows, `[name]` reading this session's definitions
     // first (C2 §4, ruling Q6).
     if let Some(model) = doc.cells.iter().find(|c| c.id == cell_id).and_then(|c| c.table.as_ref()) {
-        let (planned, rows) = evaluate_table_in_window(model, &definition_values(&results), &handle, &lap_ctx);
+        let rides = row_sessions(ctx, &doc, &structural, &handle, &lap_ctx);
+        let (planned, rows) = evaluate_table_in_window(model, &definition_values(&results), &handle, &lap_ctx, &rides);
         let text = render_plain_table(&planned, &rows);
         return Ok(VerbOutput::new(
             text,
@@ -488,6 +494,60 @@ fn read_workbook(file: &Path) -> Result<(WorkbookDoc, Vec<idl_rs::workbook::v3::
     })
 }
 
+/// Opens session `id` of the library at `root` over its whole recording: its
+/// channels read lazily, its bike's calibration and the physics solver's
+/// outputs applied, its laps from `session.json`.
+fn open_library_session(root: &Path, id: &str) -> Result<(SessionHandle, MathLapContext), CliError> {
+    let dir = root.join("sessions").join(id);
+    let handle = idl_rs::store::parquet::open_session_lazy(&dir)
+        .map_err(|e| CliError::io(format!("reading {}: {}", dir.join("data.parquet").display(), e.message)))?;
+    let json = std::fs::read(dir.join("session.json"))
+        .ok()
+        .and_then(|b| idl_rs::store::session_json::parse_session_json(&b).ok());
+    // The estimator builtins read the bike's calibration, when it has one.
+    if let Some(json) = json.as_ref() {
+        idl_library::bikelog::apply_session_calibration(root, json, &handle);
+    }
+    // The physics solver's outputs, under their plain names (`Front travel (mm)`).
+    if let Some(id) = dir.file_name().and_then(|n| n.to_str()) {
+        idl_library::estimated::apply_estimated_channels(root, id, &handle);
+    }
+    let bounds = idl_library::session_context::whole_session_bounds(&dir)
+        .map_err(|e| CliError::io(format!("sizing {}: {}", dir.display(), e.message)))?;
+    Ok((handle, idl_library::session_context::window_lap_context(json.as_ref(), bounds)))
+}
+
+/// The rides `doc`'s table rows name besides the one being evaluated, opened
+/// from the library (C2 §4 `context`). One that cannot be opened is an error
+/// in its own rows, never a failed run.
+fn row_sessions(
+    ctx: &Ctx,
+    doc: &WorkbookDoc,
+    structural: &[WorkbookError],
+    handle: &SessionHandle,
+    lap_ctx: &MathLapContext,
+) -> RowSessions {
+    row_session_demand(doc, &handle.metadata().session_id, lap_ctx)
+        .into_iter()
+        .map(|(id, names)| {
+            let Some(root) = ctx.data_dir.as_deref() else {
+                return (id.clone(), Err(format!("ride {id} needs --data-dir")));
+            };
+            if !root.join("sessions").join(&id).join("data.parquet").is_file() {
+                return (id.clone(), Err(format!("ride {id} is not on this device")));
+            }
+            let opened = open_library_session(root, &id).map_err(|e| e.message).and_then(|(handle, lap_ctx)| {
+                let plan = EvalPlan::new(&doc.defs, &doc.constants, &PlanInputs::default(), &Demand::closure(names));
+                let cells = eval_cells_planned(doc, structural, &handle, &lap_ctx, &plan, None)
+                    .map_err(|_| "cancelled".to_string())?;
+                let definitions = definition_values(&cells);
+                Ok(RowSession { handle, lap_ctx, definitions })
+            });
+            (id, opened)
+        })
+        .collect()
+}
+
 /// Loads `--session` (and `--track`, when given) into the pair `eval_cells`
 /// needs. `Ok(None)` when no session was given.
 ///
@@ -507,26 +567,14 @@ fn session_context(ctx: &Ctx, m: &ArgMatches) -> Result<Option<(SessionHandle, M
     let Some(session) = opt_path(m, "session") else {
         return Ok(None);
     };
-    let library_dir = ctx.data_dir.as_deref().map(|d| d.join("sessions").join(&session));
-    let (handle, stored_laps) = match library_dir.filter(|d| !session.is_file() && d.join("data.parquet").is_file()) {
-        Some(dir) => {
-            let handle = idl_rs::store::parquet::open_session_lazy(&dir).map_err(|e| {
-                CliError::io(format!("reading {}: {}", dir.join("data.parquet").display(), e.message))
-            })?;
-            let json = std::fs::read(dir.join("session.json"))
-                .ok()
-                .and_then(|b| idl_rs::store::session_json::parse_session_json(&b).ok());
-            // The estimator builtins read the bike's calibration, when it has one.
-            if let (Some(root), Some(json)) = (ctx.data_dir.as_deref(), json.as_ref()) {
-                idl_library::bikelog::apply_session_calibration(root, json, &handle);
-            }
-            // The physics solver's outputs, under their plain names (`Front travel (mm)`).
-            if let (Some(root), Some(id)) = (ctx.data_dir.as_deref(), dir.file_name().and_then(|n| n.to_str())) {
-                idl_library::estimated::apply_estimated_channels(root, id, &handle);
-            }
-            let bounds = idl_library::session_context::whole_session_bounds(&dir)
-                .map_err(|e| CliError::io(format!("sizing {}: {}", dir.display(), e.message)))?;
-            (handle, Some(idl_library::session_context::window_lap_context(json.as_ref(), bounds)))
+    let in_library = ctx
+        .data_dir
+        .as_deref()
+        .filter(|d| !session.is_file() && d.join("sessions").join(&session).join("data.parquet").is_file());
+    let (handle, stored_laps) = match in_library {
+        Some(root) => {
+            let (handle, laps) = open_library_session(root, &session.to_string_lossy())?;
+            (handle, Some(laps))
         }
         None if !session.exists() && ctx.data_dir.is_some() => {
             return Err(CliError::with_details(
@@ -824,8 +872,12 @@ fn render_plain_table(model: &TableModel, rows: &[Vec<CellResult>]) -> String {
     let mut grid = vec![std::iter::once("row".to_string())
         .chain(model.columns.iter().map(|c| c.name.clone().unwrap_or_else(|| c.id.clone())))
         .collect::<Vec<_>>()];
+    // Rows of several rides: "Lap 1" alone would not say whose.
+    let first_ride = model.rows.iter().find_map(|r| r.context.as_ref()).map(|c| &c.session_id);
+    let mixed = model.rows.iter().filter_map(|r| r.context.as_ref()).any(|c| Some(&c.session_id) != first_ride);
     for (r, row) in model.rows.iter().zip(rows) {
         let label = match r.context.as_ref().and_then(|c| c.lap_number) {
+            Some(n) if mixed => format!("{} · Lap {n}", r.id),
             Some(n) => format!("Lap {n}"),
             None => r.id.clone(),
         };
@@ -1155,6 +1207,32 @@ mod tests {
         assert!(out.text.lines().any(|l| l.starts_with("D1 S1") && l.trim_end().ends_with('4')), "{}", out.text);
         assert!(out.text.lines().any(|l| l.starts_with("D1 S2") && l.trim_end().ends_with('9')), "{}", out.text);
         assert!(!root.join("cache").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn workbook_eval_table_rows_of_two_rides_each_show_their_own_and_a_missing_ride_says_so() {
+        // Arrange: one row per ride, one naming a ride the library lacks.
+        let (root, _) = library();
+        let wb = root.join("rides.idl1wb");
+        let row = |id: &str, ride: &str| json!({ "id": id, "context": { "sessionId": ride, "lapNumber": 1 } });
+        let table = json!({
+            "columns": [{ "id": "c0", "name": "Peak", "template": "max([Fork])" }, { "id": "c1", "name": "Twice", "template": "max([y])" }],
+            "rows": [row("before", "s1"), row("after", "s2"), row("lost", "s9")],
+            "cells": [[{}, {}], [{}, {}], [{}, {}]],
+        });
+        std::fs::write(&wb, format!("---\nid: 1a2b3c4d-4b6a-4f1c-9c3d-2a7e8f9b0c1e\nname: Rides\n---\n\n```math id=cccccccc\ny = [Fork] * 2\n```\n\n```table id=dddddddd\n{table}\n```\n")).unwrap();
+        let m = eval_matches(&[&wb.display().to_string(), "--data-dir", &root.display().to_string(), "--session", "s1"]);
+
+        // Act
+        let out = eval(&Ctx::from_matches(&m), &m).unwrap();
+
+        // Assert
+        let results = &out.data["cells"][1]["table"]["results"];
+        assert_eq!([&results[0][0]["value"], &results[0][1]["value"]], [&json!(4.0), &json!(8.0)]);
+        assert_eq!([&results[1][0]["value"], &results[1][1]["value"]], [&json!(9.0), &json!(18.0)]);
+        assert_eq!(results[2][0]["error"], json!("ride s9 is not on this device"));
+        assert!(out.text.contains("after · Lap 1"), "{}", out.text);
         let _ = std::fs::remove_dir_all(&root);
     }
 

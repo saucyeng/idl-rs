@@ -7,6 +7,8 @@
 //! [`VerbOutput`] carries. The filtering and the metadata patch live in
 //! `idl_library::session_ops`, not here (R230: no CLI-only logic).
 
+use std::collections::BTreeMap;
+
 use clap::ArgMatches;
 use serde_json::{json, Value};
 
@@ -14,13 +16,15 @@ use idl_library::session_ops::{
     filter_sessions, set_session_meta, visited_track, SessionFilter, SessionMetaPatch,
 };
 use idl_library::catalog_read::{
-    get_session, list_laps, list_sessions, LapSummary, SessionDetail, SessionSummary,
+    get_session, get_track, list_laps, list_sessions, ChannelSummary, LapDetail, SessionDetail, SessionSummary,
 };
+use idl_library::estimated::derived_channel_infos;
 use idl_library::import::{import_file_path, import_idl0_path};
 use idl_rs::store::session_json::{set_session_start, SessionJson};
 use idl_rs::calibration::json::CalibrationJson;
 use idl_rs::calibration::rigid;
 use idl_rs::commands::calibration_ops::{calibration_input_from_session_with, truth_errors, CalibrationSelection};
+use idl_rs::laps::LapKind;
 use idl_rs::parse::parse;
 use idl_rs::synth::{generate, Protocol, SynthConfig, Truth};
 
@@ -170,7 +174,23 @@ pub fn show(ctx: &Ctx, m: &ArgMatches) -> Result<VerbOutput, CliError> {
     let root = ctx.data_dir()?;
     let id = text(m, "id")?;
 
-    let detail = get_session(root, &id)?;
+    let mut detail = get_session(root, &id)?;
+    // The physics solver's outputs and a linked video's motion are channels a
+    // workbook can name, but live in derived files the catalog does not list
+    // (the app's `get_session` adds them the same way).
+    for c in derived_channel_infos(root, &detail.session_id) {
+        if detail.channels.iter().all(|existing| existing.channel_id != c.name) {
+            detail.channels.push(ChannelSummary {
+                channel_id: c.name,
+                nominal_rate_hz: c.nominal_rate_hz,
+                unit: c.unit,
+                source_kind: c.derived_kind,
+                channel_kind: "fixed-rate".to_string(),
+                sample_count: c.sample_count,
+            });
+        }
+    }
+    let laps = lap_rows(root, &detail)?;
 
     let mut lines = vec![
         format!("session_id     {}", detail.session_id),
@@ -178,6 +198,7 @@ pub fn show(ctx: &Ctx, m: &ArgMatches) -> Result<VerbOutput, CliError> {
         format!("source_format  {}", detail.source_format),
         format!("rider          {}", detail.rider),
         format!("bike           {}", detail.bike),
+        format!("bike_id        {}", dash_if_empty(&detail.bike_id)),
         format!("venue          {}", detail.venue_name),
         format!("event          {} {}", detail.event_name, detail.event_session),
         format!("tag            {}", detail.tag),
@@ -188,8 +209,13 @@ pub fn show(ctx: &Ctx, m: &ArgMatches) -> Result<VerbOutput, CliError> {
     if !detail.long_comment.is_empty() {
         lines.push(format!("notes          {}", detail.long_comment));
     }
+    lines.extend(laps.iter().map(LapRow::line));
+    if let Some(log) = &detail.bike_log {
+        lines.push("setup sheet at the start:".to_string());
+        lines.extend(log.setup_sheet.values.iter().map(|(k, v)| format!("  {k} = {v}")));
+    }
 
-    Ok(VerbOutput::new(lines.join("\n"), detail_json(&detail)))
+    Ok(VerbOutput::new(lines.join("\n"), detail_json(&detail, &laps)))
 }
 
 /// `session laps` — the indexed lap table.
@@ -197,19 +223,91 @@ pub fn laps(ctx: &Ctx, m: &ArgMatches) -> Result<VerbOutput, CliError> {
     let root = ctx.data_dir()?;
     let id = text(m, "id")?;
 
-    let laps = list_laps(root, &id)?;
+    let detail = get_session(root, &id)?;
+    let laps = lap_rows(root, &detail)?;
 
     let text = laps
         .iter()
-        .map(|lap| format!("lap {:>3}  {:>9} ms", lap.lap_number, lap.lap_time_ms))
+        .map(LapRow::line)
         .chain(std::iter::once(format!("({} lap(s))", laps.len())))
         .collect::<Vec<_>>()
         .join("\n");
 
     Ok(VerbOutput::new(
         text,
-        json!({ "session_id": id, "laps": laps.iter().map(lap_json).collect::<Vec<_>>() }),
+        json!({ "session_id": id, "laps": laps.iter().map(LapRow::json).collect::<Vec<_>>() }),
     ))
+}
+
+/// One lap as `session laps` and `session show` print it: the catalogued lap
+/// with the track it was ridden on and when it happened, so a reader can tell
+/// which laps are the same trail and can date a setup change to a lap.
+struct LapRow {
+    /// 1-based lap number.
+    lap_number: i32,
+    /// Lap time, ms, neutral zones already subtracted.
+    lap_time_ms: i64,
+    /// `None` when the lap is not inside any track visit.
+    track_id: Option<String>,
+    /// The track's name; `None` with no track, or when its file is missing.
+    track_name: Option<String>,
+    /// The lap in `session.json`; `None` when the catalog is ahead of it.
+    detail: Option<LapDetail>,
+    /// The rider ignored this lap (left out of the fastest lap and averages).
+    ignored: bool,
+}
+
+impl LapRow {
+    fn line(&self) -> String {
+        let mut line = format!("lap {:>3}  {:>9} ms", self.lap_number, self.lap_time_ms);
+        if let Some(track) = self.track_name.as_ref().or(self.track_id.as_ref()) {
+            line.push_str(&format!("  {track}"));
+        }
+        match self.detail.as_ref().map(|d| d.kind) {
+            Some(LapKind::Out) => line.push_str("  (out lap)"),
+            Some(LapKind::In) => line.push_str("  (in lap)"),
+            _ => {}
+        }
+        if self.ignored {
+            line.push_str("  (ignored)");
+        }
+        line
+    }
+
+    fn json(&self) -> Value {
+        let d = self.detail.as_ref();
+        json!({
+            "lap_number": self.lap_number,
+            "lap_time_ms": self.lap_time_ms,
+            "track_id": self.track_id,
+            "track_name": self.track_name,
+            "kind": d.map(|d| d.kind),
+            "ignored": self.ignored,
+            "start_timestamp_ms": d.map(|d| d.start_timestamp_ms),
+            "end_timestamp_ms": d.map(|d| d.end_timestamp_ms),
+            "start_time_secs": d.map(|d| d.start_time_secs),
+            "end_time_secs": d.map(|d| d.end_time_secs),
+        })
+    }
+}
+
+/// `detail`'s laps, each with its track (the catalog's own lap-to-track
+/// match) and its place in time.
+fn lap_rows(root: &std::path::Path, detail: &SessionDetail) -> Result<Vec<LapRow>, CliError> {
+    let mut names: BTreeMap<String, Option<String>> = BTreeMap::new();
+    Ok(list_laps(root, &detail.session_id)?
+        .into_iter()
+        .map(|lap| LapRow {
+            track_name: lap.track_id.as_ref().and_then(|id| {
+                names.entry(id.clone()).or_insert_with(|| get_track(root, id).ok().map(|t| t.name)).clone()
+            }),
+            track_id: lap.track_id,
+            detail: detail.laps.iter().find(|d| i64::from(d.lap_number) == i64::from(lap.lap_number)).cloned(),
+            ignored: detail.ignored_lap_numbers.iter().any(|n| i64::from(*n) == i64::from(lap.lap_number)),
+            lap_number: lap.lap_number,
+            lap_time_ms: lap.lap_time_ms,
+        })
+        .collect())
 }
 
 /// `session set-start` — set the recording start time by hand.
@@ -417,7 +515,7 @@ fn summary_json(row: &SessionSummary) -> Value {
 }
 
 /// C3's `SessionDetail` shape, with channels and laps summarised.
-fn detail_json(detail: &SessionDetail) -> Value {
+fn detail_json(detail: &SessionDetail, laps: &[LapRow]) -> Value {
     json!({
         "session_id": detail.session_id,
         "device_id": detail.device_id,
@@ -426,7 +524,9 @@ fn detail_json(detail: &SessionDetail) -> Value {
         "blob_sha256": detail.blob_sha256,
         "rider": detail.rider,
         "bike": detail.bike,
+        "bike_id": detail.bike_id,
         "bike_comment": detail.bike_comment,
+        "bike_log": detail.bike_log,
         "venue_name": detail.venue_name,
         "event_name": detail.event_name,
         "event_session": detail.event_session,
@@ -442,6 +542,7 @@ fn detail_json(detail: &SessionDetail) -> Value {
             "sample_count": c.sample_count,
         })).collect::<Vec<_>>(),
         "lap_count": detail.laps.len(),
+        "laps": laps.iter().map(LapRow::json).collect::<Vec<_>>(),
         "track_visits": detail.track_visits.iter().map(|v| json!({
             "visit_id": v.visit_id,
             "track_id": v.track_id,
@@ -453,14 +554,6 @@ fn detail_json(detail: &SessionDetail) -> Value {
         "main_lap_number": detail.main_lap_number,
         "starred_lap_number": detail.starred_lap_number,
         "ignored_lap_numbers": detail.ignored_lap_numbers,
-    })
-}
-
-/// C3's `LapSummary` shape.
-fn lap_json(lap: &LapSummary) -> Value {
-    json!({
-        "lap_number": lap.lap_number,
-        "lap_time_ms": lap.lap_time_ms,
     })
 }
 
@@ -855,6 +948,67 @@ mod tests {
         assert_eq!(doc.bike, "GT Force");
         assert!(doc.bike_log.is_some());
         assert!(set_meta(&real, &set_meta_matches(&[&id, "--bike-id", "no-such-bike"])).is_err());
+    }
+
+    /// `<verb> <id>`'s own matches, for the `session` verbs that take only an id.
+    fn id_matches(verb: &str, id: &str) -> ArgMatches {
+        let tree = crate::verbs::augment(clap::Command::new("idl-rs"));
+        let parsed = tree.try_get_matches_from(["idl-rs", "session", verb, id]).expect("argv parses");
+        let (_, m) = parsed.subcommand().unwrap();
+        let (_, m) = m.subcommand().unwrap();
+        m.clone()
+    }
+
+    #[test]
+    fn session_show_and_laps_of_a_ride_with_a_bike_and_a_track_carry_its_setup_and_each_laps_track_and_times() {
+        // Arrange: an imported ride on a bike, with two laps, the first inside
+        // a visit to a known track, the second ignored and on no track.
+        let out = temp_dir().join("ride.idl0");
+        let root = temp_dir().join("library");
+        synth(
+            &Ctx { json: false, dry_run: false, data_dir: None },
+            &synth_matches(&["--out", out.to_str().unwrap(), "--laps", "1", "--lap-length-m", "200", "--rate-hz", "100"]),
+        )
+        .unwrap();
+        let ctx = Ctx { json: false, dry_run: false, data_dir: Some(root.clone()) };
+        let imported = import(&ctx, &import_matches(&[out.to_str().unwrap()])).unwrap();
+        let dir = PathBuf::from(imported.data["data_parquet"].as_str().unwrap()).parent().unwrap().to_path_buf();
+        let id = dir.file_name().unwrap().to_string_lossy().into_owned();
+        let bike = idl_library::bikelog::create_bike(&root, "gt", "GT Force", None, 0).unwrap();
+        set_meta(&ctx, &set_meta_matches(&[&id, "--bike-id", &bike.bike_id])).unwrap();
+        std::fs::create_dir_all(root.join("tracks")).unwrap();
+        std::fs::write(
+            root.join("tracks").join("t-1.idl1t"),
+            r#"{"track_artifact_version":1,"track":{"track_id":"t-1","name":"A-Line","created_at_ms":0,"updated_at_ms":0}}"#,
+        )
+        .unwrap();
+        let mut doc: Value = serde_json::from_slice(&std::fs::read(dir.join("session.json")).unwrap()).unwrap();
+        let lap = |n: u32, start: i64| {
+            json!({ "lap_number": n, "start_timestamp_ms": start, "end_timestamp_ms": start + 500, "raw_elapsed_ms": 500,
+                    "lap_time_ms": 500, "start_time_secs": start as f64 / 1000.0, "end_time_secs": (start + 500) as f64 / 1000.0 })
+        };
+        doc["laps"] = json!([lap(1, 1_000), lap(2, 2_000)]);
+        doc["ignored_lap_numbers"] = json!([2]);
+        doc["track_visits"] = json!([{ "visit_id": "v", "track_id": "t-1", "start_timestamp_ms": 900, "end_timestamp_ms": 1_600 }]);
+        std::fs::write(dir.join("session.json"), serde_json::to_vec(&doc).unwrap()).unwrap();
+        idl_library::catalog_read::rebuild_catalog_report(&root).unwrap();
+
+        // Act
+        let shown = show(&ctx, &id_matches("show", &id)).unwrap();
+        let listed = laps(&ctx, &id_matches("laps", &id)).unwrap();
+
+        // Assert
+        assert_eq!(shown.data["bike_id"], json!(bike.bike_id));
+        assert!(shown.data["bike_log"]["setup_sheet"]["values"].is_object(), "{}", shown.data["bike_log"]);
+        assert_eq!(shown.data["laps"], listed.data["laps"]);
+        let rows = listed.data["laps"].as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["track_name"], json!("A-Line"));
+        assert_eq!(rows[0]["start_timestamp_ms"], json!(1_000));
+        assert_eq!(rows[0]["ignored"], json!(false));
+        assert_eq!(rows[1]["track_id"], Value::Null);
+        assert_eq!(rows[1]["ignored"], json!(true));
+        assert!(listed.text.contains("A-Line"), "{}", listed.text);
     }
 
     /// A `session calibrate` subcommand's own matches.

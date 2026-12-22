@@ -144,7 +144,7 @@ authoritative; the full table is `docs/CLI-REFERENCE.md` in the idl-rs repositor
 ```
 idl-rs session list [--venue V --since MS --until MS]   # rides, newest first
 idl-rs session show <id>                                # metadata, notes, channels, laps, bike_log
-idl-rs session laps <id>                                # lap times
+idl-rs session laps <id>                                # lap times, each with its track and start/end
 idl-rs workbook new <file>                              # start a workbook
 idl-rs workbook check <file>                            # parse errors before running
 idl-rs workbook eval <file> --session <id>              # run every cell against a ride
@@ -177,7 +177,11 @@ source repo.
 - `bike_id` and `bike_log`: the bike, the bike-log entries this ride took
   (`entry_ids`) and the setup sheet it started with (`setup_sheet.values`,
   by dotted key such as `fork.lsc`; clicks counted from fully closed).
-- Laps, with UTC start and end times.
+- `laps`: each with its time, the track it was on (`track_name`) and its UTC
+  start and end. Compare laps of the same track only: on a trail ride most
+  laps are different trails.
+- `channels`: the logged ones, plus the physics solver's outputs
+  (`source_kind` `physics`) on a ride that has been solved.
 
 **The sensors.** `IMU0` is on the frame (sprung mass), `IMU1` on the fork
 lower (front unsprung), `IMU2` on the swingarm (rear unsprung, absent on a

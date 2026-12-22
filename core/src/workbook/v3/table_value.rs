@@ -14,16 +14,18 @@
 //! definitions were no longer channels. This module is the shared fix: the
 //! app's per-window path and the CLI both build table values here.
 
-use crate::math::eval::MathLapContext;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+use crate::math::eval::{LapSpan, MathLapContext};
 use crate::math::ValueAxis;
 use crate::session::handle::SessionHandle;
 use crate::table::{
     evaluate_table_with_definitions, plan_rows, resolve_baseline_row, CellResult, DefinitionValue, DefinitionValues,
-    TableModel, WindowLaps,
+    RowBinding, RowData, RowSource, TableModel, WindowLaps,
 };
 
 use super::AxisKind;
-use super::CellEvalResult;
+use super::{CellEvalResult, WorkbookDoc};
 
 /// Every evaluated definition in `cells`, by name, as a table cell reads it:
 /// its value, or its error message when it failed. A name defined twice
@@ -51,22 +53,141 @@ pub fn definition_values(cells: &[CellEvalResult]) -> DefinitionValues {
     out
 }
 
+/// A whole ride opened for the authored rows that name it (C2 §4 `context`).
+pub struct RowSession {
+    /// The ride.
+    pub handle: SessionHandle,
+    /// Its whole-session context; a row's lap is found in `laps`.
+    pub lap_ctx: MathLapContext,
+    /// The workbook's definitions evaluated in that ride: at least the names
+    /// [`row_session_demand`] listed for it.
+    pub definitions: DefinitionValues,
+}
+
+/// The rides [`row_session_demand`] asked for, by session id; `Err` is why one
+/// could not be opened, in words the rider reads in the table.
+pub type RowSessions = HashMap<String, Result<RowSession, String>>;
+
+/// The ride an authored row names: `None` for a row with no context, or an
+/// empty id, which both read the window's own ride.
+fn row_ride(row: &crate::table::Row) -> Option<&str> {
+    row.context.as_ref().map(|c| c.session_id.as_str()).filter(|id| !id.is_empty())
+}
+
+/// Whether authored `model` binds a row to a lap of the window's own ride
+/// that the window does not cover. All of that ride's lap rows then read the
+/// whole ride, so the rows stay comparable with each other and the table does
+/// not change with the lap selected.
+fn leaves_the_window(model: &TableModel, session_id: &str, window_laps: &[LapSpan]) -> bool {
+    model.row_source == RowSource::Authored
+        && model.rows.iter().any(|row| {
+            row_ride(row).is_none_or(|id| id == session_id)
+                && row
+                    .context
+                    .as_ref()
+                    .and_then(|c| c.lap_number)
+                    .is_some_and(|n| window_laps.iter().all(|l| l.lap_number != n))
+        })
+}
+
+/// The rides `doc`'s authored table rows read beyond the window over
+/// `session_id` (whose laps are `lap_ctx.laps`), each with the workbook
+/// definitions those tables name. The caller opens each one over its whole
+/// recording and hands them to [`evaluate_table_in_window`]. The window's own
+/// ride is listed when a row names a lap outside the window. Empty for a
+/// workbook with no such rows, which is nearly all of them.
+pub fn row_session_demand(
+    doc: &WorkbookDoc,
+    session_id: &str,
+    lap_ctx: &MathLapContext,
+) -> BTreeMap<String, BTreeSet<String>> {
+    let mut out: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for model in doc.cells.iter().filter_map(|c| c.table.as_ref()) {
+        if model.row_source != RowSource::Authored {
+            continue;
+        }
+        let mut rides: BTreeSet<&str> = model.rows.iter().filter_map(row_ride).filter(|id| *id != session_id).collect();
+        if leaves_the_window(model, session_id, &lap_ctx.laps) {
+            rides.insert(session_id);
+        }
+        if rides.is_empty() {
+            continue;
+        }
+        let formulas = model
+            .columns
+            .iter()
+            .filter_map(|c| c.template.as_deref())
+            .chain(model.cells.iter().flatten().filter_map(|c| c.formula.as_deref()));
+        let names: BTreeSet<String> = formulas
+            .flat_map(crate::math::channel_refs)
+            .filter(|name| doc.defs.iter().any(|d| &d.name == name))
+            .collect();
+        for ride in rides {
+            out.entry(ride.to_string()).or_default().extend(names.iter().cloned());
+        }
+    }
+    out
+}
+
 /// Evaluates table `model` in the window `handle`/`lap_ctx` describe: rows
 /// planned by C2 §4's `rowSource` rule over the window's laps, each row's
 /// `[name]` resolving to `definitions` first. Returns the planned model (the
 /// rows actually evaluated) and one result per cell. A `rowSource:
 /// "sessions"` table plans no rows here; it is a set table
 /// ([`super::set_eval`]).
+///
+/// An authored row reads the ride and lap its `context` names, from `rides`
+/// ([`row_session_demand`]) when that is not in this window. A ride or lap
+/// that is not there is an error in the row's cells.
 pub fn evaluate_table_in_window(
     model: &TableModel,
     definitions: &DefinitionValues,
     handle: &SessionHandle,
     lap_ctx: &MathLapContext,
+    rides: &RowSessions,
 ) -> (TableModel, Vec<Vec<CellResult>>) {
-    let windows = [WindowLaps { session_id: handle.metadata().session_id, laps: lap_ctx.laps.clone() }];
-    let (planned, bindings) = plan_rows(model, &lap_ctx.laps, &windows);
+    let own_id = handle.metadata().session_id;
+    let windows = [WindowLaps { session_id: own_id.clone(), laps: lap_ctx.laps.clone() }];
+    let (planned, mut bindings) = plan_rows(model, &lap_ctx.laps, &windows);
+    let mut data = vec![RowData { handle, definitions, unavailable: None }; planned.rows.len()];
+    let mut errors: Vec<Option<String>> = vec![None; planned.rows.len()];
+    if model.row_source == RowSource::Authored {
+        let own_whole = leaves_the_window(model, &own_id, &lap_ctx.laps);
+        for (r, row) in planned.rows.iter().enumerate() {
+            let Some(context) = &row.context else { continue };
+            let ride = row_ride(row).unwrap_or(&own_id);
+            let is_own = ride == own_id;
+            if is_own && (context.lap_number.is_none() || !own_whole) {
+                continue;
+            }
+            match rides.get(ride) {
+                Some(Ok(other)) => {
+                    data[r] = RowData { handle: &other.handle, definitions: &other.definitions, unavailable: None };
+                    bindings[r] = RowBinding::default();
+                    if let Some(n) = context.lap_number {
+                        match other.lap_ctx.laps.iter().find(|l| l.lap_number == n) {
+                            Some(lap) => {
+                                bindings[r] = RowBinding { window: Some((lap.start_secs, lap.end_secs)), lap: Some(lap.clone()) };
+                            }
+                            None => errors[r] = Some(format!("ride {ride} has no lap {n}")),
+                        }
+                    }
+                }
+                // This ride's own lap, in the window: it needs nothing opened.
+                _ if is_own && bindings[r].lap.is_some() => {}
+                Some(Err(why)) => errors[r] = Some(why.clone()),
+                None if is_own => {
+                    errors[r] = Some(format!("lap {} is not in the selection", context.lap_number.unwrap_or_default()));
+                }
+                None => errors[r] = Some(format!("ride {ride} is not open here")),
+            }
+        }
+    }
+    for (row, why) in data.iter_mut().zip(&errors) {
+        row.unavailable = why.as_deref();
+    }
     let baseline = resolve_baseline_row(&planned, &bindings);
-    let results = evaluate_table_with_definitions(handle, definitions, &planned, &bindings, baseline);
+    let results = evaluate_table_with_definitions(&data, &planned, &bindings, baseline);
     (planned, results)
 }
 
@@ -111,7 +232,7 @@ mod tests {
 
         // Act
         let (_, results) =
-            evaluate_table_in_window(&one_row_table("[fork_max] + 1"), &definition_values(&cells), &h, &MathLapContext::empty());
+            evaluate_table_in_window(&one_row_table("[fork_max] + 1"), &definition_values(&cells), &h, &MathLapContext::empty(), &RowSessions::new());
 
         // Assert
         assert_eq!(results[0][0], CellResult { value: Some(6.0), error: None });
@@ -126,7 +247,7 @@ mod tests {
 
         // Act
         let (_, results) =
-            evaluate_table_in_window(&one_row_table("max([doubled])"), &definition_values(&cells), &h, &MathLapContext::empty());
+            evaluate_table_in_window(&one_row_table("max([doubled])"), &definition_values(&cells), &h, &MathLapContext::empty(), &RowSessions::new());
 
         // Assert
         assert_eq!(results[0][0].value, Some(10.0));
@@ -141,7 +262,7 @@ mod tests {
 
         // Act
         let (_, results) =
-            evaluate_table_in_window(&one_row_table("max([Speed])"), &definition_values(&cells), &h, &MathLapContext::empty());
+            evaluate_table_in_window(&one_row_table("max([Speed])"), &definition_values(&cells), &h, &MathLapContext::empty(), &RowSessions::new());
 
         // Assert
         assert_eq!(results[0][0].value, Some(42.0));
@@ -157,7 +278,7 @@ mod tests {
 
         // Act
         let (_, results) =
-            evaluate_table_in_window(&one_row_table("max([Speed])"), &definition_values(&cells), &h, &MathLapContext::empty());
+            evaluate_table_in_window(&one_row_table("max([Speed])"), &definition_values(&cells), &h, &MathLapContext::empty(), &RowSessions::new());
 
         // Assert
         assert_eq!(results[0][0].value, None);
@@ -190,9 +311,117 @@ mod tests {
             &DefinitionValues::default(),
             &h,
             &MathLapContext::empty(),
+            &RowSessions::new(),
         );
 
         // Assert
         assert_eq!(results[0][0].value, Some(5.0));
+    }
+
+    /// A lap `n` spanning `[start, end)` seconds.
+    fn lap(n: u32, start: f64, end: f64) -> LapSpan {
+        LapSpan { lap_number: n, start_secs: start, end_secs: end, lap_time_secs: end - start, sectors: vec![], excluded: false }
+    }
+
+    fn laps(laps: Vec<LapSpan>) -> MathLapContext {
+        MathLapContext { laps, ..MathLapContext::empty() }
+    }
+
+    /// A one-column table of `template`, one row per `(ride, lap)`.
+    fn bound_table(template: &str, rows: &[(&str, Option<u32>)]) -> TableModel {
+        TableModel {
+            rows: rows
+                .iter()
+                .map(|(id, n)| Row {
+                    id: format!("{id}-{n:?}"),
+                    context: Some(crate::table::RowContext { session_id: id.to_string(), lap_number: *n }),
+                })
+                .collect(),
+            cells: vec![vec![Cell::default()]; rows.len()],
+            ..one_row_table(template)
+        }
+    }
+
+    /// The workbook `MD` evaluated over a whole ride, as a caller opens one.
+    fn ride(samples: Vec<f64>, spans: Vec<LapSpan>) -> RowSession {
+        let h = handle(samples);
+        let (doc, structural) = parse_workbook(MD).unwrap();
+        let definitions = definition_values(&eval_cells(&doc, &structural, &h, &MathLapContext::empty()));
+        RowSession { handle: h, lap_ctx: laps(spans), definitions }
+    }
+
+    #[test]
+    fn table_rows_bound_to_two_rides_each_read_their_own_ride_and_lap() {
+        // Arrange: lap 1 is a different stretch and a different ride per row.
+        let own = ride(vec![1.0, 2.0, 3.0, 4.0], vec![lap(1, 0.0, 1.0)]);
+        let rides = RowSessions::from([("s2".to_string(), Ok(ride(vec![10.0, 20.0, 30.0, 40.0], vec![lap(1, 2.0, 3.0)])))]);
+        let rows = [("s1", Some(1)), ("s2", Some(1)), ("s2", None)];
+
+        // Act
+        let raw = evaluate_table_in_window(&bound_table("max([Fork])", &rows), &own.definitions, &own.handle, &own.lap_ctx, &rides).1;
+        let defs = evaluate_table_in_window(&bound_table("max([doubled])", &rows), &own.definitions, &own.handle, &own.lap_ctx, &rides).1;
+
+        // Assert
+        assert_eq!(raw.iter().map(|r| r[0].value).collect::<Vec<_>>(), [Some(2.0), Some(40.0), Some(40.0)]);
+        assert_eq!(defs.iter().map(|r| r[0].value).collect::<Vec<_>>(), [Some(4.0), Some(80.0), Some(80.0)]);
+    }
+
+    #[test]
+    fn table_row_whose_ride_or_lap_is_missing_is_an_error_never_another_rides_number() {
+        // Arrange
+        let own = ride(vec![1.0, 2.0], vec![lap(1, 0.0, 1.0)]);
+        let rides = RowSessions::from([
+            ("gone".to_string(), Err("ride gone is not on this device".to_string())),
+            ("s2".to_string(), Ok(ride(vec![5.0, 6.0], vec![lap(1, 0.0, 1.0)]))),
+        ]);
+        let table = bound_table("max([Fork])", &[("gone", Some(1)), ("s2", Some(7)), ("unasked", Some(1)), ("s1", Some(9))]);
+
+        // Act
+        let (_, results) = evaluate_table_in_window(&table, &own.definitions, &own.handle, &own.lap_ctx, &rides);
+
+        // Assert
+        assert!(results.iter().all(|r| r[0].value.is_none()), "{results:?}");
+        assert_eq!(results[0][0].error.as_deref(), Some("ride gone is not on this device"));
+        assert_eq!(results[1][0].error.as_deref(), Some("ride s2 has no lap 7"));
+        assert!(results[2][0].error.is_some() && results[3][0].error.is_some());
+    }
+
+    #[test]
+    fn table_of_a_rides_laps_with_one_lap_selected_reads_the_same_as_with_the_whole_ride() {
+        // Arrange
+        let spans = vec![lap(1, 0.0, 1.0), lap(2, 2.0, 3.0)];
+        let samples = vec![1.0, 2.0, 3.0, 4.0];
+        let whole = ride(samples.clone(), spans.clone());
+        let rides = RowSessions::from([("s1".to_string(), Ok(ride(samples, spans.clone())))]);
+        let table = bound_table("max([doubled])", &[("s1", Some(1)), ("s1", Some(2))]);
+        // Lap 2 selected: its window's own definitions hold something else.
+        let windowed = DefinitionValues(HashMap::from([("doubled".to_string(), Err("not this one".to_string()))]));
+
+        // Act
+        let all = evaluate_table_in_window(&table, &whole.definitions, &whole.handle, &whole.lap_ctx, &RowSessions::new()).1;
+        let one = evaluate_table_in_window(&table, &windowed, &whole.handle, &laps(vec![spans[1].clone()]), &rides).1;
+
+        // Assert
+        assert_eq!(all, one);
+        assert_eq!(all[0][0].value, Some(4.0));
+    }
+
+    #[test]
+    fn row_session_demand_lists_other_rides_and_laps_outside_the_window_with_the_definitions_read() {
+        // Arrange
+        let md = |rows: &str| {
+            format!("{MD}\n```table id=bbbbbbbb\n{{\"columns\":[{{\"id\":\"c\",\"template\":\"max([doubled])-min([Fork])\"}}],\"rows\":[{rows}],\"cells\":[[{{}}]]}}\n```\n")
+        };
+        let doc = |rows: &str| parse_workbook(&md(rows)).unwrap().0;
+        let window = laps(vec![lap(2, 0.0, 1.0)]);
+        let names = BTreeSet::from(["doubled".to_string()]);
+
+        // Act / Assert
+        let other = doc(r#"{"id":"r","context":{"sessionId":"s2","lapNumber":1}}"#);
+        assert_eq!(row_session_demand(&other, "s1", &window), BTreeMap::from([("s2".to_string(), names.clone())]));
+        let outside = doc(r#"{"id":"r","context":{"sessionId":"s1","lapNumber":1}}"#);
+        assert_eq!(row_session_demand(&outside, "s1", &window), BTreeMap::from([("s1".to_string(), names)]));
+        let inside = doc(r#"{"id":"r","context":{"sessionId":"s1","lapNumber":2}}"#);
+        assert!(row_session_demand(&inside, "s1", &window).is_empty());
     }
 }

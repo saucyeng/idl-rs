@@ -324,7 +324,10 @@ pub struct WindowLaps {
 ///
 /// Under [`RowSource::Authored`] (the default, and every table written before
 /// the field existed) this is the identity on the model, and the bindings come
-/// from matching each row's `context.lap_number` against `session_laps`.
+/// from matching each row's `context.lap_number` against `session_laps`. The
+/// row's `context.session_id` is not looked at here: a row naming another ride
+/// is bound by [`crate::workbook::v3::table_value::evaluate_table_in_window`],
+/// which has that ride's laps.
 ///
 /// Under [`RowSource::WindowLaps`] the row set is **derived**: one row per lap
 /// of each selected window, in window order then lap order, and the authored
@@ -473,30 +476,52 @@ pub fn evaluate_table_multi(
     evaluate_table_rows(&rows, table, bindings, baseline_row, &HashMap::new())
 }
 
-/// [`evaluate_table_multi`] over one session, with `[name]` resolving to the
-/// workbook's evaluated definitions first and the session's channels second
-/// (C2 §4, ruling Q6 of 2026-10-28) — the resolution a math cell uses. A `[t]`
-/// definition is sliced to each row's window; a reduced one reads as it is.
+/// What one table row reads: a session, and the workbook's definitions as
+/// evaluated in that session.
+#[derive(Clone, Copy)]
+pub struct RowData<'a> {
+    /// The session `[Channel]` resolves in.
+    pub handle: &'a SessionHandle,
+    /// The definitions `[name]` resolves to first.
+    pub definitions: &'a DefinitionValues,
+    /// Why this row cannot be evaluated (its ride is not on this device, its
+    /// lap does not exist). Every formula cell of the row is then this error,
+    /// never a number from some other ride or lap.
+    pub unavailable: Option<&'a str>,
+}
+
+/// [`evaluate_table_multi`] with `[name]` resolving to the workbook's
+/// evaluated definitions first and the session's channels second (C2 §4,
+/// ruling Q6 of 2026-10-28) — the resolution a math cell uses. `data[r]` is
+/// what row `r` reads, one entry per row. A `[t]` definition is sliced to each
+/// row's window; a reduced one reads as it is.
 pub fn evaluate_table_with_definitions(
-    handle: &SessionHandle,
-    definitions: &DefinitionValues,
+    data: &[RowData],
     table: &TableModel,
     bindings: &[RowBinding],
     baseline_row: Option<usize>,
 ) -> Vec<Vec<CellResult>> {
-    let windowed: Vec<WindowedHandle> = (0..table.rows.len())
-        .map(|r| WindowedHandle { handle, window: bindings.get(r).and_then(|b| b.window) })
+    let windowed: Vec<WindowedHandle> = data
+        .iter()
+        .enumerate()
+        .map(|(r, d)| WindowedHandle { handle: d.handle, window: bindings.get(r).and_then(|b| b.window) })
         .collect();
     let layered: Vec<DefinitionsOverRow> = windowed
         .iter()
-        .map(|w| DefinitionsOverRow { defs: definitions, window: w.window, base: w })
+        .zip(data)
+        .map(|(w, d)| DefinitionsOverRow { defs: d.definitions, window: w.window, base: w })
         .collect();
     let rows: Vec<&dyn ChannelLookup> = layered.iter().map(|l| l as &dyn ChannelLookup).collect();
-    // A cell reading a definition that failed is that failure.
+    // A cell reading a definition that failed is that failure, and a row that
+    // cannot be evaluated says why in each of its formula cells.
     let mut preset: HashMap<Addr, CellResult> = HashMap::new();
-    for r in 0..table.rows.len() {
+    for (r, RowData { definitions, unavailable, .. }) in data.iter().enumerate() {
         for c in 0..table.columns.len() {
             let Some(formula) = effective_formula(table, r, c) else { continue };
+            if let Some(why) = unavailable {
+                preset.insert((r, c), CellResult { value: None, error: Some(why.to_string()) });
+                continue;
+            }
             let failed = crate::math::channel_refs(formula)
                 .into_iter()
                 .find_map(|name| match definitions.0.get(&name) {
