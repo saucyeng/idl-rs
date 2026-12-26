@@ -1,9 +1,9 @@
-//! Unit algebra (ruling R154 / `runs/2026-09-08/unit-model.md`). A small
-//! symbolic model over the unit strings C1 §4.1 already records: opaque
-//! atoms (`mm`, `g`, `km`, `h`, `Hz`, …) taken verbatim, mapped to rational
-//! exponents, never canonicalised and never converted. `mm` and `m` stay two
-//! different atoms — that is what lets `[travel_mm] + [altitude_m]` be
-//! caught, which a dimension-vector model cannot do (R154 §1(b)).
+//! Unit algebra. A small symbolic model over the unit strings C1 §4.1 already
+//! records: opaque atoms (`mm`, `g`, `km`, `h`, `Hz`, …) taken verbatim,
+//! mapped to rational exponents, never canonicalised and never converted. `mm`
+//! and `m` stay two different atoms — that is what lets `[travel_mm] +
+//! [altitude_m]` be caught, which a dimension-vector model cannot do (R154
+//! §1(b)).
 //!
 //! Task 1 is the algebra (`UnitExpr`, `Ratio`) above; task 2 below adds the
 //! `Unit` lattice and `infer`, a second, cheap walk of the same `Ast`
@@ -14,10 +14,10 @@
 //! per-function rule table.
 //!
 //! `g`/`pi`/`tau`/`e` survive parsing as `Ast::Constant { name, value }`
-//! (ruling R162) rather than collapsing to a bare `Ast::Number` — treating
-//! `g` as dimensionless would make `[body_accel] / g` infer the
-//! accelerometer's own unit, a confidently wrong label R152 forbids.
-//! `constant_unit` below is this module's only reader of `name`.
+//! rather than collapsing to a bare `Ast::Number` — treating `g` as
+//! dimensionless would make `[body_accel] / g` infer the accelerometer's own
+//! unit, a confidently wrong label R152 forbids. `constant_unit` below is this
+//! module's only reader of `name`.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -384,13 +384,13 @@ pub enum UnknownReason {
     /// dependency order over `resolve_workbook_defs`). Unused by this
     /// module's own `infer`, which does not walk definition references.
     Cycle,
-    /// The AST node is not a numeric construct (currently: a string
-    /// literal, which only appears as a function argument, e.g.
-    /// `spectrogram(x, "density")`). Not one of the design's five listed
-    /// reasons — added because `infer` must be total over any `Ast` node
-    /// reachable from a `Call`'s `args`, and a bare string has no unit to
-    /// report. Small, safe judgment call (CLAUDE.md §1); flagged for the
-    /// lead rather than folded silently into an existing reason.
+    /// The AST node is not a numeric construct (currently: a string literal,
+    /// which only appears as a function argument, e.g. `spectrogram(x,
+    /// "density")`). Not one of the design's five listed reasons — added
+    /// because `infer` must be total over any `Ast` node reachable from a
+    /// `Call`'s `args`, and a bare string has no unit to report. Small, safe
+    /// judgment call; flagged for the lead rather than folded silently into an
+    /// existing reason.
     NotNumeric,
 }
 
@@ -426,11 +426,10 @@ impl UnknownReason {
 
 /// The unit as it crosses to the outer layers (R154 §5) — a three-state
 /// rendering of [`Unit`] with `Scalar` folded into `Dimensionless`, since
-/// `Scalar` is inference-internal only (it never crosses the wire; a
-/// top-level `Scalar` result, e.g. `count(x)`, is genuinely dimensionless as
-/// far as any consumer is concerned). `unit: string | null` must not ship in
-/// its place (R154) — `None` cannot mean both "not applicable" and "we
-/// could not work it out".
+/// `Scalar` is inference-internal only (it never crosses the wire; a top-level
+/// `Scalar` result, e.g. `count(x)`, is genuinely dimensionless as far as any
+/// consumer is concerned). `unit: string | null` must not ship in its place —
+/// `None` cannot mean both "not applicable" and "we could not work it out".
 // `serde::Serialize` here (unusually, for a `core` type — see CLAUDE.md
 // §2) mirrors `HostChannel`'s own already-established exception
 // (`core/src/workbook/v3/host.rs`): a host-variable value crosses to the
@@ -519,12 +518,12 @@ fn mul_div_unit(left: Unit, right: Unit, divide: bool) -> Unit {
     }
 }
 
-/// The unit of a universal named constant (R162): `pi`/`tau`/`e` are
-/// genuinely dimensionless numbers; `g` is standard gravity and carries
-/// `m/s²` (C2 §3.2). `name` is always one of `constant_value`'s four
-/// canonical names — an `Ast::Constant` the parser produces can never carry
-/// anything else — so an unrecognised name here is unreachable in practice,
-/// not a case this function guesses at.
+/// The unit of a universal named constant: `pi`/`tau`/`e` are genuinely
+/// dimensionless numbers; `g` is standard gravity and carries `m/s²` (C2
+/// §3.2). `name` is always one of `constant_value`'s four canonical names — an
+/// `Ast::Constant` the parser produces can never carry anything else — so an
+/// unrecognised name here is unreachable in practice, not a case this function
+/// guesses at.
 fn constant_unit(name: &str) -> Unit {
     match name {
         "g" => Unit::Known(UnitExpr::parse("m/s^2").expect("m/s^2 is a valid unit string")),
@@ -532,11 +531,11 @@ fn constant_unit(name: &str) -> Unit {
     }
 }
 
-/// Infers the unit of `ast` by walking it once, resolving `[Name]`
-/// references against `lookup` (`ChannelLookup::unit_of`, R154). Returns
-/// the inferred [`Unit`] plus any non-fatal diagnostics collected from
-/// nested sub-expressions (R154 §2.1) — a diagnostic never stops this
-/// function from also returning a `Unit` for the whole tree.
+/// Infers the unit of `ast` by walking it once, resolving `[Name]` references
+/// against `lookup` (`ChannelLookup::unit_of`). Returns the inferred [`Unit`]
+/// plus any non-fatal diagnostics collected from nested sub-expressions (R154
+/// §2.1) — a diagnostic never stops this function from also returning a `Unit`
+/// for the whole tree.
 ///
 /// This is task 2 of the design's 8-task plan: literals, `[Name]`, unary
 /// `-`/`not`, `+ - * /`, comparisons, `and`/`or`. Every `Ast::Call` yields
@@ -644,10 +643,10 @@ pub fn infer(ast: &Ast, lookup: &dyn ChannelLookup) -> (Unit, Vec<UnitNote>) {
 }
 
 /// A named-function unit rule (C2 §3.3.1) — this module's transcription of
-/// §3.3's **Unit rule** column, which is the normative source (R162): where
-/// this table and that column could ever disagree, the column wins and
-/// this table is the bug. Argument positions are 0-based over the
-/// positional arguments, matching §3.3.1 exactly.
+/// §3.3's **Unit rule** column, which is the normative source: where this
+/// table and that column could ever disagree, the column wins and this table
+/// is the bug. Argument positions are 0-based over the positional arguments,
+/// matching §3.3.1 exactly.
 enum FnUnitRule {
     /// The output carries positional argument `n`'s unit.
     SameAsArg(usize),
@@ -748,18 +747,18 @@ fn function_unit_rule(name: &str, arg_count: usize) -> (FnUnitRule, Vec<FnUnitCh
         "transfer" => (Quotient(same(1), same(0)), no_checks),
         "transfer_phase" => (Fixed("deg"), no_checks),
         "coherence" => (Dimensionless, no_checks),
-        // Retired from `hilbert` (R151 item 8, C2 3.8): with no complex type
-        // in the language, this was always going to return an envelope, not
-        // scipy's analytic signal — the scipy name was a false friend before
-        // a single line of it existed (R146). `NotImplemented`, so the
-        // rename cost zero migration.
+        // Retired from `hilbert` (C2 3.8): with no complex type in the
+        // language, this was always going to return an envelope, not scipy's
+        // analytic signal — the scipy name was a false friend before a single
+        // line of it existed. `NotImplemented`, so the rename cost zero
+        // migration.
         "envelope" => (SameAsArg(0), no_checks),
         "correlate" | "convolve" => (Product(same(0), same(1)), no_checks),
         // `resample(x, onto)` — `onto` contributes its *time axis*, never its
         // values, so the result's unit is x's unit and `onto`'s unit is not
-        // checked against anything (R242; before it, the second argument was
-        // a scipy-style target sample count, and the rule was the same for
-        // the same reason — that argument does not enter the result).
+        // checked against anything (before it, the second argument was a
+        // scipy-style target sample count, and the rule was the same for the
+        // same reason — that argument does not enter the result).
         "resample" => (SameAsArg(0), no_checks),
         "deglitch_pulses" => (SameAsArg(0), no_checks),
         "keep" => (SameAsArg(0), no_checks),
@@ -768,10 +767,10 @@ fn function_unit_rule(name: &str, arg_count: usize) -> (FnUnitRule, Vec<FnUnitCh
         "lap_start_time" => (Fixed("s"), no_checks),
         "lap_start_distance" => (Fixed("m"), no_checks),
         "sector_number" => (Dimensionless, no_checks),
-        // The lap-shaped trio (C2 §3.6, R233). `lap_number()` counts laps, so
-        // it is dimensionless; the two durations are seconds. The shape these
-        // return (scalar in a table row, `[lap]` in a math cell) does not
-        // enter here — a unit is a property of the quantity, not of its shape.
+        // The lap-shaped trio (C2 §3.6). `lap_number()` counts laps, so it is
+        // dimensionless; the two durations are seconds. The shape these return
+        // (scalar in a table row, `[lap]` in a math cell) does not enter here
+        // — a unit is a property of the quantity, not of its shape.
         "lap_number" => (Dimensionless, no_checks),
         "lap_time" | "sector_time" => (Fixed("s"), no_checks),
         // A difference of two [ch] series, not a duration/distance —
@@ -838,15 +837,15 @@ fn pow_call_unit(arg_units: &[Unit], y_ast: Option<&Ast>) -> Unit {
 /// Recovers a small exact [`Ratio`] from a literal `pow` exponent, when one
 /// exists within floating-point tolerance — an integer (`2`, `-1`) or a
 /// half-integer (`0.5`, `-1.5`, the `sqrt`/`cbrt`-shaped exponents authors
-/// actually write via `pow` instead of `sqrt`). `y` is an arbitrary `f64`
-/// in general (any workbook literal), which has no exact rational form in
-/// general — rather than guess a rational for something like `0.301` (an
-/// author's `log10`-flavoured exponent, not really an exact rational),
-/// this recovers only the two shapes real workbooks demonstrably need and
-/// reports `None` otherwise, which `pow_call_unit` turns into the honest
-/// `Unknown(NonLiteralExponent)` rather than a wrong-looking unit. A
-/// judgment call (CLAUDE.md §1) narrower than "any rational `y`", not a
-/// guess at what that broader rule should be.
+/// actually write via `pow` instead of `sqrt`). `y` is an arbitrary `f64` in
+/// general (any workbook literal), which has no exact rational form in general
+/// — rather than guess a rational for something like `0.301` (an author's
+/// `log10`-flavoured exponent, not really an exact rational), this recovers
+/// only the two shapes real workbooks demonstrably need and reports `None`
+/// otherwise, which `pow_call_unit` turns into the honest
+/// `Unknown(NonLiteralExponent)` rather than a wrong-looking unit. A judgment
+/// call narrower than "any rational `y`", not a guess at what that broader
+/// rule should be.
 fn ratio_from_f64(y: f64) -> Option<Ratio> {
     const TOL: f64 = 1e-9;
     if (y - y.round()).abs() < TOL {
@@ -882,11 +881,11 @@ fn spectral_rule() -> FnUnitRule {
 /// `periodogram`/`welch`/`spectrogram`'s output unit (§3.3.1), for a caller
 /// that reaches a spectrum without walking an `Ast` — the raster/`fetch_fft`
 /// path (`idl_rs::fft::welch`/`spectrogram`, called directly on a channel's
-/// materialized samples) has no math-cell call site for [`infer`] to visit,
-/// so it cannot see [`function_unit_rule`] (a private, `Ast`-shaped table).
-/// This reuses [`spectral_rule`] itself — never a second hard-coded copy of
-/// §3.3.1's table (R163) — over a synthesized single-argument unit and a
-/// synthesized `scaling` keyword, so the two paths can never drift apart.
+/// materialized samples) has no math-cell call site for [`infer`] to visit, so
+/// it cannot see [`function_unit_rule`] (a private, `Ast`-shaped table). This
+/// reuses [`spectral_rule`] itself — never a second hard-coded copy of
+/// §3.3.1's table — over a synthesized single-argument unit and a synthesized
+/// `scaling` keyword, so the two paths can never drift apart.
 ///
 /// `source_unit` is the source channel's raw C1 §4.1 unit string (`""` means
 /// no unit recorded, the same `NoSourceUnit` reason a `[Name]` reference with
@@ -1312,8 +1311,8 @@ mod tests {
 
     #[test]
     fn infer_g_carries_m_per_s2() {
-        // Arrange — R162: g must not be a dimensionless Scalar, or
-        // [body_accel] / g would infer body_accel's own unit
+        // Arrange — g must not be a dimensionless Scalar, or [body_accel] / g
+        // would infer body_accel's own unit
         let ast = parse("g");
         let lk = units(&[]);
 
@@ -1348,9 +1347,9 @@ mod tests {
         // Act
         let (unit, _) = infer(&ast, &lk);
 
-        // Assert — the atom `g` (channel unit) and the constant's `m/s^2`
-        // are never equated (R154: never canonicalise, never convert), so
-        // the division is g/(m/s^2), not a bare "g".
+        // Assert — the atom `g` (channel unit) and the constant's `m/s^2` are
+        // never equated (never canonicalise, never convert), so the division
+        // is g/(m/s^2), not a bare "g".
         assert_ne!(unit, Unit::Known(UnitExpr::atom("g")));
     }
 

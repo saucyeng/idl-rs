@@ -8,10 +8,10 @@ use std::ops::Range;
 
 use pulldown_cmark::{Event, Options, Parser, Tag};
 
-/// One `${…}` span found in a cell's prose (C2 §5.2). `start`/`end` are
-/// **byte offsets into the `prose` slice passed to [`find_inline_exprs`]**,
-/// not into the containing document — L6 splices the evaluated result in
-/// using these, L11 merges near them (L3-R24).
+/// One `${…}` span found in a cell's prose (C2 §5.2). `start`/`end` are **byte
+/// offsets into the `prose` slice passed to [`find_inline_exprs`]**, not into
+/// the containing document — L6 splices the evaluated result in using these,
+/// L11 merges near them.
 #[derive(Debug, Clone, PartialEq)]
 pub struct InlineExpr {
     /// Byte offset of the leading `$` of `${` in `prose`.
@@ -23,12 +23,12 @@ pub struct InlineExpr {
     pub js_expr: String,
 }
 
-/// Byte ranges in `prose` that `pulldown-cmark` reports as an inline code
-/// span (`` `…` ``) or a code block (fenced/indented) — `${…}` text inside
-/// these is inert markdown/code, not a template expression (mirrors
-/// `cell.rs`'s `scan_cells`, which likewise leaves an inert fence's `${…}`
-/// untouched inside `prose_before`, L3-R24). Reuses the same
-/// `into_offset_iter()` parse-pass style `scan_cells` already establishes.
+/// Byte ranges in `prose` that `pulldown-cmark` reports as an inline code span
+/// (`` `…` ``) or a code block (fenced/indented) — `${…}` text inside these is
+/// inert markdown/code, not a template expression (mirrors `cell.rs`'s
+/// `scan_cells`, which likewise leaves an inert fence's `${…}` untouched
+/// inside `prose_before`). Reuses the same `into_offset_iter()` parse-pass
+/// style `scan_cells` already establishes.
 fn inert_ranges(prose: &str) -> Vec<Range<usize>> {
     let mut ranges = Vec::new();
     for (event, range) in Parser::new_ext(prose, Options::empty()).into_offset_iter() {
@@ -42,13 +42,12 @@ fn inert_ranges(prose: &str) -> Vec<Range<usize>> {
 }
 
 /// Scans `prose` for `${…}` spans (C2 §5.2), skipping any byte range
-/// `pulldown-cmark` reports as inline code or a code block (L3-R24). A
-/// brace-depth counter tracks nesting past the opening `${`, honouring
-/// `'…'`/`"…"`/`` `…` `` string literals (with `\`-escapes) so a `}`
-/// inside a JS string does not close the span early (G8.9) — unlike a
-/// naive `{`/`}` counter. Nested `${…}` inside a template literal is out
-/// of scope: the scanner tracks `{`/`}` depth only, never a literal `${`
-/// once already inside a span (L3-R24).
+/// `pulldown-cmark` reports as inline code or a code block. A brace-depth
+/// counter tracks nesting past the opening `${`, honouring `'…'`/`"…"`/`` `…`
+/// `` string literals (with `\`-escapes) so a `}` inside a JS string does not
+/// close the span early (G8.9) — unlike a naive `{`/`}` counter. Nested `${…}`
+/// inside a template literal is out of scope: the scanner tracks `{`/`}` depth
+/// only, never a literal `${` once already inside a span.
 pub fn find_inline_exprs(prose: &str) -> Vec<InlineExpr> {
     let inert = inert_ranges(prose);
     let is_inert = |pos: usize| inert.iter().any(|r| r.contains(&pos));
@@ -168,7 +167,7 @@ mod tests {
 
     #[test]
     fn brace_inside_a_string_literal_is_ignored_by_the_depth_counter() {
-        // Arrange — L3-R24: `}` inside a JS string must not close the span.
+        // Arrange — `}` inside a JS string must not close the span.
         let prose = "${ x + \"}\" }";
 
         // Act
@@ -182,7 +181,7 @@ mod tests {
     #[test]
     fn dollar_brace_inside_a_fenced_code_block_in_prose_is_not_extracted() {
         // Arrange — mirrors `cell.rs`'s fence-in-prose test: an inert fence's
-        // body must not be scanned for `${…}` (L3-R24).
+        // body must not be scanned for `${…}`.
         let prose = "Before.\n\n```bash\necho ${not_an_expr}\n```\n\nAfter: ${real(x)}\n";
 
         // Act

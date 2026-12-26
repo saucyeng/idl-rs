@@ -42,15 +42,14 @@ pub enum ParquetStoreErrorKind {
     /// Raised only by the single-channel read path ([`read_channel`]) —
     /// the whole-file readers never ask for a name.
     NotFound,
-    /// The allocator refused a buffer this read needs (ruling R211.4). The
-    /// file is fine and the request is legitimate — this machine cannot
-    /// hold the result right now. Never a panic and never an abort: the
-    /// caller maps it to C3 §1's `resource_exhausted` and the app shows a
-    /// toast.
+    /// The allocator refused a buffer this read needs. The file is fine and
+    /// the request is legitimate — this machine cannot hold the result right
+    /// now. Never a panic and never an abort: the caller maps it to C3 §1's
+    /// `resource_exhausted` and the app shows a toast.
     ResourceExhausted,
 }
 
-/// Error from the Parquet store. Never `Err(String)` (CLAUDE.md §5).
+/// Error from the Parquet store. Never `Err(String)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParquetStoreError {
     pub kind: ParquetStoreErrorKind,
@@ -180,12 +179,12 @@ fn channel_array(c: &Channel, t: &[i64], n_rows: usize) -> Result<ArrayRef, Parq
 /// Encodes one whole column into every row group's writer for that column,
 /// slicing it at the same `ROW_GROUP_SIZE` boundaries `ArrowWriter` would.
 ///
-/// Slicing an Arrow array is a zero-copy view, so a column is built once
-/// and handed to each row group in turn; the caller drops it before
-/// building the next one, which is what keeps peak residency at one column
-/// (ruling R203.3). `field_index` addresses the leaf writer: `data.parquet`'s
-/// schema is flat, so field index and leaf index coincide (the caller
-/// checks that invariant once, when the writers are created).
+/// Slicing an Arrow array is a zero-copy view, so a column is built once and
+/// handed to each row group in turn; the caller drops it before building the
+/// next one, which is what keeps peak residency at one column. `field_index`
+/// addresses the leaf writer: `data.parquet`'s schema is flat, so field index
+/// and leaf index coincide (the caller checks that invariant once, when the
+/// writers are created).
 fn feed_column(
     row_groups: &mut [Vec<ArrowColumnWriter>],
     field: &Field,
@@ -220,11 +219,11 @@ fn new_validity(n_rows: usize) -> BooleanBufferBuilder {
 /// (`t_recorded_us_or_t_us()`) at every row any channel of `source_kind`
 /// sampled, null elsewhere.
 ///
-/// Merged across every channel of the source, not just the first (L2-R10):
-/// FIT/GPX/CSV channels of one `source_kind` do not necessarily share a
-/// `t_us` the way idl0's single-FIFO-per-source channels do, so a row only
-/// a later channel covers must not read back null. First channel to fill a
-/// row wins (C1 §3.2); a later one never overwrites it.
+/// Merged across every channel of the source, not just the first: FIT/GPX/CSV
+/// channels of one `source_kind` do not necessarily share a `t_us` the way
+/// idl0's single-FIFO-per-source channels do, so a row only a later channel
+/// covers must not read back null. First channel to fill a row wins (C1 §3.2);
+/// a later one never overwrites it.
 fn recorded_us_array(
     session: &Session,
     source_kind: &str,
@@ -284,8 +283,8 @@ fn gaps_to_json(gaps: &[GapSpan]) -> String {
     format!("[{}]", parts.join(","))
 }
 
-/// Parses `gaps_to_json`'s output back. `Schema`-kind error on malformed
-/// JSON (never panics on untrusted file content, CLAUDE.md §5).
+/// Parses `gaps_to_json`'s output back. `Schema`-kind error on malformed JSON
+/// (never panics on untrusted file content).
 fn gaps_from_json(s: &str) -> Result<Vec<GapSpan>, ParquetStoreError> {
     let inner = s.trim().trim_start_matches('[').trim_end_matches(']');
     if inner.trim().is_empty() {
@@ -375,8 +374,8 @@ pub fn write_session_parquet_replacing(
     let t = union_t_axis(session);
     let n_rows = t.len();
 
-    // Schema first, arrays later: the columns are built and encoded one at
-    // a time below (ruling R203.3), so nothing here may hold sample data.
+    // Schema first, arrays later: the columns are built and encoded one at a
+    // time below, so nothing here may hold sample data.
     let mut fields = vec![Field::new("t", DataType::Int64, false)];
 
     // <source>_t_recorded_us columns — one per distinct source_kind among
@@ -443,18 +442,17 @@ pub fn write_session_parquet_replacing(
         .set_key_value_metadata(Some(all_kv))
         .build();
 
-    // One column at a time (ruling R203.3). The high-level `ArrowWriter`
-    // takes a whole `RecordBatch`, which means every channel's Arrow array
-    // resident at once — a third full-session-sized structure alongside the
-    // parsed `Session` and the output buffer, and the shape of the
-    // out-of-memory incident this ruling answers. Instead the file is
-    // opened through `ArrowWriter` (so the footer, the Arrow schema
-    // metadata and every writer property stay exactly what the high-level
-    // path would have written) and immediately lowered to its serialized
-    // writer, whose per-column writers accept one column at a time. Each
-    // channel's Arrow array is built, encoded into every row group's column
-    // writer, and dropped before the next channel is built, so peak Arrow
-    // residency is one channel rather than all of them.
+    // One column at a time. The high-level `ArrowWriter` takes a whole
+    // `RecordBatch`, which means every channel's Arrow array resident at once
+    // — a third full-session-sized structure alongside the parsed `Session`
+    // and the output buffer, and the shape of the out-of-memory incident this
+    // ruling answers. Instead the file is opened through `ArrowWriter` (so the
+    // footer, the Arrow schema metadata and every writer property stay exactly
+    // what the high-level path would have written) and immediately lowered to
+    // its serialized writer, whose per-column writers accept one column at a
+    // time. Each channel's Arrow array is built, encoded into every row
+    // group's column writer, and dropped before the next channel is built, so
+    // peak Arrow residency is one channel rather than all of them.
     //
     // Row groups are cut at exactly `ROW_GROUP_SIZE` rows with a remainder
     // last, which is what `ArrowWriter::write` itself does when
@@ -702,19 +700,18 @@ pub fn read_session_parquet(path: &Path) -> Result<Session, ParquetStoreError> {
 /// The [`Session`] `data.parquet`'s file-level C1 §4.3 metadata describes,
 /// with **no** channels: identity, provenance and format, nothing decoded.
 ///
-/// Shared by [`read_session_parquet`], which then fills `channels` in, and
-/// by [`open_session_lazy`], which leaves them empty and reaches each one
-/// through [`read_channel`] on demand (ruling R211.1) — so the two paths
-/// cannot drift on how a stored `source_format` token becomes a
-/// [`SourceFormat`].
+/// Shared by [`read_session_parquet`], which then fills `channels` in, and by
+/// [`open_session_lazy`], which leaves them empty and reaches each one through
+/// [`read_channel`] on demand — so the two paths cannot drift on how a stored
+/// `source_format` token becomes a [`SourceFormat`].
 fn session_shell(meta: SessionParquetMetadata) -> Result<Session, ParquetStoreError> {
     let source_format = parse_source_format(&meta.source_format)?;
     // `timestamp_source` is deliberately not among `data.parquet`'s C1 §4.3
-    // metadata keys (it lives only in `session.json`, R194) — this read-back
-    // path has no recorded provenance to recover, so it approximates from
-    // `source_format` the same way importer-absent test fixtures do
-    // (`Idl0` -> `Header`, everything else -> `SourceFile`). Nothing today
-    // reads this field off a parquet-round-tripped `Session`.
+    // metadata keys (it lives only in `session.json`) — this read-back path
+    // has no recorded provenance to recover, so it approximates from
+    // `source_format` the same way importer-absent test fixtures do (`Idl0` ->
+    // `Header`, everything else -> `SourceFile`). Nothing today reads this
+    // field off a parquet-round-tripped `Session`.
     let timestamp_source = match source_format {
         SourceFormat::Idl0 | SourceFormat::Idl1 => crate::session::TimestampSource::Header,
         _ => crate::session::TimestampSource::SourceFile,
@@ -732,20 +729,19 @@ fn session_shell(meta: SessionParquetMetadata) -> Result<Session, ParquetStoreEr
 }
 
 /// Filters `col`'s non-null rows, pairing each with `t`'s value at that row
-/// (C1 §4.5's read rule) and, when present, `recorded_col`'s value at that
-/// row (`None` overall when `recorded_col` is absent — same non-IMU-source
-/// case `Channel.t_recorded_us` documents as `None`). When `recorded_col` is
+/// (C1 §4.5's read rule) and, when present, `recorded_col`'s value at that row
+/// (`None` overall when `recorded_col` is absent — same non-IMU-source case
+/// `Channel.t_recorded_us` documents as `None`). When `recorded_col` is
 /// present but element-wise identical to the gathered `t_us` (every
 /// non-burst-corrected source, C1 §3.3 — no correction ever applied), the
 /// reconstructed `t_recorded_us` collapses back to `None` rather than a
 /// duplicate `Some`, matching C1 §2's signed-field convention and what was
 /// originally written. Reconstructs the typed [`RawColumn`] from
-/// `scale`/`offset` metadata for `Int16`/`Int32`/`Float32`; `Float64` is
-/// read verbatim (bit-exact, including `-0.0`/`NaN` — no `× 1.0 + 0.0`,
-/// C1 §2's `F64` round-trip guarantee).
-/// The [`ParquetStoreErrorKind::ResourceExhausted`] error for a buffer the
-/// allocator refused (ruling R211.4), naming which buffer and how many
-/// samples it was for.
+/// `scale`/`offset` metadata for `Int16`/`Int32`/`Float32`; `Float64` is read
+/// verbatim (bit-exact, including `-0.0`/`NaN` — no `× 1.0 + 0.0`, C1 §2's
+/// `F64` round-trip guarantee). The
+/// [`ParquetStoreErrorKind::ResourceExhausted`] error for a buffer the
+/// allocator refused, naming which buffer and how many samples it was for.
 fn out_of_memory(what: &str, rows: usize) -> ParquetStoreError {
     ParquetStoreError::new(
         ParquetStoreErrorKind::ResourceExhausted,
@@ -771,10 +767,10 @@ fn read_column(
             let arr = col.as_any().downcast_ref::<$arr_ty>().ok_or_else(|| {
                 ParquetStoreError::new(ParquetStoreErrorKind::Schema, "column type mismatch".to_string())
             })?;
-            // Reserved up front and fallibly (ruling R211.4): these three
-            // buffers are the session-scaled allocations of a channel read,
-            // and growing them by doubling would both copy more and abort
-            // on refusal instead of reporting one.
+            // Reserved up front and fallibly: these three buffers are the
+            // session-scaled allocations of a channel read, and growing them
+            // by doubling would both copy more and abort on refusal instead of
+            // reporting one.
             let rows = arr.len() - arr.null_count();
             let mut t_us = Vec::new();
             let mut t_recorded_us = Vec::new();
@@ -830,7 +826,7 @@ fn read_column(
 }
 
 // ---------------------------------------------------------------------------
-// Single-channel reads (ruling R203.1)
+// Single-channel reads
 //
 // `data.parquet` is columnar, so a request for one channel reads that
 // channel's column plus the `t` axis (and, when the channel has one, its
@@ -851,11 +847,11 @@ const GPS_SPEED_CHANNEL_ID: &str = "GPS_SpeedKmh";
 
 /// One stored channel column's identity, read from the file footer alone.
 ///
-/// Everything here comes from `data.parquet`'s schema and row count — no
-/// row group is decoded — so building the whole index of a 400 MB session
-/// costs one footer read. [`read_channel`] uses it to pick the synthesized
-/// `Time` channel's source without decoding every column, and the memory
-/// failsafe (ruling R203.4) uses it to size a decode before attempting it.
+/// Everything here comes from `data.parquet`'s schema and row count — no row
+/// group is decoded — so building the whole index of a 400 MB session costs
+/// one footer read. [`read_channel`] uses it to pick the synthesized `Time`
+/// channel's source without decoding every column, and the memory failsafe
+/// uses it to size a decode before attempting it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChannelColumnInfo {
     /// Column name = `Channel::channel_id`.
@@ -875,9 +871,9 @@ pub struct ChannelColumnInfo {
     pub file_rows: usize,
     /// This channel's own samples: the column's non-null values, summed over
     /// the row groups' footer statistics (`num_values − null_count`), so no
-    /// data is read (evaluation-memory spec §4.2.B). Falls back to
-    /// [`Self::file_rows`] for a row group whose statistics carry no null
-    /// count, which keeps it an upper bound rather than a guess.
+    /// data is read. Falls back to [`Self::file_rows`] for a row group whose
+    /// statistics carry no null count, which keeps it an upper bound rather
+    /// than a guess.
     pub sample_count: usize,
 }
 
@@ -1060,8 +1056,7 @@ fn read_projected_batch(session_dir: &Path, wanted: &[&str]) -> Result<RecordBat
 }
 
 /// [`read_projected_batch`], reporting `(rows decoded so far, rows in the
-/// file)` to `on_progress` after every [`RecordBatch`] the reader yields
-/// (ruling R221 item 1).
+/// file)` to `on_progress` after every [`RecordBatch`] the reader yields.
 ///
 /// The callback is the only difference: the read itself, its projection and
 /// its errors are identical, so the progress-reporting and the silent path
@@ -1181,11 +1176,10 @@ fn non_null_len(batch: &RecordBatch, name: &str) -> usize {
 ///
 /// Reproduces that function's rule exactly: the highest positive
 /// `nominal_rate_hz` wins; among channels at that rate the longest wins,
-/// earliest in schema order breaking ties; when no channel declares a
-/// positive rate, the longest channel of all wins (ledger R23 Q2, rate
-/// `0.0`). Returns `(source channel id, rate, length)`, or `None` when the
-/// file has no channel with samples — the case where synthesis appends no
-/// `Time` at all.
+/// earliest in schema order breaking ties; when no channel declares a positive
+/// rate, the longest channel of all wins (rate `0.0`). Returns `(source
+/// channel id, rate, length)`, or `None` when the file has no channel with
+/// samples — the case where synthesis appends no `Time` at all.
 ///
 /// "Longest" is measured the way the reader measures it: a channel's own
 /// sample count is its **non-null rows** (C1 §4.5's read rule), which is
@@ -1226,9 +1220,9 @@ fn time_source(
     }
 }
 
-/// One decoded timestamp column of `data.parquet` — the union `t` axis, or
-/// a `<source>_t_recorded_us` companion — held apart from any one channel so
-/// every channel that reads through it decompresses it once (ruling R232.1).
+/// One decoded timestamp column of `data.parquet` — the union `t` axis, or a
+/// `<source>_t_recorded_us` companion — held apart from any one channel so
+/// every channel that reads through it decompresses it once.
 ///
 /// Before this type each channel decode projected its own copy of `t` and of
 /// its source's recorded axis, so six `imu0` channels decompressed the same
@@ -1267,8 +1261,8 @@ impl AxisColumn {
     }
 }
 
-/// The already-decoded timestamp columns a channel decode may borrow
-/// instead of reading again (ruling R232.1).
+/// The already-decoded timestamp columns a channel decode may borrow instead
+/// of reading again.
 ///
 /// `t` is the union axis, one per session; `recorded` is the channel's
 /// `<source>_t_recorded_us` companion, one per source kind. `None` means
@@ -1283,7 +1277,7 @@ pub struct BorrowedAxes<'a> {
 }
 
 /// One channel's samples, plus whichever timestamp axes had to be read to
-/// produce them (ruling R232.1).
+/// produce them.
 ///
 /// The axes are handed back rather than thrown away because they were
 /// decompressed in the same pass as the channel: a caching caller keeps
@@ -1307,7 +1301,7 @@ pub fn recorded_axis_column(source_kind: &str) -> String {
 }
 
 /// [`read_channel_with_progress`], borrowing the timestamp axes the caller
-/// already holds and handing back the ones it had to read (ruling R232.1).
+/// already holds and handing back the ones it had to read.
 ///
 /// **One pass over the file, whatever is borrowed.** The projection is the
 /// channel's own column plus only the axes `have` does not supply, so this
@@ -1612,7 +1606,7 @@ fn check_axis_rows<'a>(axis: &'a AxisColumn, name: &str, rows: usize) -> Result<
     }
 }
 
-/// Reads one channel of `<session_dir>/data.parquet` (ruling R203.1).
+/// Reads one channel of `<session_dir>/data.parquet`.
 ///
 /// Decodes that channel's column, the shared `t` axis and — when the
 /// channel has one — its `<source>_t_recorded_us` companion, and nothing
@@ -1635,8 +1629,8 @@ pub fn read_channel(session_dir: &Path, channel: &str) -> Result<ChannelSamples,
     read_channel_with_progress(session_dir, channel, &mut |_, _| {})
 }
 
-/// [`read_channel`], reporting `(rows decoded so far, rows this decode has
-/// to get through)` to `on_progress` as it streams (ruling R221 item 1).
+/// [`read_channel`], reporting `(rows decoded so far, rows this decode has to
+/// get through)` to `on_progress` as it streams.
 ///
 /// `read_channel` is this function with a callback that does nothing, so the
 /// two can never decode differently.
@@ -1788,9 +1782,9 @@ pub fn estimate_session_bytes(session_dir: &Path) -> Result<u64, ParquetStoreErr
     Ok(rows.saturating_mul(per_row))
 }
 
-/// The session's recorded time span, microseconds, as
-/// `Some((first_us, last_us))` — the smallest and largest value of the
-/// shared `t` axis — or `None` when the file has no rows (ruling R211.1).
+/// The session's recorded time span, microseconds, as `Some((first_us,
+/// last_us))` — the smallest and largest value of the shared `t` axis — or
+/// `None` when the file has no rows.
 ///
 /// `t` is the **union** axis: every channel's timestamps appear in it, so
 /// its minimum is the earliest first sample of any channel and its maximum
@@ -1854,7 +1848,7 @@ pub fn read_time_axis_bounds(session_dir: &Path) -> Result<Option<(i64, i64)>, P
 }
 
 /// Every stored channel's **exact** sample count — its non-null rows, C1
-/// §4.5's read rule — without decoding any samples (ruling R211.1).
+/// §4.5's read rule — without decoding any samples.
 ///
 /// Read from the row groups' column-chunk statistics in the footer, which
 /// `write_session_parquet` leaves at the writer's default (per-page
@@ -1912,7 +1906,7 @@ pub fn read_channel_sample_counts(session_dir: &Path) -> Result<Vec<(String, usi
 }
 
 /// A [`ChannelSource`] over one session directory: every lookup is a
-/// [`read_channel`] of that one column (ruling R211.1).
+/// [`read_channel`] of that one column.
 ///
 /// Nothing is cached here beyond the parsed footer (no decoded axis or
 /// channel is kept) — a lazy [`SessionHandle`] remembers what it has
@@ -1982,9 +1976,9 @@ impl ChannelSource for ParquetChannelSource {
     }
 }
 
-/// Every channel a lazy [`SessionHandle`] over `session_dir` can serve,
-/// from the file footer alone — the stored columns plus the synthesized
-/// `Time`/`Distance` (ruling R211.1).
+/// Every channel a lazy [`SessionHandle`] over `session_dir` can serve, from
+/// the file footer alone — the stored columns plus the synthesized
+/// `Time`/`Distance`.
 ///
 /// The two synthesized entries are listed on the same conditions
 /// `session::synthesis::synthesize_base_channels` appends them, as far as
@@ -2039,8 +2033,7 @@ pub fn read_lazy_channel_index(session_dir: &Path) -> Result<Vec<LazyChannelInfo
 }
 
 /// A [`SessionHandle`] over `<session_dir>/data.parquet` that decodes
-/// **nothing** until a channel is asked for, then decodes that channel
-/// alone (ruling R211.1).
+/// **nothing** until a channel is asked for, then decodes that channel alone.
 ///
 /// The replacement for `read_session_parquet` + `SessionHandle::
 /// from_session` everywhere a caller wants a handle rather than a whole
@@ -2055,11 +2048,10 @@ pub fn open_session_lazy(session_dir: &Path) -> Result<SessionHandle, ParquetSto
 /// [`open_session_lazy`] with a caller-supplied [`ChannelSource`] in place
 /// of the plain [`ParquetChannelSource`].
 ///
-/// The app passes its byte-budgeted `SessionCache` here (ruling R211.2), so
-/// the evaluator's decodes queue behind the same budget as every other
-/// command's rather than each passing a check none of them can honour
-/// together. `source` is trusted to serve the same channels the index
-/// lists, out of the same file.
+/// The app passes its byte-budgeted `SessionCache` here, so the evaluator's
+/// decodes queue behind the same budget as every other command's rather than
+/// each passing a check none of them can honour together. `source` is trusted
+/// to serve the same channels the index lists, out of the same file.
 pub fn open_session_lazy_with(
     session_dir: &Path,
     source: Arc<dyn ChannelSource>,
@@ -2118,9 +2110,9 @@ mod tests {
         }
     }
 
-    /// The axes of `sample_session`'s `imu0` source, decoded the way a
-    /// caching caller decodes them once and then shares them: one ordinary
-    /// read that hands its axes back (ruling R232.1).
+    /// The axes of `sample_session`'s `imu0` source, decoded the way a caching
+    /// caller decodes them once and then shares them: one ordinary read that
+    /// hands its axes back.
     fn imu0_axes(dir: &Path) -> (AxisColumn, Option<AxisColumn>) {
         let first = read_channel_sharing_axes(dir, "IMU0_AccelX", BorrowedAxes::default(), &mut |_, _| {}).unwrap();
         (first.t.expect("the first read decodes the union axis"), first.recorded)
@@ -2738,10 +2730,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// thing — condition — result: two `fit`-source channels whose `t_us`
-    /// sets are disjoint on some rows — `fit_t_recorded_us` is non-null on
-    /// every row `t` has, not just the rows the first-registered channel
-    /// happened to cover (L2-R10).
+    /// thing — condition — result: two `fit`-source channels whose `t_us` sets
+    /// are disjoint on some rows — `fit_t_recorded_us` is non-null on every
+    /// row `t` has, not just the rows the first-registered channel happened to
+    /// cover.
     #[test]
     fn fit_t_recorded_us_is_non_null_on_the_union_of_its_channels_rows() {
         // Arrange — GPS_Latitude only samples rows 0 and 2 (t_us
@@ -2827,8 +2819,8 @@ mod tests {
     }
 }
 
-/// Byte-for-byte parity between the one-column-at-a-time writer (ruling
-/// R203.3) and the whole-`RecordBatch` writer it replaced.
+/// Byte-for-byte parity between the one-column-at-a-time writer and the
+/// whole-`RecordBatch` writer it replaced.
 ///
 /// The replaced implementation is kept here verbatim as a reference: the
 /// guarantee under test is that changing *how* `data.parquet` is encoded
@@ -3081,9 +3073,9 @@ mod streaming_write_parity_tests {
     }
 }
 
-/// [`read_channel`] against [`read_session_parquet`] + synthesis: the
-/// columnar read must return exactly what the whole-file read would have,
-/// for stored and synthesized channels alike (ruling R203.1).
+/// [`read_channel`] against [`read_session_parquet`] + synthesis: the columnar
+/// read must return exactly what the whole-file read would have, for stored
+/// and synthesized channels alike.
 #[cfg(test)]
 mod channel_read_tests {
     use super::tests::sample_session;

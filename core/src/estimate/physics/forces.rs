@@ -1,5 +1,5 @@
-//! The force model's rows of the objective (spec `2026-11-25-idl1-force-model-DRAFT.md`, phase
-//! F1): Newton per body beside the pod rows and the navigation rows.
+//! The force model's rows of the objective (phase F1): Newton per body beside the pod rows and
+//! the navigation rows.
 //!
 //! Accelerometers read specific force, `f = a - g`, so with gravity moved to the left every
 //! balance is `m f = sum of contact forces` and its moment form: no attitude is needed. The
@@ -105,8 +105,8 @@ pub const P_RIDER_C: usize = 24;
 /// Air chamber volumes (fork positive, shock positive, fork negative, shock negative): 30..34,
 /// factors on the bike file's (the spring's progression and its top-out, not only its force).
 pub const P_VOLUME: usize = 30;
-/// The rider's rest pose under braking (back, down), m per g of deceleration: 34..36 (Isaac,
-/// 2026-11-27: he shifts back under braking, a little down, much more back than down).
+/// The rider's rest pose under braking (back, down), m per g of deceleration: 34..36 (he
+/// shifts back under braking, a little down, much more back than down).
 pub const P_BRAKE_SHIFT: usize = 34;
 /// The rider's limb mass the frame carries, a factor on [`ForceBike::m_limbs`]: 36 (the share
 /// moves the fitted dampers, so it is fitted rather than guessed).
@@ -159,7 +159,7 @@ pub const NBAL: usize = 14;
 /// The head's balance and the camera's rows (32..41), Huber-weighted like the balances.
 pub const CAM_ROWS: (usize, usize) = (32, 41);
 /// The ground tie's rows (F4), front then rear: Huber-weighted, a line change or a rock that
-/// moved costs a capped amount (Isaac, 2026-11-27: the tie is soft).
+/// moved costs a capped amount (the tie is soft).
 pub const TIE_ROWS: (usize, usize) = (47, 49);
 
 /// Whether force row `r` is Huber-weighted (a balance, a camera or a ground-tie row, not a prior).
@@ -443,8 +443,8 @@ pub struct ForceWeights {
     pub cam: [f64; 2],
     /// The head's rotation prior against the body, rad, and the active neck torque's, N m.
     pub head_prior: [f64; 2],
-    /// The rider's stroke each way from his neutral pose, m: soft stops past it (Isaac,
-    /// 2026-11-27: arms and legs travel about 0.33 m; the body's actuators bounded, not weak).
+    /// The rider's stroke each way from his neutral pose, m: soft stops past it (arms and legs
+    /// travel about 0.33 m; the body's actuators bounded, not weak).
     pub stroke_m: f64,
     /// Tyre deflection prior about its static value, m: keeps a solve from parking a tyre in
     /// rim strike or far off the ground to soak up a misfit.
@@ -468,14 +468,14 @@ impl Default for ForceWeights {
         // chamber volumes: the bike file's are estimates (no sag tests); a third either way
         par_sigma[P_VOLUME..P_VOLUME + 4].copy_from_slice(&[0.3; 4]);
         // the limbs' share: tight until the helmet (F2) sees the rider; free, it runs to 0 and
-        // takes the fork's damping with it (2026-11-27: fork LSR 0.00 on 11/21)
+        // takes the fork's damping with it (fork LSR 0.00 on 11/21)
         par_sigma[P_LIMBS] = 0.2;
         // the camera's mount correction, rad, and its gyro bias, rad/s (additive)
         par_sigma[P_MOUNT..P_MOUNT + 3].copy_from_slice(&[0.1; 3]);
         par_sigma[P_CAM_BIAS..P_CAM_BIAS + 3].copy_from_slice(&[0.02; 3]);
-        // the dampers' acceleration coefficients, kg: held at 0 (2026-11-27: freed, Beacon and 11/21
-        // fit under 1 kg at the fork and -1 to -3 kg at the shock's shaft, of opposite signs, for
-        // 1-3 % of loss and no change to the dampers); IDL_FORCE_SIGMA="damper mass=10" frees them
+        // the dampers' acceleration coefficients, kg: held at 0 (freed, Beacon and 11/21 fit under
+        // 1 kg at the fork and -1 to -3 kg at the shock's shaft, of opposite signs, for 1-3 % of
+        // loss and no change to the dampers); IDL_FORCE_SIGMA="damper mass=10" frees them
         par_sigma[P_DAMP_MASS] = 1e-3;
         par_sigma[P_DAMP_MASS + 1] = 1e-3;
         ForceWeights {

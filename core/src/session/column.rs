@@ -59,7 +59,7 @@ impl RawColumn {
     }
 
     /// Widen the whole column to physical f64, or `None` when the allocation
-    /// cannot be made (ruling R211.4).
+    /// cannot be made.
     ///
     /// This is the single largest allocation in the engine — 8 B/sample, so
     /// 181,132,664 bytes for the 22.6 M-sample channel whose failure printed
@@ -88,16 +88,16 @@ impl RawColumn {
     /// resident. For `F64` this clones verbatim.
     ///
     /// An allocation the machine cannot make yields an **empty** `Vec`, not a
-    /// panic (ruling R211.4): a blank channel is a recoverable, visible
-    /// failure and an abort is not. Callers that can report a typed error
-    /// should call [`Self::try_materialize`] and do so.
+    /// panic: a blank channel is a recoverable, visible failure and an abort
+    /// is not. Callers that can report a typed error should call
+    /// [`Self::try_materialize`] and do so.
     pub fn materialize(&self) -> Vec<f64> {
         self.try_materialize().unwrap_or_default()
     }
 
     /// Widen the half-open index window `[start, end)` to physical f64, or
-    /// `None` when the allocation cannot be made (ruling R211.4). A window can
-    /// be the whole channel, so this scales with a session exactly as
+    /// `None` when the allocation cannot be made. A window can be the whole
+    /// channel, so this scales with a session exactly as
     /// [`Self::try_materialize`] does.
     pub fn try_materialize_range(&self, start: usize, end: usize) -> Option<Vec<f64>> {
         let len = self.len();
@@ -459,7 +459,7 @@ mod tests {
         // Act
         let got = column.try_materialize();
 
-        // Assert — ruling R211.4: the allocator is asked, not asserted at.
+        // Assert — the allocator is asked, not asserted at.
         assert!(got.is_none());
     }
 

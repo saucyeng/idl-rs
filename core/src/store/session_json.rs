@@ -92,30 +92,29 @@ pub struct SessionJson {
     /// [`SessionJson::track_visits`], if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub track_visits_library_hash: Option<String>,
-    /// User-supplied session start, UTC milliseconds since the Unix epoch
-    /// (C1 §6, ruling R194). Additive; present **only** when
-    /// [`SessionJson::timestamp_source`] is `Some(TimestampSource::User)` —
-    /// then it is the displayed/catalogued start and overrides
-    /// `data.parquet` §4.3's value. Omitted for every other source (the
-    /// parquet value is the truth); see [`effective_start_ms`], the single
-    /// reader of this rule. Does not bump `schema_version`.
+    /// User-supplied session start, UTC milliseconds since the Unix epoch (C1
+    /// §6). Additive; present **only** when [`SessionJson::timestamp_source`]
+    /// is `Some(TimestampSource::User)` — then it is the displayed/catalogued
+    /// start and overrides `data.parquet` §4.3's value. Omitted for every
+    /// other source (the parquet value is the truth); see
+    /// [`effective_start_ms`], the single reader of this rule. Does not bump
+    /// `schema_version`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timestamp_utc_ms: Option<i64>,
-    /// Provenance of [`SessionJson::timestamp_utc_ms`] (C1 §6, ruling
-    /// R194). Additive; `None`/omitted means a legacy file — read as the
-    /// importer's source with the parquet value. Only `Some(User)` makes a
-    /// reader prefer this file's `timestamp_utc_ms`. Does not bump
-    /// `schema_version`.
+    /// Provenance of [`SessionJson::timestamp_utc_ms`] (C1 §6). Additive;
+    /// `None`/omitted means a legacy file — read as the importer's source with
+    /// the parquet value. Only `Some(User)` makes a reader prefer this file's
+    /// `timestamp_utc_ms`. Does not bump `schema_version`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timestamp_source: Option<crate::session::TimestampSource>,
     /// The `idl_library::lap_index::LAP_DETECTOR_VERSION` stamped by whichever
     /// import/rescan last wrote [`SessionJson::laps`]/
-    /// [`SessionJson::track_visits`], if any. Additive C1 §6 field (ruling
-    /// R83 Q2) — an older file with no `lap_detector_version` parses
-    /// unchanged (`None`), and a mismatch against the running build's
-    /// `LAP_DETECTOR_VERSION` (or a track library whose
-    /// `track_visits_library_hash` no longer matches) marks the cached laps
-    /// stale, triggering a re-index on next import or an explicit rescan.
+    /// [`SessionJson::track_visits`], if any. Additive C1 §6 field — an older
+    /// file with no `lap_detector_version` parses unchanged (`None`), and a
+    /// mismatch against the running build's `LAP_DETECTOR_VERSION` (or a track
+    /// library whose `track_visits_library_hash` no longer matches) marks the
+    /// cached laps stale, triggering a re-index on next import or an explicit
+    /// rescan.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lap_detector_version: Option<String>,
     /// The bike this session was ridden on, a `bikes/<id>.json` id
@@ -127,9 +126,9 @@ pub struct SessionJson {
     /// Additive, added 2026-10-16.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bike_log: Option<SessionBikeLog>,
-    /// Videos linked to this session, tombstones included (C1 §6, video
-    /// spec §3.2). Additive, added 2026-10-16; omitted when empty. Sync
-    /// merges it by entry, keyed by `blob_sha256` (C4 §6).
+    /// Videos linked to this session, tombstones included (C1 §6). Additive,
+    /// added 2026-10-16; omitted when empty. Sync merges it by entry, keyed by
+    /// `blob_sha256` (C4 §6).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub videos: Vec<crate::video::VideoLink>,
 }
@@ -177,9 +176,9 @@ pub struct SectorGateJson {
 pub struct LapJson {
     /// 1-based lap number within the session.
     pub lap_number: u32,
-    /// `"normal"`, `"out"` or `"in"`. Additive (2026-11-13); absent reads as
-    /// `"normal"` and a normal lap omits the key. Out and in laps are
-    /// listed but skipped by "fastest" and by averages.
+    /// `"normal"`, `"out"` or `"in"`. Additive; absent reads as `"normal"` and
+    /// a normal lap omits the key. Out and in laps are listed but skipped by
+    /// "fastest" and by averages.
     #[serde(default, skip_serializing_if = "LapKind::is_normal")]
     pub kind: LapKind,
     /// Lap start, milliseconds since the Unix epoch.
@@ -270,8 +269,7 @@ pub enum SessionJsonErrorKind {
 }
 
 /// Error from [`read_session_json`] / [`parse_session_json`] /
-/// [`write_session_json`] / [`set_session_start`]. Never `Err(String)`
-/// (CLAUDE.md §5).
+/// [`write_session_json`] / [`set_session_start`]. Never `Err(String)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionJsonError {
     pub kind: SessionJsonErrorKind,
@@ -307,8 +305,8 @@ pub fn read_session_json(path: &Path) -> Result<SessionJson, SessionJsonError> {
     Ok(read_config::<SessionJson>(path)?)
 }
 
-/// Parses `session.json` bytes without touching disk (used by `verify`,
-/// Task 12, and by tests).
+/// Parses `session.json` bytes without touching disk (used by `verify`, and by
+/// tests).
 pub fn parse_session_json(bytes: &[u8]) -> Result<SessionJson, SessionJsonError> {
     Ok(parse_config::<SessionJson>(bytes)?)
 }
@@ -364,13 +362,13 @@ pub fn empty_session_json(session_id: impl Into<String>) -> SessionJson {
     }
 }
 
-/// The single rule for a session's effective start (C1 §6, ruling R194):
-/// `doc`'s `timestamp_utc_ms` overrides `data.parquet`'s only when
-/// `doc.timestamp_source` is `Some(TimestampSource::User)` — every other
-/// case (including an omitted `timestamp_source`, i.e. a legacy file)
-/// returns `parquet_timestamp_utc_ms` unchanged. Every reader of a
-/// session's start (catalog indexing, `get_session`) calls this instead of
-/// duplicating the rule.
+/// The single rule for a session's effective start (C1 §6): `doc`'s
+/// `timestamp_utc_ms` overrides `data.parquet`'s only when
+/// `doc.timestamp_source` is `Some(TimestampSource::User)` — every other case
+/// (including an omitted `timestamp_source`, i.e. a legacy file) returns
+/// `parquet_timestamp_utc_ms` unchanged. Every reader of a session's start
+/// (catalog indexing, `get_session`) calls this instead of duplicating the
+/// rule.
 pub fn effective_start_ms(doc: &SessionJson, parquet_timestamp_utc_ms: i64) -> i64 {
     if doc.timestamp_source == Some(crate::session::TimestampSource::User) {
         doc.timestamp_utc_ms.unwrap_or(parquet_timestamp_utc_ms)

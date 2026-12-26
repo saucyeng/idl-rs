@@ -129,9 +129,9 @@ fn gps_positions_stay_inside_the_loops_own_bounding_box() {
     let lat = channel(&session, "GPS_Latitude");
     let lon = channel(&session, "GPS_Longitude");
 
-    // Assert — the parser bakes lat/lon to decimal degrees at parse time
-    // (ruling R27), so these are degrees already. Bounds are the semi-axes
-    // the truth reports plus one 1e-7-degree storage step in metres.
+    // Assert — the parser bakes lat/lon to decimal degrees at parse time, so
+    // these are degrees already. Bounds are the semi-axes the truth reports
+    // plus one 1e-7-degree storage step in metres.
     let lp = &out.truth.loop_;
     let margin = 1e-7 * lp.metres_per_deg_north;
     for (la, lo) in lat.iter().zip(lon.iter()) {
@@ -426,9 +426,9 @@ fn the_committed_fixture_truth_matches_the_regenerated_truth() {
 }
 
 /// `[IMU1_AccelZ] - resample([IMU2_AccelZ], [IMU1_AccelZ])` over the committed
-/// three-IMU fixture, through the real parser and the real evaluator (R242).
-/// This is the product's core expression — one IMU against another — which on
-/// real hardware is only expressible through `resample`, because C1 §3.1's
+/// three-IMU fixture, through the real parser and the real evaluator. This is
+/// the product's core expression — one IMU against another — which on real
+/// hardware is only expressible through `resample`, because C1 §3.1's
 /// corrected stamps give each IMU its own time axis.
 ///
 /// The generator stamps all three sensors from one simulated clock (C1 §9.4),

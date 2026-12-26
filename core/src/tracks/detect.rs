@@ -33,9 +33,9 @@ impl Default for VisitParams {
 }
 
 /// One reference track to match against. `polyline` is the track's stored
-/// reference polyline (lat/lon at the channel-sample scale — physical
-/// decimal degrees, ruling R27); `timing` is its gates. A track with no
-/// timing has no gates, so it never yields a visit.
+/// reference polyline (lat/lon at the channel-sample scale — physical decimal
+/// degrees); `timing` is its gates. A track with no timing has no gates, so it
+/// never yields a visit.
 #[derive(Debug, Clone)]
 pub struct TrackRef {
     /// The track's id (`.idl1t` `track_id`).

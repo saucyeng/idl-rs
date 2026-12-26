@@ -85,10 +85,10 @@ fn real_session_burst_seam_correction_matches_an_independent_odr_estimate() {
     let gps_last_ms = *gps_values.last().unwrap();
     let gps_span_s = (gps_last_ms - gps_first_ms) / 1000.0;
 
-    // Independent estimate: only imu0 samples inside the GPS fix window
-    // (the GPS channel's own `t_us` bounds) — imu0 typically records before
-    // the first fix and after the last, so a whole-file count would bias
-    // this estimate low by exactly that margin (R19 item 3).
+    // Independent estimate: only imu0 samples inside the GPS fix window (the
+    // GPS channel's own `t_us` bounds) — imu0 typically records before the
+    // first fix and after the last, so a whole-file count would bias this
+    // estimate low by exactly that margin.
     let gps_t_us_first = gps.t_us[0];
     let gps_t_us_last = *gps.t_us.last().unwrap();
     let count_in_window =
@@ -97,8 +97,8 @@ fn real_session_burst_seam_correction_matches_an_independent_odr_estimate() {
 
     // Corrected ODR, measured directly from what §3.3 actually produced —
     // imu0's own corrected `t_us` span — rather than trusting that Task 6
-    // rewrote `nominal_rate_hz` correctly (R19 item 2). `nominal_rate_hz`
-    // is printed alongside for reference only, never asserted on.
+    // rewrote `nominal_rate_hz` correctly. `nominal_rate_hz` is printed
+    // alongside for reference only, never asserted on.
     let imu0_n = imu0.t_us.len();
     let corrected_hz = (imu0_n - 1) as f64 / ((imu0.t_us[imu0_n - 1] - imu0.t_us[0]) as f64 / 1e6);
     let nominal_hz = imu0.nominal_rate_hz;
@@ -111,11 +111,11 @@ fn real_session_burst_seam_correction_matches_an_independent_odr_estimate() {
         relative_error * 100.0
     );
 
-    // A generous tolerance (5%) — GPS-duration ÷ IMU-count is itself a
-    // coarse estimate (whole-file span, no sub-sample precision at either
-    // end), not a second ground-truth clock; this is a sanity cross-check,
-    // not a bit-exact assertion the way the synthetic worked example
-    // (Task 5) is. Isaac reviews the printed numbers regardless of pass/fail.
+    // A generous tolerance (5%) — GPS-duration ÷ IMU-count is itself a coarse
+    // estimate (whole-file span, no sub-sample precision at either end), not a
+    // second ground-truth clock; this is a sanity cross-check, not a bit-exact
+    // assertion the way the synthetic worked example is. Isaac reviews the
+    // printed numbers regardless of pass/fail.
     assert!(
         relative_error < 0.05,
         "corrected ODR {corrected_hz:.3} Hz disagrees with the independent GPS-based estimate \

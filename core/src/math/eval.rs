@@ -67,23 +67,22 @@ pub trait ChannelLookup {
     /// timeline (the same clock as fixed-rate channels' `index / rate`).
     /// `None` for fixed-rate or absent channels. Default `None`;
     /// `SessionHandle` overrides it (GPS channels carry per-fix event times).
-    /// A seconds view of [`Channel::t_us`](crate::session::Channel::t_us)
-    /// kept for the estimator (`estimate/run.rs`'s one consumer); new code
-    /// reads [`LookupChannel::t_us`] instead (C1 §8 item 5) — unchanged this
-    /// task (L3-R15).
+    /// A seconds view of [`Channel::t_us`](crate::session::Channel::t_us) kept
+    /// for the estimator (`estimate/run.rs`'s one consumer); new code reads
+    /// [`LookupChannel::t_us`] instead (C1 §8 item 5) — unchanged this task.
     fn sample_times(&self, _name: &str) -> Option<Vec<f64>> {
         None
     }
 
-    /// This channel's recorded display unit (C1 §4.1), e.g. `"mm"`,
-    /// `"km/h"`. Used by the separate unit-inference pass
-    /// ([`crate::math::units::infer`], ruling R154) to resolve `[Name]`
-    /// references — never consulted by `evaluate`/`eval` themselves, which
-    /// stay unit-agnostic. `None` when the lookup has no unit for it — a
-    /// test double, a math-store channel with no unit recorded yet, or a
-    /// source that recorded none. Never `Some("")`: an empty C1 unit string
-    /// means "no unit recorded" and is reported the same way as `None`, not
-    /// as a distinct case. Default `None`; `SessionHandle` overrides it.
+    /// This channel's recorded display unit (C1 §4.1), e.g. `"mm"`, `"km/h"`.
+    /// Used by the separate unit-inference pass
+    /// ([`crate::math::units::infer`]) to resolve `[Name]` references — never
+    /// consulted by `evaluate`/`eval` themselves, which stay unit-agnostic.
+    /// `None` when the lookup has no unit for it — a test double, a math-store
+    /// channel with no unit recorded yet, or a source that recorded none.
+    /// Never `Some("")`: an empty C1 unit string means "no unit recorded" and
+    /// is reported the same way as `None`, not as a distinct case. Default
+    /// `None`; `SessionHandle` overrides it.
     fn unit_of(&self, _name: &str) -> Option<String> {
         None
     }
@@ -172,7 +171,7 @@ impl std::fmt::Debug for MathOverlay {
 }
 
 /// One lap of the selected window, as the lap-shaped builtins read it (C2
-/// §3.6.1's `lap` axis, ruling R233). Session-relative seconds, matching
+/// §3.6.1's `lap` axis). Session-relative seconds, matching
 /// [`MathLapContext::main_lap_bounds`].
 ///
 /// Kept apart from `main_lap_bounds`/`main_sectors` rather than folded into
@@ -212,12 +211,12 @@ pub struct LapSpan {
     pub excluded: bool,
 }
 
-/// Injected lap/overlay state for the lap-aware and variance functions.
-/// Bounds and sectors are session-relative seconds (the caller converts
-/// epoch-ms). `overlay` carries the
-/// second-handle data used by `variance_*`. These bounds stay a seconds view
-/// (kept for the estimator/lap-window math, L3-R15) — new code that needs a
-/// channel's own per-sample time reads [`LookupChannel::t_us`] instead.
+/// Injected lap/overlay state for the lap-aware and variance functions. Bounds
+/// and sectors are session-relative seconds (the caller converts epoch-ms).
+/// `overlay` carries the second-handle data used by `variance_*`. These bounds
+/// stay a seconds view (kept for the estimator/lap-window math) — new code
+/// that needs a channel's own per-sample time reads [`LookupChannel::t_us`]
+/// instead.
 #[derive(Debug, Clone, Default)]
 pub struct MathLapContext {
     /// Per-lap `(start_s, end_s)` in session-relative seconds, in lap order.
@@ -230,39 +229,39 @@ pub struct MathLapContext {
     /// overlay lap is designated. `variance_time`/`variance_dist` fold across
     /// every entry (the elementwise mean of each entry's delta series, see
     /// [`mean_across_overlays`]) — a rider comparing against several ghost
-    /// laps at once gets the average deviation, not just the first one (R73).
+    /// laps at once gets the average deviation, not just the first one.
     pub overlay: Vec<MathOverlay>,
     /// Row index the table's `main({col[]})` function reads from (the Main
     /// lap's row). `None` outside the table-cell path — `main()` then yields
     /// `NaN`, so it never crosses into channel math (the firewall).
     pub baseline_row: Option<usize>,
     /// The laps of the selected window, in lap order — the domain of the
-    /// `[lap]` axis (C2 §3.6.1, ruling R233). Empty means "no lap context",
-    /// and the lap-shaped builtins answer [`MathEvalErrorKind::NoLapContext`]
-    /// rather than an empty series: a chart of no laps and a chart of laps
-    /// nobody detected must not look the same.
+    /// `[lap]` axis (C2 §3.6.1). Empty means "no lap context", and the
+    /// lap-shaped builtins answer [`MathEvalErrorKind::NoLapContext`] rather
+    /// than an empty series: a chart of no laps and a chart of laps nobody
+    /// detected must not look the same.
     pub laps: Vec<LapSpan>,
     /// The 1-based lap this evaluation is scoped to a **single** row of, when
     /// it is — set only by the table evaluator, for a row bound to a lap.
     ///
-    /// This is what makes the lap builtins shape-polymorphic (ruling R217
-    /// item 3): in a table row `lap_time()` is that row's lap time, a scalar,
-    /// because a cell holds one value; in a `math` cell it is `[lap]`, one
-    /// entry per lap. The distinction is declared by the caller, never
-    /// inferred from the length of `laps` — a session with one lap is not a
-    /// row context, and guessing from a length is how the two silently swap.
+    /// This is what makes the lap builtins shape-polymorphic: in a table row
+    /// `lap_time()` is that row's lap time, a scalar, because a cell holds one
+    /// value; in a `math` cell it is `[lap]`, one entry per lap. The
+    /// distinction is declared by the caller, never inferred from the length
+    /// of `laps` — a session with one lap is not a row context, and guessing
+    /// from a length is how the two silently swap.
     pub row_lap: Option<u32>,
     /// Every lap of the **session**, whatever window is shown, or `None` when
-    /// the caller supplies no session context. Set by
-    /// `load_window_context`, where `main_lap_bounds` is the one-entry window
-    /// and so cannot number laps: a windowed value is evaluated over the whole
-    /// session and the window only selects afterwards (memory spec §7 Q1).
-    /// `Some(laps)`: `current_lap()`, `sector_number()`, `lap_start_time()`,
-    /// `lap_start_distance()` and the host `channel(.., {lap})` / `laps`
-    /// read it (real lap numbers, per-lap sectors flattened in arrival order);
-    /// `Some(empty)` means the session has no laps, so `current_lap()` is 0
-    /// everywhere, as in the CLI. `None`: they read `main_lap_bounds` /
-    /// `main_sectors`, the whole-session CLI shape.
+    /// the caller supplies no session context. Set by `load_window_context`,
+    /// where `main_lap_bounds` is the one-entry window and so cannot number
+    /// laps: a windowed value is evaluated over the whole session and the
+    /// window only selects afterwards. `Some(laps)`: `current_lap()`,
+    /// `sector_number()`, `lap_start_time()`, `lap_start_distance()` and the
+    /// host `channel(.., {lap})` / `laps` read it (real lap numbers, per-lap
+    /// sectors flattened in arrival order); `Some(empty)` means the session
+    /// has no laps, so `current_lap()` is 0 everywhere, as in the CLI. `None`:
+    /// they read `main_lap_bounds` / `main_sectors`, the whole-session CLI
+    /// shape.
     pub session_laps: Option<Vec<LapSpan>>,
 }
 
@@ -356,9 +355,9 @@ pub(super) fn err(kind: MathEvalErrorKind, msg: impl Into<String>) -> MathEvalEr
     MathEvalError::new(kind, msg)
 }
 
-/// Parses and evaluates `expression`, returning the output buffer + rate.
-/// A zero-constants call to [`evaluate_with_constants`] (L3-R17) — additive,
-/// mirroring `math::parse`'s `parse`/`parse_with_constants` equivalence.
+/// Parses and evaluates `expression`, returning the output buffer + rate. A
+/// zero-constants call to [`evaluate_with_constants`] — additive, mirroring
+/// `math::parse`'s `parse`/`parse_with_constants` equivalence.
 pub fn evaluate(
     expression: &str,
     lookup: &dyn ChannelLookup,
@@ -470,8 +469,8 @@ pub fn eval_with(
 ) -> Result<Value, MathEvalError> {
     match ast {
         Ast::Number(v) => Ok(Value::Scalar(*v)),
-        // A named constant (pi/tau/e/g, R162) evaluates identically to a
-        // plain literal — only the unit-inference pass reads `name`.
+        // A named constant (pi/tau/e/g) evaluates identically to a plain
+        // literal — only the unit-inference pass reads `name`.
         Ast::Constant { value, .. } => Ok(Value::Scalar(*value)),
         Ast::Str(s) => Ok(Value::Str(s.clone())),
         Ast::ChannelRef(name) => {
@@ -511,8 +510,8 @@ pub fn eval_with(
                     samples: Arc::from(vals),
                     sample_rate_hz: 0.0,
                     channel_id: None,
-                    // Rate-0 table-column source — empty is the "no time
-                    // axis" marker (L3-R12), never a synthetic ramp.
+                    // Rate-0 table-column source — empty is the "no time axis"
+                    // marker, never a synthetic ramp.
                     t_us: Arc::from(&[] as &[i64]),
                     axis: ValueAxis::Time,
                 }))
@@ -645,8 +644,8 @@ fn elemwise_checked(
                 samples: out,
                 sample_rate_hz: a.sample_rate_hz,
                 channel_id: None,
-                // L3-R12: a channel×scalar op keeps the channel operand's
-                // t_us unchanged — the scalar contributes no time axis.
+                // A channel×scalar op keeps the channel operand's t_us
+                // unchanged — the scalar contributes no time axis.
                 t_us: a.t_us,
                 axis: a.axis,
             }))
@@ -744,13 +743,13 @@ fn combine_axis(
     ))
 }
 
-/// Resolves the `t_us` of a channel×channel [`elemwise`] result per L3-R12:
-/// when both operands carry a non-empty axis they must be identical (a
-/// silent misalignment is exactly the class of bug C1 §8 item 5 exists to
-/// prevent) — mismatched axes are a typed `Runtime` error naming both, not a
-/// guess at which one is "right". When either side is empty (no established
-/// axis — e.g. a table-column or scalar-derived operand) the result inherits
-/// whichever side is non-empty, or stays empty when both are.
+/// Resolves the `t_us` of a channel×channel [`elemwise`] result: when both
+/// operands carry a non-empty axis they must be identical (a silent
+/// misalignment is exactly the class of bug C1 §8 item 5 exists to prevent) —
+/// mismatched axes are a typed `Runtime` error naming both, not a guess at
+/// which one is "right". When either side is empty (no established axis — e.g.
+/// a table-column or scalar-derived operand) the result inherits whichever
+/// side is non-empty, or stays empty when both are.
 pub(super) fn combine_t_us(op_name: &str, a: &Arc<[i64]>, b: &Arc<[i64]>) -> Result<Arc<[i64]>, MathEvalError> {
     if a.is_empty() {
         return Ok(b.clone());
@@ -832,13 +831,13 @@ pub(super) fn keep_where(x: &ChannelValue, cond: &Value) -> Result<Value, MathEv
     }))
 }
 
-/// `resample(x, onto)` (ruling R242): linear interpolation of channel `x` onto
-/// channel `onto`'s own per-sample time axis. The result carries `onto`'s axis
+/// `resample(x, onto)`: linear interpolation of channel `x` onto channel
+/// `onto`'s own per-sample time axis. The result carries `onto`'s axis
 /// (`t_us`), `onto`'s sample rate and `onto`'s length, so it pairs sample for
 /// sample with `onto` and with anything else already on that axis — which is
 /// the point: after C1 §3.1's corrected IMU stamps, two IMUs no longer share a
-/// time axis, and this is the explicit operation that brings them together
-/// (C2 §3.6.2 rule 4 — never an implicit resample).
+/// time axis, and this is the explicit operation that brings them together (C2
+/// §3.6.2 rule 4 — never an implicit resample).
 ///
 /// **Extrapolation, never.** An `onto` time outside `[x.t_us.first(),
 /// x.t_us.last()]` yields `NaN`: `x` says nothing about when it was not
@@ -1036,13 +1035,12 @@ pub(super) fn one_channel(args: &[Value], name: &str) -> Result<Arc<[f64]>, Math
     Ok(require_channel(&args[0], name)?.samples)
 }
 
-/// Like [`one_channel`], but for the scalar-aggregate family (R123/R124):
-/// returns the full samples plus the `[start, end)` index range the reducer
-/// should fold over — the selected window, or the whole series when the
-/// argument has no time axis (`{col[]}`) or no window is gating. A subslice
-/// (`&samples[start..end]`), not a copy: `aggregate::*`'s existing `finite()`
-/// skip keeps meaning "missing sample", not "outside the window" — those stay
-/// distinguishable (R124.2).
+/// Like [`one_channel`], but for the scalar-aggregate family: returns the full
+/// samples plus the `[start, end)` index range the reducer should fold over —
+/// the selected window, or the whole series when the argument has no time axis
+/// (`{col[]}`) or no window is gating. A subslice (`&samples[start..end]`),
+/// not a copy: `aggregate::*`'s existing `finite()` skip keeps meaning
+/// "missing sample", not "outside the window" — those stay distinguishable.
 pub(super) fn one_channel_windowed(
     args: &[Value],
     name: &str,
@@ -1086,11 +1084,11 @@ fn lap_channel(samples: Vec<f64>, lap_numbers: Vec<i64>) -> Value {
 }
 
 /// Evaluates a per-lap quantity `f` in whichever shape the caller's context
-/// asks for (ruling R217 item 3, R233): a **scalar** when the evaluation is
-/// scoped to one table row's lap ([`MathLapContext::row_lap`]), a **`[lap]`
-/// value** otherwise. The three lap-shaped builtins differ only in `f`, so the
-/// polymorphism is written once — three copies of this rule is three chances
-/// for one of them to answer the wrong shape.
+/// asks for: a **scalar** when the evaluation is scoped to one table row's lap
+/// ([`MathLapContext::row_lap`]), a **`[lap]` value** otherwise. The three
+/// lap-shaped builtins differ only in `f`, so the polymorphism is written once
+/// — three copies of this rule is three chances for one of them to answer the
+/// wrong shape.
 ///
 /// # Errors
 /// [`MathEvalErrorKind::NoLapContext`] when no laps are available at all, and
@@ -1215,26 +1213,26 @@ pub(super) fn require_ref_channel(v: &Value, ctx: &str) -> Result<(Arc<[f64]>, f
 // `main_lap_bounds`, or `None` when no window is selected at all (gate off).
 // Mirrors the uniform-time `_mainLapWindow`.
 //
-// `None` and `Some((s, e))` are the two states, and they cannot be spelled
-// the same way (ruling R128 item 3, closing the follow-up R128 filed): a
-// resolved window is always `Some`, *including* an empty one (`s >= e`),
-// and "no window selected" is never a pair of numbers. Before this, both
-// states shared the exact value `(0.0, 0.0)`, so a window resolving to zero
-// seconds was indistinguishable from an absent one — the conflation that
-// produced R119, R128 and R130 through three different doors.
+// `None` and `Some((s, e))` are the two states, and they cannot be spelled the
+// same way (closing the follow-up R128 filed): a resolved window is always
+// `Some`, *including* an empty one (`s >= e`), and "no window selected" is
+// never a pair of numbers. Before this, both states shared the exact value
+// `(0.0, 0.0)`, so a window resolving to zero seconds was indistinguishable
+// from an absent one — the conflation that produced R119, R128 and R130
+// through three different doors.
 //
 // `main_lap_bounds` has two possible shapes, and they read differently: the
-// whole-session `load_lap_context(selection = None)` path fills it with
-// every lap in `session.json`'s order, so `main_lap_number` (1-based) is a
-// genuine index into it (`get(n - 1)`). A single *window* — one resolved
-// lap/session/range span (S1, R117, `load_window_context`) — is always a
-// one-entry vec, and `main_lap_number` there is a fixed `Some(1)` marker
-// ("a main lap is designated"), not a position; treating a 1-entry vec as
-// number-indexed silently fell back to `None` for any lap number other than
-// 1 and switched gating off entirely (`variance_time`/`variance_dist`'s gate
-// is `start < end`) — the live defect this function now closes. A one-entry
-// vec is therefore always read directly, regardless of what
-// `main_lap_number` says; only a longer vec is still indexed by lap number.
+// whole-session `load_lap_context(selection = None)` path fills it with every
+// lap in `session.json`'s order, so `main_lap_number` (1-based) is a genuine
+// index into it (`get(n - 1)`). A single *window* — one resolved
+// lap/session/range span (S1, `load_window_context`) — is always a one-entry
+// vec, and `main_lap_number` there is a fixed `Some(1)` marker ("a main lap is
+// designated"), not a position; treating a 1-entry vec as number-indexed
+// silently fell back to `None` for any lap number other than 1 and switched
+// gating off entirely (`variance_time`/`variance_dist`'s gate is `start <
+// end`) — the live defect this function now closes. A one-entry vec is
+// therefore always read directly, regardless of what `main_lap_number` says;
+// only a longer vec is still indexed by lap number.
 pub(crate) fn main_lap_window(lap_ctx: &MathLapContext) -> Option<(f64, f64)> {
     match (lap_ctx.main_lap_number, lap_ctx.main_lap_bounds.as_slice()) {
         (Some(_), [only]) => Some(*only),
@@ -1243,17 +1241,16 @@ pub(crate) fn main_lap_window(lap_ctx: &MathLapContext) -> Option<(f64, f64)> {
     }
 }
 
-/// The sample range of `ch` inside the selected lap or time window. A
-/// fixed-rate channel finds it from its rate ([`window_index_range`]); an
-/// event channel from its recorded times, so a lap-scoped `mean([GPS_SpeedKmh])`
-/// is the lap's mean, not the session's (C2 §3.6.10). An untimed value is never
-/// windowed (R124.3).
+/// The sample range of `ch` inside the selected lap or time window. A fixed-rate
+/// channel finds it from its rate ([`window_index_range`]); an event channel
+/// from its recorded times, so a lap-scoped `mean([GPS_SpeedKmh])` is the lap's
+/// mean, not the session's (C2 §3.6.10). An untimed value is never windowed.
 pub(super) fn channel_window(lap_ctx: &MathLapContext, ch: &ChannelValue) -> (usize, usize) {
     // A fixed-rate channel that carries its recorded times is windowed by
-    // them (2026-11-24): stepping by `rate` from index 0 assumes the channel
-    // starts at the session's first sample, and a linked camera's channels
-    // (they start where the clip does) or a solve over part of a ride do
-    // not, so a lap window over them came back empty.
+    // them: stepping by `rate` from index 0 assumes the channel starts at the
+    // session's first sample, and a linked camera's channels (they start where
+    // the clip does) or a solve over part of a ride do not, so a lap window
+    // over them came back empty.
     if let Spacing::Uniform(_) = ch.spacing() {
         if ch.axis == crate::math::value::ValueAxis::Time && !ch.t_us.is_empty() && ch.t_us.len() == ch.samples.len() {
             // Half-open `[start, end)`, the convention the rate-stepped
@@ -1323,33 +1320,31 @@ pub(super) fn describe_channel(ch: &ChannelValue) -> String {
     ch.channel_id.as_deref().map_or_else(|| "this value".to_string(), |id| format!("[{id}]"))
 }
 
-// The scalar-aggregate index range for the selected window (R123/R124: the
-// aggregation domain is the window, computation stays session-wide — this
-// narrows only where a reduction reads, never what a channel holds). A
-// resolved window is **half-open `[start_sec, end_sec)`** (ruling R126, C1
-// §6.1) and this function returns that same half-open `[start, end)` as
-// sample indices into a `len`-sample, `sample_rate_hz`-rate series, matching
-// `variance_time`'s own per-sample gate (`t = i / rate`, `start <= t < end`)
-// exactly so the two stay consistent; `idx = ceil(bound * rate)` is the same
-// formula for both ends because "smallest i with i/rate >= start_sec" and
-// "smallest i with i/rate >= end_sec" (the first *excluded* index) are the
-// same ceiling computation. Callers resolving a whole session (`SpanDto::
-// Session`) must supply `end_sec` one microsecond past the last sample
-// (`idl1-bridge`'s `full_session_span_us`, R126) — the last sample's own
-// timestamp as `end_sec` silently drops it, since it lands exactly on the
-// excluded boundary.
+// The scalar-aggregate index range for the selected window (the aggregation
+// domain is the window, computation stays session-wide — this narrows only
+// where a reduction reads, never what a channel holds). A resolved window is
+// **half-open `[start_sec, end_sec)`** (C1 §6.1) and this function returns
+// that same half-open `[start, end)` as sample indices into a `len`-sample,
+// `sample_rate_hz`-rate series, matching `variance_time`'s own per-sample gate
+// (`t = i / rate`, `start <= t < end`) exactly so the two stay consistent;
+// `idx = ceil(bound * rate)` is the same formula for both ends because
+// "smallest i with i/rate >= start_sec" and "smallest i with i/rate >=
+// end_sec" (the first *excluded* index) are the same ceiling computation.
+// Callers resolving a whole session (`SpanDto:: Session`) must supply
+// `end_sec` one microsecond past the last sample (`idl1-bridge`'s
+// `full_session_span_us`) — the last sample's own timestamp as `end_sec`
+// silently drops it, since it lands exactly on the excluded boundary.
 //
-// Whole range (no narrowing) when: the gate is off (`main_lap_window`
-// returns `None` — "no window selected", which is a *different value* from
-// any resolved window, never merely a different pair of numbers), or
+// Whole range (no narrowing) when: the gate is off (`main_lap_window` returns
+// `None` — "no window selected", which is a *different value* from any
+// resolved window, never merely a different pair of numbers), or
 // `sample_rate_hz <= 0.0` — a `{col[]}` whole-column table reference has no
-// time axis and is never windowed (R124.3). A resolved but non-narrowing
-// window (`Some((s, e))` with `s >= e`) yields `(0, 0)`, never `(0, len)`
-// (ruling R128, amending R126): conflating "no window" with "an empty
-// window" here is what let a Range clamped past the session's end silently
-// read back as the whole channel instead of nothing selected. Since R128
-// item 3 the two states are distinct in the type, so this can no longer be
-// got wrong by writing the wrong comparison.
+// time axis and is never windowed. A resolved but non-narrowing window
+// (`Some((s, e))` with `s >= e`) yields `(0, 0)`, never `(0, len)`: conflating
+// "no window" with "an empty window" here is what let a Range clamped past the
+// session's end silently read back as the whole channel instead of nothing
+// selected. Since R128 item 3 the two states are distinct in the type, so this
+// can no longer be got wrong by writing the wrong comparison.
 fn window_index_range(lap_ctx: &MathLapContext, sample_rate_hz: f64, len: usize) -> (usize, usize) {
     if sample_rate_hz <= 0.0 {
         return (0, len);
@@ -1360,10 +1355,10 @@ fn window_index_range(lap_ctx: &MathLapContext, sample_rate_hz: f64, len: usize)
         Some(w) => w,
     };
     if !(start_sec < end_sec) {
-        // A resolved window that narrows to nothing (e.g. a Range window
-        // that clamped to a degenerate `(X, X)` past the session's end) is
-        // an empty window, not an absent one, and must read back as nothing
-        // selected, never silently as everything (ruling R128).
+        // A resolved window that narrows to nothing (e.g. a Range window that
+        // clamped to a degenerate `(X, X)` past the session's end) is an empty
+        // window, not an absent one, and must read back as nothing selected,
+        // never silently as everything.
         return (0, 0);
     }
     let start = (start_sec * sample_rate_hz).ceil().max(0.0) as usize;
@@ -1372,15 +1367,15 @@ fn window_index_range(lap_ctx: &MathLapContext, sample_rate_hz: f64, len: usize)
     (start, end.clamp(start, len))
 }
 
-/// Folds one delta series per overlay lap into a single series: the
-/// elementwise mean of the non-`NaN` values at each sample index. `variance_time`/
-/// `variance_dist` gate every entry to the same main-lap window (R73), so a
-/// `NaN` usually means "outside the window" for every entry at once; a `NaN`
-/// from just one entry (e.g. its own projection missed) is excluded from the
-/// mean rather than poisoning the combined result. `NaN` only when every
-/// entry is `NaN` at that index. `series` is never empty (callers only reach
-/// this once `lap_ctx.overlay` is non-empty) and every entry shares
-/// `main_samples`' length, since each came from the same main channel.
+/// Folds one delta series per overlay lap into a single series: the elementwise
+/// mean of the non-`NaN` values at each sample index. `variance_time`/
+/// `variance_dist` gate every entry to the same main-lap window, so a `NaN`
+/// usually means "outside the window" for every entry at once; a `NaN` from just
+/// one entry (e.g. its own projection missed) is excluded from the mean rather
+/// than poisoning the combined result. `NaN` only when every entry is `NaN` at
+/// that index. `series` is never empty (callers only reach this once
+/// `lap_ctx.overlay` is non-empty) and every entry shares `main_samples`' length,
+/// since each came from the same main channel.
 pub(super) fn mean_across_overlays(series: &[Vec<f64>]) -> Vec<f64> {
     let len = series.first().map(Vec::len).unwrap_or(0);
     (0..len)
@@ -1407,16 +1402,15 @@ pub(super) fn mean_across_overlays(series: &[Vec<f64>]) -> Vec<f64> {
 // `(len, rate)`: consumers compute `i as f64 / rate` at the point of use, so
 // `Time` is never widened just to read its dims. Prefers an explicit `Time`
 // channel's dims; else the highest-rate channel's dims; else an empty 10 Hz
-// base.
-// TODO(idl0): `Time`'s real per-sample values are `t_us[i] / 1e6` from its
+// base. TODO: `Time`'s real per-sample values are `t_us[i] / 1e6` from its
 // winning source channel (session::synthesis.rs:64), not a uniform `i/rate`
-// ramp — they can drift once a source has drops or burst-seam correction.
-// This closed form's `i as f64 / rate` computation is therefore only an
-// approximation of `Time`'s actual values; current_lap()/sector_number()
-// (the only closed-form consumers, eval.rs A10) inherit that measured drift.
-// Fixing this means either widening `Time` here (losing the zero-storage
-// win) or exposing its t_us via a new dims-only accessor — deferred pending
-// a decision on which; not this task's scope (L3-R13).
+// ramp — they can drift once a source has drops or burst-seam correction. This
+// closed form's `i as f64 / rate` computation is therefore only an
+// approximation of `Time`'s actual values; current_lap()/sector_number() (the
+// only closed-form consumers, eval.rs A10) inherit that measured drift. Fixing
+// this means either widening `Time` here (losing the zero-storage win) or
+// exposing its t_us via a new dims-only accessor — deferred pending a decision
+// on which; not this task's scope.
 pub(super) fn resolve_time_base(lookup: &dyn ChannelLookup) -> (usize, f64) {
     if let Some((len, rate)) = lookup.channel_dims("Time") {
         if len > 0 && rate > 0.0 {
@@ -1451,7 +1445,7 @@ pub(super) fn value_at(v: &Value, i: usize) -> Result<f64, MathEvalError> {
 
 /// The `t_us` a `Value` contributes to `combine_t_us`'s fold: a channel's own
 /// axis, or empty for a scalar (a scalar `if()` branch establishes no time
-/// axis of its own — L3-R33).
+/// axis of its own).
 pub(super) fn value_t_us(v: &Value) -> Arc<[i64]> {
     match v {
         Value::Channel(c) => c.t_us.clone(),
@@ -1472,10 +1466,10 @@ pub(super) fn signum0(x: f64) -> f64 {
     }
 }
 
-/// A parsed call's keyword arguments (C2 §3.2, R143 item 1), already
-/// evaluated to [`Value`]s — `Ast::Call::kwargs` after `eval` has run each
-/// value expression. Empty for a call written with none; keyword arguments
-/// are always additive, never required.
+/// A parsed call's keyword arguments (C2 §3.2), already evaluated to
+/// [`Value`]s — `Ast::Call::kwargs` after `eval` has run each value
+/// expression. Empty for a call written with none; keyword arguments are
+/// always additive, never required.
 pub(super) type Kwargs = HashMap<String, Value>;
 
 /// Looks up `key` in `kwargs`, requiring it not *also* be supplied
@@ -1559,10 +1553,9 @@ pub(super) fn parse_fft_detrend(s: &str, fn_name: &str) -> Result<crate::fft::De
 }
 
 /// `periodogram`/`welch`'s `scaling=`. `"density"`/`"spectrum"` are scipy's
-/// own two values; `"raw_magnitude"` is deliberately not one of them (R151
-/// item 1) — it names the un-normalised value the legacy `fft()` computed,
-/// which the migration pins every existing call to so no workbook's
-/// numbers move.
+/// own two values; `"raw_magnitude"` is deliberately not one of them — it
+/// names the un-normalised value the legacy `fft()` computed, which the
+/// migration pins every existing call to so no workbook's numbers move.
 pub(super) fn parse_fft_scaling(s: &str, fn_name: &str) -> Result<crate::fft::Scaling, MathEvalError> {
     use crate::fft::Scaling;
     match s {
@@ -1622,18 +1615,18 @@ fn call_function_with(
 }
 
 /// [`MathEvalErrorKind::UnknownFunction`] for an unrecognised call name —
-/// drawn from [`crate::math::math_name_migrations`] when `name` is a
-/// retired spelling (plan §3.3, C2 §3.8), so the error stays helpful after
-/// the one-revision compatibility window closes rather than just saying the
-/// name doesn't exist. A `version: 3` document never reaches this arm for a
-/// retired name at all — `migrate_document` rewrites it in memory before
-/// evaluation (plan §3.3) — so every call here is either a genuine typo or
-/// a `version: 4` document deliberately reusing a name the language retired
-/// (R151 item 10: never silently accepted).
+/// drawn from [`crate::math::math_name_migrations`] when `name` is a retired
+/// spelling (plan §3.3, C2 §3.8), so the error stays helpful after the
+/// one-revision compatibility window closes rather than just saying the name
+/// doesn't exist. A `version: 3` document never reaches this arm for a retired
+/// name at all — `migrate_document` rewrites it in memory before evaluation
+/// (plan §3.3) — so every call here is either a genuine typo or a `version: 4`
+/// document deliberately reusing a name the language retired (never silently
+/// accepted).
 fn unknown_function_error(name: &str) -> MathEvalError {
     match crate::math::math_name_migrations().iter().find(|m| m.old == name) {
-        // `fft` retired to two functions, not one (R146) — `new` is only
-        // the migration's own rewrite target (`periodogram`, the shape that
+        // `fft` retired to two functions, not one — `new` is only the
+        // migration's own rewrite target (`periodogram`, the shape that
         // reproduces `fft`'s old numbers); the error names both, since a
         // v4-only author reaching for `fft` may equally want `welch`.
         Some(m) if m.old == "fft" => {
@@ -2148,9 +2141,9 @@ mod tests {
 
     #[test]
     fn periodogram_raw_magnitude_scaling_reproduces_the_legacy_ffts_numbers_exactly() {
-        // Arrange — R151 item 1: the exact combination the migration pins
-        // an existing `fft(ch, window)` call to, so this must reproduce the
-        // legacy `crate::fft::fft` bin-for-bin.
+        // Arrange — the exact combination the migration pins an existing
+        // `fft(ch, window)` call to, so this must reproduce the legacy
+        // `crate::fft::fft` bin-for-bin.
         let samples = vec![1.0, 2.0, -1.0, 0.5, 3.0, -2.0, 1.5, 0.0];
         let lk = lookup(&[("a", samples.clone(), 100.0)]);
 
@@ -2227,7 +2220,7 @@ mod tests {
 
     #[test]
     fn welch_averaging_mean_over_multiple_segments_differs_from_a_single_segment_periodogram() {
-        // Arrange — the whole reason the split exists (R146): `welch` and
+        // Arrange — the whole reason the split exists: `welch` and
         // `periodogram` are different computations, not two names for one.
         let n = 512;
         let samples: Vec<f64> =
@@ -2359,9 +2352,9 @@ mod tests {
     // ---- R123/R124: scalar aggregates are windowed (aggregation domain =
     // the selected window), while the input channel stays session-length. ----
 
-    // A single-window `MathLapContext`, mirroring `load_window_context`'s
-    // real shape (S1, R117): one bounds entry, `main_lap_number = Some(1)`
-    // ("a main lap is designated" marker, not a position).
+    // A single-window `MathLapContext`, mirroring `load_window_context`'s real
+    // shape (S1): one bounds entry, `main_lap_number = Some(1)` ("a main lap
+    // is designated" marker, not a position).
     fn window_ctx(start_s: f64, end_s: f64) -> MathLapContext {
         MathLapContext {
             main_lap_bounds: vec![(start_s, end_s)],
@@ -2423,22 +2416,21 @@ mod tests {
         // Arrange — a window whose bounds are the whole recorded span
         // (`SpanDto::Session`'s shape) must change nothing: the regression
         // that proves scope changed, not arithmetic. The bound is built the
-        // way `idl1-bridge`'s `full_session_span_us`/`resolve_window`
-        // actually produce it for `SpanDto::Session` (ruling R126), not a
-        // fabricated duration-shaped `(0.0, 1.0)`: 10 samples at 10 Hz have
-        // `t_us` 0, 100_000, …, 900_000, so `end_sec` is one microsecond
-        // past the *last* sample's own timestamp, `(900_000 + 1) / 1e6`.
-        // The old fabricated `(0.0, 1.0)` bound happened to equal this by
-        // coincidence (10 samples / 10 Hz = 1.0 s exactly) and so never
-        // caught the drop; the old *buggy* production bound was
-        // `(0.0, 0.9)` — the last sample's own timestamp, excluded by
-        // `window_index_range`'s half-open `[start, end)`. Confirmed by
-        // hand: swapping `end_s` below back to `0.9` fails every one of
-        // these aggregates against the pre-fix code. The last sample is
+        // way `idl1-bridge`'s `full_session_span_us`/`resolve_window` actually
+        // produce it for `SpanDto::Session`, not a fabricated duration-shaped
+        // `(0.0, 1.0)`: 10 samples at 10 Hz have `t_us` 0, 100_000, …,
+        // 900_000, so `end_sec` is one microsecond past the *last* sample's
+        // own timestamp, `(900_000 + 1) / 1e6`. The old fabricated `(0.0,
+        // 1.0)` bound happened to equal this by coincidence (10 samples / 10
+        // Hz = 1.0 s exactly) and so never caught the drop; the old *buggy*
+        // production bound was `(0.0, 0.9)` — the last sample's own timestamp,
+        // excluded by `window_index_range`'s half-open `[start, end)`.
+        // Confirmed by hand: swapping `end_s` below back to `0.9` fails every
+        // one of these aggregates against the pre-fix code. The last sample is
         // `4.5`, not `0.0` — a zero last sample makes `sum` numerically
-        // identical whether it is included or not, so it alone would not
-        // catch the drop (R130 review note); every other value here is
-        // already distinct and nonzero.
+        // identical whether it is included or not, so it alone would not catch
+        // the drop (R130 review note); every other value here is already
+        // distinct and nonzero.
         let samples = vec![1.0, 2.0, 3.0, 10.0, 5.0, 6.0, 7.0, 8.0, 9.0, 4.5];
         let lk = lookup(&[("a", samples, 10.0)]);
         let last_us: i64 = 900_000;
@@ -2461,7 +2453,7 @@ mod tests {
     fn window_index_range_no_window_selected_none_is_the_whole_channel() {
         // Arrange — `no_laps()` has no bounds at all, so `main_lap_window`
         // returns `None` — the one and only value that means "no window
-        // selected, gate off" (ruling R128).
+        // selected, gate off".
 
         // Act
         let (start, end) = window_index_range(&no_laps(), 10.0, 7);
@@ -2473,11 +2465,10 @@ mod tests {
     #[test]
     fn window_index_range_degenerate_resolved_bound_is_empty_not_the_whole_channel() {
         // Arrange — a *resolved* window whose bounds happen to collapse to
-        // equal (e.g. a Range clamped past the session's end, R128) is not
-        // the same value as "no window selected": only `None` means that.
-        // `(0.5, 0.5)` is `Some`, degenerate for an entirely different
-        // reason, and must read back as nothing selected, never silently as
-        // everything.
+        // equal (e.g. a Range clamped past the session's end) is not the same
+        // value as "no window selected": only `None` means that. `(0.5, 0.5)`
+        // is `Some`, degenerate for an entirely different reason, and must
+        // read back as nothing selected, never silently as everything.
         let degenerate = window_ctx(0.5, 0.5);
 
         // Act
@@ -2498,7 +2489,7 @@ mod tests {
         let rate_hz = 1000.0;
         let len: usize = 30 * 60 * 1000; // 1,800,000 samples
         let last_us = (len as i64 - 1) * 1000; // 1 ms per sample at 1 kHz
-        let end_sec = (last_us + 1) as f64 / 1e6; // R126: session end is half-open
+        let end_sec = (last_us + 1) as f64 / 1e6; // Session end is half-open
         let lap_ctx = window_ctx(0.0, end_sec);
 
         // Act
@@ -2533,8 +2524,8 @@ mod tests {
 
     #[test]
     fn table_column_reference_is_never_windowed() {
-        // Arrange — {a[]} is a rate-0 table column (R124.3): a window has no
-        // meaning on it, so a lap window must not truncate it.
+        // Arrange — {a[]} is a rate-0 table column: a window has no meaning on
+        // it, so a lap window must not truncate it.
         struct ColLookup;
         impl ChannelLookup for ColLookup {
             fn lookup(&self, _: &str) -> Option<LookupChannel> {
@@ -2771,8 +2762,8 @@ mod tests {
 
     #[test]
     fn if_scalar_branches_passthrough_result_carries_conds_t_us_unchanged() {
-        // Arrange — L3-R33: cond has a real axis; both branches are scalars
-        // (no axis of their own), so cond's t_us passes through unchanged.
+        // Arrange — cond has a real axis; both branches are scalars (no axis
+        // of their own), so cond's t_us passes through unchanged.
         let lk = timed(&[("c", vec![1.0, 0.0], 10.0, vec![0, 100_000])]);
 
         // Act
@@ -2787,8 +2778,8 @@ mod tests {
 
     #[test]
     fn if_branch_channel_with_different_t_us_than_cond_is_runtime_error_naming_both() {
-        // Arrange — L3-R33: [c] and [t] carry genuinely different recorded
-        // axes; if() must not silently adopt cond's t_us and drop [t]'s.
+        // Arrange — [c] and [t] carry genuinely different recorded axes; if()
+        // must not silently adopt cond's t_us and drop [t]'s.
         let lk = timed(&[
             ("c", vec![1.0, 0.0], 10.0, vec![0, 100_000]),
             ("t", vec![100.0, 200.0], 10.0, vec![5, 100_005]),
@@ -3131,16 +3122,16 @@ mod tests {
 
     #[test]
     fn variance_time_main_lap_number_other_than_one_over_single_entry_bounds_still_gates() {
-        // Arrange — a window-scoped `MathLapContext` (S1, R117): exactly one
-        // entry in `main_lap_bounds` (0..5 s) but `main_lap_number = Some(3)`,
-        // since a window's lap number is no longer an index into that vec.
-        // Before the fix, `main_lap_window` read `main_lap_bounds.get(3 - 1)`
-        // on a 1-element vec, missed, and fell back to "no window selected".
+        // Arrange — a window-scoped `MathLapContext` (S1): exactly one entry
+        // in `main_lap_bounds` (0..5 s) but `main_lap_number = Some(3)`, since
+        // a window's lap number is no longer an index into that vec. Before
+        // the fix, `main_lap_window` read `main_lap_bounds.get(3 - 1)` on a
+        // 1-element vec, missed, and fell back to "no window selected".
         // `variance_time`'s gate is `start < end` (`variance.rs`'s
         // `variance_time`), and no window selected disables that gate
-        // entirely, so every sample (including t = 9 s, well outside the
-        // real 0..5 s window) passed through ungated. The regression this
-        // guards is samples at/after t = 5 s must be `NaN`.
+        // entirely, so every sample (including t = 9 s, well outside the real
+        // 0..5 s window) passed through ungated. The regression this guards is
+        // samples at/after t = 5 s must be `NaN`.
         let lon: Vec<f64> = (0..10).map(|i| i as f64 * 0.001).collect();
         let lat = vec![0.0; 10];
         let epoch: Vec<f64> = (0..10).map(|i| (i * 1000) as f64).collect();
@@ -3396,7 +3387,7 @@ mod tests {
 
     #[test]
     fn cumtrapz_is_a_permanent_second_spelling_of_cumulative_trapezoid() {
-        // Arrange — R151 item 6: not deprecated, a real permanent alias.
+        // Arrange — not deprecated, a real permanent alias.
         let lk = lookup(&[("a", vec![0.5, 1.0, 1.5, 2.0], 10.0)]);
 
         // Act
@@ -3464,9 +3455,9 @@ mod tests {
 
     #[test]
     fn unknown_function_a_retired_name_names_its_replacement() {
-        // Arrange — plan §3.3: a `version: 4` document reusing a retired
-        // name is a typed error naming the replacement, drawn from the
-        // same table C2 §3.8 mirrors (R151 item 10).
+        // Arrange — plan §3.3: a `version: 4` document reusing a retired name
+        // is a typed error naming the replacement, drawn from the same table
+        // C2 §3.8 mirrors.
         let lk = lookup(&[("X", vec![1.0], 10.0)]);
 
         // Act
@@ -3481,8 +3472,8 @@ mod tests {
 
     #[test]
     fn kwarg_mean_window_eq_matches_the_positional_rolling_form() {
-        // Arrange — `mean(x, window=w)` (C2 §3.2, R143 item 1) is additive
-        // to `mean(x, w)`, never a replacement — same result either way.
+        // Arrange — `mean(x, window=w)` (C2 §3.2) is additive to `mean(x, w)`,
+        // never a replacement — same result either way.
         let lk = lookup(&[("X", vec![1.0, 2.0, 3.0, 4.0], 10.0)]);
 
         // Act
@@ -3556,7 +3547,7 @@ mod tests {
         assert_eq!(strict.len(), 5, "10 ms is not under 5 % of 90 ms, so it is kept");
     }
 
-    // ---- L3 Task 5: per-sample t_us propagation (C1 §8 item 5, L3-R12) ----
+    // ---- L3 Task 5: per-sample t_us propagation (C1 §8 item 5) ----
 
     #[test]
     fn add_two_channels_with_identical_t_us_result_carries_the_same_t_us() {
@@ -3643,7 +3634,7 @@ mod tests {
     #[test]
     fn channel_with_t_us_plus_channel_with_empty_t_us_result_carries_the_non_empty_axis() {
         // Arrange — same rate + length; [a] has a real axis, [b] has none (as
-        // e.g. current_lap()'s closed-form output would — L3-R12).
+        // e.g. current_lap()'s closed-form output would).
         struct Mixed;
         impl ChannelLookup for Mixed {
             fn lookup(&self, name: &str) -> Option<LookupChannel> {
@@ -3688,7 +3679,7 @@ mod tests {
 
     #[test]
     fn evaluate_equals_evaluate_with_constants_given_an_empty_constants_table() {
-        // Arrange — L3-R17: evaluate() is a zero-constants call to
+        // Arrange — evaluate() is a zero-constants call to
         // evaluate_with_constants(), so the two must agree exactly.
         let lk = lookup(&[("a", vec![1.0, 2.0, 3.0], 10.0)]);
 
@@ -3729,7 +3720,7 @@ mod tests {
         assert_eq!(out.t_us, t);
     }
 
-    // ---- C2 §3.6 minimal shapes (R233) ----
+    // ---- C2 §3.6 minimal shapes ----
 
     /// A `[lap]` value as the evaluator makes one: rate 0, lap numbers for
     /// coordinates. Built by hand here because the builtins that produce them
@@ -3809,7 +3800,7 @@ mod tests {
         }
     }
 
-    // ---- C2 §3.3/§3.6 lap-shaped builtins (R217 item 3, R233) ----
+    // ---- C2 §3.3/§3.6 lap-shaped builtins ----
 
     /// A lookup with no channels — the lap builtins read only the context.
     struct NoChannels;
@@ -3996,7 +3987,7 @@ mod tests {
         assert_eq!(out, 87.25);
     }
 
-    // ---- resample(x, onto) (R242) ----
+    // ---- resample(x, onto) ----
 
     #[test]
     fn keep_a_condition_on_the_same_axis_keeps_those_samples_at_their_times_as_an_event_channel() {

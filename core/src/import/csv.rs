@@ -34,11 +34,10 @@ impl Importer for CsvImporter {
                     .to_string(),
             ));
         }
-        // L2-R11: reject a header naming a column `t`/`Time`/`Distance`
-        // (collides with the Parquet union-axis column or a synthesized
-        // base channel — G5.4), and reject any duplicated column name
-        // (including a duplicated `t_seconds`) — two Arrow fields sharing a
-        // name.
+        // Reject a header naming a column `t`/`Time`/`Distance` (collides with
+        // the Parquet union-axis column or a synthesized base channel — G5.4),
+        // and reject any duplicated column name (including a duplicated
+        // `t_seconds`) — two Arrow fields sharing a name.
         for &name in columns[1..].iter() {
             if name == "t" || name == "Time" || name == "Distance" {
                 return Err(ImporterError::CsvMalformed(format!(
@@ -272,7 +271,7 @@ mod tests {
     }
 
     /// thing — condition — result: a header column literally named `t`,
-    /// `Time`, or `Distance` — typed error (L2-R11).
+    /// `Time`, or `Distance` — typed error.
     #[test]
     fn csv_importer_reserved_column_name_returns_typed_error() {
         for reserved in ["t", "Time", "Distance"] {
@@ -290,8 +289,8 @@ mod tests {
         }
     }
 
-    /// thing — condition — result: a header with a duplicated column name
-    /// — typed error (L2-R11).
+    /// thing — condition — result: a header with a duplicated column name —
+    /// typed error.
     #[test]
     fn csv_importer_duplicated_column_name_returns_typed_error() {
         // Arrange

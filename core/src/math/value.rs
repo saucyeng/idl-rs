@@ -4,9 +4,9 @@ use std::sync::Arc;
 
 /// Which axis a rank-1 math value's entries run along — C2 §3.6.1's `Axis
 /// kind`, cut down to the two kinds the evaluator can actually produce today
-/// (ruling R233, the "minimal shapes" scope). `[t]` is every session channel
-/// and every elementwise result over one; `[lap]` is one entry per lap of the
-/// selected window, produced only by the lap-shaped builtins (`lap_number()`,
+/// (the "minimal shapes" scope). `[t]` is every session channel and every
+/// elementwise result over one; `[lap]` is one entry per lap of the selected
+/// window, produced only by the lap-shaped builtins (`lap_number()`,
 /// `lap_time()`, `sector_time(i)`).
 ///
 /// `[f]` joined 2026-11-24 with the cross-spectral builtins: a spectrum is
@@ -29,11 +29,10 @@ pub enum ValueAxis {
     /// Ordinal lap number, 1-based (C1 `laps[]`). One entry per lap of the
     /// selected window.
     Lap,
-    /// Frequency (2026-11-24): one entry per spectral bin, from `welch`,
-    /// `periodogram`, `transfer`, `transfer_phase` and `coherence`. The
-    /// coordinate vector holds each bin's frequency in **micro-hertz**, so
-    /// the host conversion's ÷1e6 gives hertz exactly as it gives seconds
-    /// for [`ValueAxis::Time`].
+    /// Frequency: one entry per spectral bin, from `welch`, `periodogram`,
+    /// `transfer`, `transfer_phase` and `coherence`. The coordinate vector
+    /// holds each bin's frequency in **micro-hertz**, so the host conversion's
+    /// ÷1e6 gives hertz exactly as it gives seconds for [`ValueAxis::Time`].
     Frequency,
 }
 
@@ -89,7 +88,7 @@ pub struct ChannelValue {
     pub axis: ValueAxis,
 }
 
-/// How a channel's samples are placed in time (C2 §3.6.10, added 2026-11-05).
+/// How a channel's samples are placed in time (C2 §3.6.10).
 ///
 /// A logger records two kinds of channel (C1 §4.2). A **fixed-rate** channel
 /// (an IMU axis) is a uniform grid at its rate; its `t_us` are that grid

@@ -525,9 +525,9 @@ pub fn read_gpmd_samples(bytes: &[u8]) -> Result<Vec<GpmdSample>, VideoError> {
     gpmd_samples_of(&mut cursor, &parsed)
 }
 
-/// Synthetic-MP4 builder for tests (no raw GoPro footage is in the repo
-/// yet, video spec §10 item 7). Exposed under the `test-fixtures` feature so
-/// other crates' tests can write fixture files.
+/// Synthetic-MP4 builder for tests (no raw GoPro footage is in the repo yet).
+/// Exposed under the `test-fixtures` feature so other crates' tests can write
+/// fixture files.
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod fixture {
     /// Plain box: size + fourcc + payload.

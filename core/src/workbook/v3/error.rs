@@ -23,7 +23,7 @@ pub enum WorkbookErrorKind {
     DuplicateConstant,
     /// A `def_line`/`const_line` name doesn't match the §3.1 `identifier`
     /// grammar (C2 §3.5.A) — also the default for a math-cell line matching
-    /// none of §3.1's four `math_line` forms (ledger R7, R20).
+    /// none of §3.1's four `math_line` forms (ledger R7).
     InvalidIdentifier,
     /// A definition or constant is named `const`, one of the four universal
     /// constants, a JS-cell host-variable name, or one of the two
@@ -38,11 +38,10 @@ pub enum WorkbookErrorKind {
     /// *absence* of the key defaults to 3; a wrong value never does).
     UnsupportedWorkbookVersion,
     /// A `table` cell's fence body does not deserialize as
-    /// [`crate::table::TableModel`] (C2 §4). Provisional pending the C2
-    /// §3.5.A amendment batch (lead ruling R21, `runs/2026-09-03/decisions.md`)
-    /// that lands this kind in the signed contract alongside
-    /// `InvalidFrontMatter`/`InvalidCellId` and L3-R4's `workbook_*` C3
-    /// kinds — this lane codes it now, the lead lands the spec text.
+    /// [`crate::table::TableModel`] (C2 §4). Provisional pending the C2 §3.5.A
+    /// amendment batch that lands this kind in the signed contract alongside
+    /// `InvalidFrontMatter`/`InvalidCellId` and L3-R4's `workbook_*` C3 kinds —
+    /// this lane codes it now, the lead lands the spec text.
     InvalidTableJson,
     /// A session id appears more than once in the front-matter `sessions`
     /// set (C2 §1, session-sets spec §2.2). Scoped to `"front-matter"`.
@@ -54,14 +53,13 @@ pub enum WorkbookErrorKind {
 }
 
 /// Names a `math`-cell definition or a `const` declaration may not use (C2
-/// §3.5.A `ReservedName`): the `const` keyword itself, the four universal
-/// math constants (`pi`, `tau`, `e`, `g`), the eight JS-cell host variables
-/// (C2 §5.1 — `Plot`, `d3`, `Inputs`, `html`, `laps`, `session`, `constants`,
-/// `channel`), and the two engine-synthesized channel names `Time`/
-/// `Distance` (lead ruling R20, `runs/2026-09-03/decisions.md` — amended
-/// into C2 §3.5.A post-sign; a future host-variable addition must be added
-/// here too, or it will silently shadow rather than being refused). 15
-/// entries, case-sensitive.
+/// §3.5.A `ReservedName`): the `const` keyword itself, the four universal math
+/// constants (`pi`, `tau`, `e`, `g`), the eight JS-cell host variables (C2
+/// §5.1 — `Plot`, `d3`, `Inputs`, `html`, `laps`, `session`, `constants`,
+/// `channel`), and the two engine-synthesized channel names `Time`/ `Distance`
+/// (`runs/2026-09-03/decisions.md` — amended into C2 §3.5.A post-sign; a
+/// future host-variable addition must be added here too, or it will silently
+/// shadow rather than being refused). 15 entries, case-sensitive.
 pub const RESERVED_NAMES: [&str; 15] = [
     "const", "pi", "tau", "e", "g", "Plot", "d3", "Inputs", "html", "laps", "session", "constants", "channel", "Time",
     "Distance",
@@ -160,8 +158,8 @@ pub fn unsupported_workbook_version(n: u32) -> WorkbookError {
     )
 }
 
-/// `InvalidTableJson` (C2 §4, lead ruling R21) — `cell_id` is the offending
-/// `table` cell; `detail` is the `serde_json::Error`'s `Display` text.
+/// `InvalidTableJson` (C2 §4) — `cell_id` is the offending `table` cell;
+/// `detail` is the `serde_json::Error`'s `Display` text.
 pub fn invalid_table_json(cell_id: &str, detail: impl std::fmt::Display) -> WorkbookError {
     WorkbookError::new(cell_id, WorkbookErrorKind::InvalidTableJson, format!("Table cell JSON is malformed: {detail}"))
 }

@@ -1,11 +1,10 @@
-//! Integration-level parity tests for the v3 workbook pipeline (L3 Task 15,
-//! the lane's done-criteria proof task; L3-R36 replaces the original
-//! v2-vs-migration parity gate with a v3-vs-direct-evaluator one, since
-//! Task 13 (`migrate_workbook`) is cut, R30). The proof: the cell pipeline
-//! hands back the evaluator's own numbers, unaltered. (Step 2, a wire tile
-//! built from an evaluated result, moved with the tile encoder to
-//! `idl1-bridge`.) Nothing here touches migration — see R36's mapping of the lane's
-//! Done-when (1) onto this file.
+//! Integration-level parity tests for the v3 workbook pipeline (L3 Task 15, the
+//! lane's done-criteria proof task; L3-R36 replaces the original v2-vs-migration
+//! parity gate with a v3-vs-direct-evaluator one, since Task 13
+//! (`migrate_workbook`) is cut). The proof: the cell pipeline hands back the
+//! evaluator's own numbers, unaltered. (Step 2, a wire tile built from an evaluated
+//! result, moved with the tile encoder to `idl1-bridge`.) Nothing here touches
+//! migration — see R36's mapping of the lane's Done-when (1) onto this file.
 
 use super::*;
 use crate::math::eval::{evaluate_with_constants, MathLapContext};
@@ -39,12 +38,11 @@ fn synthetic_session() -> SessionHandle {
 }
 
 /// One v3 document, four `math`-cell definitions (per L3-R41 minus its
-/// migration-only fixture item, G15.1):
-/// `a` — plain arithmetic over `ChanA`; `b` — a `[Name]` cross-reference to
-/// `a`; `c` — a front-matter constant, the v3-only case (SPEC:1793: idl0
-/// inlines user constants as numeric literals, so no v2 arm exists to
-/// compare against); `avg` — a scalar (`mean(...)`), the axis-less case
-/// (L3-R12/L3-R21).
+/// migration-only fixture item, G15.1): `a` — plain arithmetic over `ChanA`;
+/// `b` — a `[Name]` cross-reference to `a`; `c` — a front-matter constant, the
+/// v3-only case (SPEC:1793: idl0 inlines user constants as numeric literals,
+/// so no v2 arm exists to compare against); `avg` — a scalar (`mean(...)`),
+/// the axis-less case.
 const WORKBOOK_MD: &str = "---\nid: 9f3c1e2d-4b6a-4f1c-9c3d-2a7e8f9b0c1d\nname: Test\nversion: 3\nconstants: { rider_mass_kg: 82 }\n---\n\n```math id=aaaaaaaa\na = [ChanA] * 2\nb = [a] + 1\nc = [ChanA] * rider_mass_kg\navg = mean([ChanA])\n```\n";
 
 /// v3 cell pipeline — four definitions over a synthetic session — every

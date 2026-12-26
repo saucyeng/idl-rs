@@ -29,7 +29,7 @@ pub enum AtomicWriteErrorKind {
     RenameConflict,
 }
 
-/// Error from [`write_atomic`]. Never `Err(String)` (CLAUDE.md §5).
+/// Error from [`write_atomic`]. Never `Err(String)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AtomicWriteError {
     pub kind: AtomicWriteErrorKind,

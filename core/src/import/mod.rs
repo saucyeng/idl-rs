@@ -43,10 +43,9 @@ pub trait Importer {
 
 /// One [`Importer::import`] call's result: the parsed session plus any
 /// non-fatal warnings raised while recovering readable data. Never silently
-/// drops a warning-worthy condition and never panics on it either
-/// (CLAUDE.md §5). Renamed from the plan's original `ImportOutcome` to avoid
-/// a name collision with landed `idl_library::import::ImportOutcome`
-/// (SPEC §15a.1).
+/// drops a warning-worthy condition and never panics on it either. Renamed
+/// from the plan's original `ImportOutcome` to avoid a name collision with
+/// landed `idl_library::import::ImportOutcome`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ImportedSession {
     /// The parsed session.
@@ -56,10 +55,10 @@ pub struct ImportedSession {
     pub warnings: Vec<ImporterWarning>,
 }
 
-/// One non-fatal advisory raised during import. CLAUDE.md §5 — recover what
-/// is readable, never crash on bad data, never silently drop it either.
-/// Renamed from the plan's original `ImportWarning` to avoid a name
-/// collision with landed [`crate::session::ImportWarning`] (SPEC §15a.1).
+/// One non-fatal advisory raised during import. CLAUDE.md §5 — recover what is
+/// readable, never crash on bad data, never silently drop it either. Renamed
+/// from the plan's original `ImportWarning` to avoid a name collision with
+/// landed [`crate::session::ImportWarning`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImporterWarning {
     /// Human-readable text describing what was recovered/dropped and why.
@@ -94,11 +93,11 @@ pub fn session_id_from_blob_hash(blob_sha256: &str) -> String {
 }
 
 /// One importer this module can run, enumerable for C3 §3.3's
-/// `list_importers()`. Deliberately does **not** include `.idl0` — that
-/// source has its own entry point (`idl_library::import::import_idl0`),
-/// outside this trait's scope (SPEC §15a.1) and outside `core::import`'s
-/// dispatch; L5's `import_file` Tauri command adds an `"idl0"` row of its
-/// own when building the full `list_importers()` response (ledger R51 Q1).
+/// `list_importers()`. Deliberately does **not** include `.idl0` — that source
+/// has its own entry point (`idl_library::import::import_idl0`), outside this
+/// trait's scope and outside `core::import`'s dispatch; L5's `import_file`
+/// Tauri command adds an `"idl0"` row of its own when building the full
+/// `list_importers()` response.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ImporterInfo {
     /// Stable id, matching [`SourceFormat::as_str()`] for the format this
@@ -126,9 +125,9 @@ struct ImporterEntry {
     construct: fn() -> Box<dyn Importer>,
 }
 
-/// The single table of non-device importers this module knows about (R51
-/// Q2) — the one source `importers()` and `importer_for_extension` both
-/// read, so an id/label/extension can never drift between the two.
+/// The single table of non-device importers this module knows about — the one
+/// source `importers()` and `importer_for_extension` both read, so an
+/// id/label/extension can never drift between the two.
 const IMPORTER_TABLE: &[ImporterEntry] = &[
     ImporterEntry {
         info: ImporterInfo {
@@ -166,11 +165,11 @@ pub fn importers() -> &'static [ImporterInfo] {
     INFOS.get_or_init(|| IMPORTER_TABLE.iter().map(|e| e.info).collect())
 }
 
-/// Selects an importer by lowercase file extension (without the dot).
-/// `None` for anything this module does not (yet) cover — the caller
-/// (CLI/L1 store) decides how to report an unrecognised extension. Reads
-/// [`IMPORTER_TABLE`] rather than hand-matching each extension (R51 Q2) —
-/// the table is the one place an extension is spelled out.
+/// Selects an importer by lowercase file extension (without the dot). `None`
+/// for anything this module does not (yet) cover — the caller (CLI/L1 store)
+/// decides how to report an unrecognised extension. Reads [`IMPORTER_TABLE`]
+/// rather than hand-matching each extension — the table is the one place an
+/// extension is spelled out.
 pub fn importer_for_extension(ext: &str) -> Option<Box<dyn Importer>> {
     IMPORTER_TABLE
         .iter()
@@ -179,12 +178,11 @@ pub fn importer_for_extension(ext: &str) -> Option<Box<dyn Importer>> {
 }
 
 /// Selects an importer by its stable id (`ImporterInfo::id`, e.g. `"gpx"`) —
-/// `importer_for_extension`'s counterpart for callers that already know the
-/// id (C3 §3.3 `reimport_sessions`, which reads a session's catalogued
+/// `importer_for_extension`'s counterpart for callers that already know the id
+/// (C3 §3.3 `reimport_sessions`, which reads a session's catalogued
 /// `source_format` rather than a file extension). `None` for anything this
 /// module does not cover, including `"idl0"` — same exclusion as
-/// [`importer_for_extension`] (SPEC §15a.1, [`ImporterInfo`]'s own doc
-/// comment).
+/// [`importer_for_extension`] ([`ImporterInfo`]'s own doc comment).
 pub fn importer_for_id(importer_id: &str) -> Option<Box<dyn Importer>> {
     IMPORTER_TABLE.iter().find(|e| e.info.id == importer_id).map(|e| (e.construct)())
 }

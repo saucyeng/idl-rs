@@ -42,10 +42,10 @@ pub enum Ast {
     /// [`constant_value`]) — resolved to its numeric `value` at parse time,
     /// same as a workbook constant, but keeping `name` so a later pass can
     /// tell it apart from an arbitrary literal. `eval` treats this exactly
-    /// like `Number(value)`; the unit-inference pass (R154/R162) is the
-    /// only reader of `name` — `pi`/`tau`/`e` are dimensionless, `g`
-    /// carries `m/s²` (C2 §3.2). Declared workbook constants (C2 §3.1)
-    /// stay plain `Number`s (R154 open question 4: no unit this revision).
+    /// like `Number(value)`; the unit-inference pass is the only reader of
+    /// `name` — `pi`/`tau`/`e` are dimensionless, `g` carries `m/s²` (C2
+    /// §3.2). Declared workbook constants (C2 §3.1) stay plain `Number`s (R154
+    /// open question 4: no unit this revision).
     Constant { name: &'static str, value: f64 },
     Str(String),
     ChannelRef(String),
@@ -56,15 +56,15 @@ pub enum Ast {
     Call {
         name: String,
         args: Vec<Ast>,
-        /// `name=expr` keyword arguments (C2 §3.2, R143 item 1), in
-        /// call-site order — additive to `args`, never a replacement for
-        /// it (positional stays valid). Parsing enforces the grammar's two
-        /// purely syntactic rules: no keyword argument may precede a
-        /// positional one in the same call, and no name may be bound twice
-        /// by keyword. Binding a name both positionally *and* by keyword,
-        /// and an unknown keyword name, both require knowing the callee's
-        /// parameter names — `eval::call_function`'s job, not the
-        /// parser's, so neither is rejected here.
+        /// `name=expr` keyword arguments (C2 §3.2), in call-site order —
+        /// additive to `args`, never a replacement for it (positional stays
+        /// valid). Parsing enforces the grammar's two purely syntactic rules:
+        /// no keyword argument may precede a positional one in the same call,
+        /// and no name may be bound twice by keyword. Binding a name both
+        /// positionally *and* by keyword, and an unknown keyword name, both
+        /// require knowing the callee's parameter names —
+        /// `eval::call_function`'s job, not the parser's, so neither is
+        /// rejected here.
         kwargs: Vec<(String, Ast)>,
     },
 }
@@ -78,9 +78,9 @@ fn parse_err(msg: impl Into<String>) -> MathEvalError {
 /// — they resolve to a literal at parse time. Channel references are always bracketed
 /// (`[g]`), so a bare `g` is unambiguously the constant.
 ///
-/// `g` is standard gravity in m/s²; `pi` / `tau` / `e` are the math
-/// constants. Returns the canonical `&'static str` name alongside the value
-/// so a caller can build an [`Ast::Constant`] without re-matching (R162).
+/// `g` is standard gravity in m/s²; `pi` / `tau` / `e` are the math constants.
+/// Returns the canonical `&'static str` name alongside the value so a caller
+/// can build an [`Ast::Constant`] without re-matching.
 fn constant_value(name: &str) -> Option<(&'static str, f64)> {
     match name {
         "pi" => Some(("pi", std::f64::consts::PI)),
@@ -576,8 +576,8 @@ mod tests {
     #[test]
     fn parse_universal_constants_resolve_to_named_constants() {
         // Arrange / Act / Assert — bare pi / tau / e / g are literal
-        // constants, but keep their name (R162) so the unit-inference pass
-        // can tell `g` apart from an arbitrary literal.
+        // constants, but keep their name so the unit-inference pass can tell
+        // `g` apart from an arbitrary literal.
         assert!(matches!(ast("pi"), Ast::Constant { name: "pi", value } if (value - std::f64::consts::PI).abs() < 1e-12));
         assert!(matches!(ast("tau"), Ast::Constant { name: "tau", value } if (value - std::f64::consts::TAU).abs() < 1e-12));
         assert!(matches!(ast("e"), Ast::Constant { name: "e", value } if (value - std::f64::consts::E).abs() < 1e-12));

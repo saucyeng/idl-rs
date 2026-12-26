@@ -6,13 +6,13 @@
 
 pub mod calibration;
 pub mod clip_reconstruct;
-/// The one command table (ruling R230) and the core operations behind the
-/// rows R229 added. Pure data plus pure functions; the CLI builds its clap
-/// tree from it and `docs cli` renders it.
+/// The one command table and the core operations behind the rows R229 added.
+/// Pure data plus pure functions; the CLI builds its clap tree from it and
+/// `docs cli` renders it.
 pub mod commands;
 pub mod config;
-/// Renders `docs/WORKBOOK-REFERENCE.md` from the engine's own catalogs
-/// (ruling R222 item 1). Pure: no I/O, no filesystem.
+/// Renders `docs/WORKBOOK-REFERENCE.md` from the engine's own catalogs. Pure:
+/// no I/O, no filesystem.
 pub mod docs;
 pub mod estimate;
 pub mod export;
@@ -46,10 +46,9 @@ pub mod workbook;
 /// over IPC so every device can prove it computes with the same engine.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// The build's engine identity for persisted results (ruling Q4 of
-/// 2026-10-28): the git commit the engine was built from, stamped by
-/// `build.rs`, or `None` for a build made outside a git checkout — such a
-/// build does not use the disk cache.
+/// The build's engine identity for persisted results: the git commit the
+/// engine was built from, stamped by `build.rs`, or `None` for a build made
+/// outside a git checkout — such a build does not use the disk cache.
 pub fn engine_identity() -> Option<&'static str> {
     option_env!("IDL_RS_GIT_COMMIT").filter(|s| !s.is_empty())
 }

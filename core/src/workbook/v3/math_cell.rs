@@ -1,10 +1,10 @@
 //! Math-cell definition/const-line grammar (C2 §3.1). Splits a `math` cell's
 //! fence body into classified lines and validates `def_line`/`const_line`
 //! names against the `identifier` grammar and [`super::error::RESERVED_NAMES`]
-//! — hand-written scanners throughout (ledger R20, ruling L3-R5: C2's `/…/`
-//! terminals are specifications, not an instruction to add the `regex`
-//! crate), matching [`crate::math::token`]'s and [`crate::math::resolve`]'s
-//! existing house style.
+//! — hand-written scanners throughout (ruling L3-R5: C2's `/…/` terminals are
+//! specifications, not an instruction to add the `regex` crate), matching
+//! [`crate::math::token`]'s and [`crate::math::resolve`]'s existing house
+//! style.
 
 use crate::math::token::{tokenize, Token, TokenKind};
 
@@ -43,25 +43,25 @@ pub enum MathCellLine {
         /// The definition's display name, from a `# label: <text>` trailing
         /// comment (C2 §3.1). `None` when the line has no such comment.
         label: Option<String>,
-        /// An author-declared unit, from a `# unit: <text>` trailing
-        /// comment (R164) — unparsed (`UnitExpr::parse` happens at unit
-        /// inference, not here, matching `expr_text`). `None` when the line
-        /// has no such comment. Authoritative over inference (R164 item 1):
-        /// a declared unit wins, and a disagreement with a `Known` inferred
-        /// unit is a diagnostic, never a silent override refusal.
+        /// An author-declared unit, from a `# unit: <text>` trailing comment —
+        /// unparsed (`UnitExpr::parse` happens at unit inference, not here,
+        /// matching `expr_text`). `None` when the line has no such comment.
+        /// Authoritative over inference: a declared unit wins, and a
+        /// disagreement with a `Known` inferred unit is a diagnostic, never a
+        /// silent override refusal.
         unit_annotation: Option<String>,
     },
 }
 
 /// Parses a `math` cell's fence body (C2 §3.1's `math_body ::= math_line*`)
 /// into classified lines plus any structural errors. `cell_id` is the owning
-/// cell's fence id — every error this call raises is scoped to it (L3-R2).
+/// cell's fence id — every error this call raises is scoped to it.
 ///
 /// Line-level errors (`InvalidIdentifier`, `ReservedName`) are collected,
 /// never fatal to sibling lines — CLAUDE.md §5's "missing math channel
-/// reference → inline validation error, don't block other channels" extends
-/// to structural parsing (L3-R6). A line that fails to classify contributes
-/// no [`MathCellLine`] to the returned vector — only its error.
+/// reference → inline validation error, don't block other channels" extends to
+/// structural parsing. A line that fails to classify contributes no
+/// [`MathCellLine`] to the returned vector — only its error.
 pub fn parse_math_cell_body(cell_id: &str, body: &str) -> (Vec<MathCellLine>, Vec<WorkbookError>) {
     let mut lines = Vec::new();
     let mut errors = Vec::new();
@@ -184,9 +184,9 @@ fn classify_def_line(
         return (None, Some(err));
     }
 
-    // R164: `unit:` joins the ordered annotation scan ahead of `label:` —
-    // consumed first (if present), and whatever it leaves behind is handed
-    // to `extract_label` exactly as an ordinary comment would be.
+    // `unit:` joins the ordered annotation scan ahead of `label:` — consumed
+    // first (if present), and whatever it leaves behind is handed to
+    // `extract_label` exactly as an ordinary comment would be.
     let (unit_annotation, remaining) = match comment {
         Some(c) => extract_unit_annotation(c),
         None => (None, ""),
@@ -206,15 +206,14 @@ fn extract_label(comment: &str) -> Option<String> {
     Some(rest.trim().to_string())
 }
 
-/// C2 §3.2's `unit_annotation` (ruling R164, spec commit `3a9e0ab`): a
-/// trailing comment (already stripped of its leading `#`) declares this
-/// definition's unit when it matches `"unit:" /[ \t]*/ unit_expr` at its
-/// very start — `unit_expr ::= /[^ \t\n]+/`, one whitespace-delimited
-/// token (§3.3.1's rendered unit never contains a space). Ordered ahead of
-/// `label:` in the comment scan (`shape:` → `unit:` → `label:`). Returns
-/// `(declared_unit_text, remaining_comment)`; when no `unit:` prefix is
-/// present, `remaining_comment` is `comment` unchanged so the ordinary
-/// `label:` scan sees exactly what it always has.
+/// C2 §3.2's `unit_annotation` (spec commit `3a9e0ab`): a trailing comment
+/// (already stripped of its leading `#`) declares this definition's unit when
+/// it matches `"unit:" /[ \t]*/ unit_expr` at its very start — `unit_expr ::=
+/// /[^ \t\n]+/`, one whitespace-delimited token (§3.3.1's rendered unit never
+/// contains a space). Ordered ahead of `label:` in the comment scan (`shape:`
+/// → `unit:` → `label:`). Returns `(declared_unit_text, remaining_comment)`;
+/// when no `unit:` prefix is present, `remaining_comment` is `comment`
+/// unchanged so the ordinary `label:` scan sees exactly what it always has.
 fn extract_unit_annotation(comment: &str) -> (Option<String>, &str) {
     let trimmed = comment.trim_start();
     let Some(rest) = trimmed.strip_prefix("unit") else {
@@ -234,9 +233,8 @@ fn extract_unit_annotation(comment: &str) -> (Option<String>, &str) {
 }
 
 /// Validates `name` against C2 §3.1's `identifier` grammar and
-/// [`error::RESERVED_NAMES`] (ledger R20's `Time`/`Distance` widening,
-/// L3-R7) — checked for both `def_line` and `const_line` names,
-/// case-sensitive.
+/// [`error::RESERVED_NAMES`] (ledger R20's `Time`/`Distance` widening) —
+/// checked for both `def_line` and `const_line` names, case-sensitive.
 fn validate_identifier(cell_id: &str, name: &str) -> Option<WorkbookError> {
     if !is_identifier(name) {
         return Some(error::invalid_identifier(cell_id, name));
@@ -247,8 +245,8 @@ fn validate_identifier(cell_id: &str, name: &str) -> Option<WorkbookError> {
     None
 }
 
-/// C2 §3.1's `identifier ::= /[A-Za-z_][A-Za-z0-9_]*/` — hand-written scan
-/// (ruling L3-R5), no `regex` crate.
+/// C2 §3.1's `identifier ::= /[A-Za-z_][A-Za-z0-9_]*/` — hand-written scan, no
+/// `regex` crate.
 fn is_identifier(s: &str) -> bool {
     let mut chars = s.chars();
     match chars.next() {
@@ -259,17 +257,16 @@ fn is_identifier(s: &str) -> bool {
 }
 
 /// C2 §3.1's `const_line` `number` terminal — by reference to
-/// [`crate::math::token`]'s `Number` literal (int/float, optional
-/// exponent). Reuses the tokenizer itself rather than re-implementing its
-/// scan, so the two can never drift; `s` must tokenize to exactly one
-/// `Number` token followed by `Eof`, **or** (lead ruling R24) a leading
-/// `Minus` token immediately before that same shape — the tokenizer always
-/// emits a leading `-` as its own `Minus` token (unary negation is a
-/// parser-level concern, C2 §3.2, not part of the `Number` terminal itself),
-/// so a signed `const` value is accepted by matching that two-token prefix
-/// and negating. The tokenizer skips whitespace uniformly, so `-1.5` and
-/// `- 1.5` tokenize identically and are both accepted here — there is no
-/// lower-level distinction available to tell them apart.
+/// [`crate::math::token`]'s `Number` literal (int/float, optional exponent).
+/// Reuses the tokenizer itself rather than re-implementing its scan, so the
+/// two can never drift; `s` must tokenize to exactly one `Number` token
+/// followed by `Eof`, **or** a leading `Minus` token immediately before that
+/// same shape — the tokenizer always emits a leading `-` as its own `Minus`
+/// token (unary negation is a parser-level concern, C2 §3.2, not part of the
+/// `Number` terminal itself), so a signed `const` value is accepted by
+/// matching that two-token prefix and negating. The tokenizer skips whitespace
+/// uniformly, so `-1.5` and `- 1.5` tokenize identically and are both accepted
+/// here — there is no lower-level distinction available to tell them apart.
 fn parse_bare_number(s: &str) -> Option<f64> {
     let tokens = tokenize(s).ok()?;
     match tokens.as_slice() {
@@ -286,14 +283,13 @@ fn parse_bare_number(s: &str) -> Option<f64> {
 /// expression text — name, `=`, surrounding whitespace, and any trailing `#
 /// label:`/`#`-comment are copied through untouched (C2 §3.1). `rewrite` is
 /// called with the line's 1-based position in `body` (matching
-/// `body.split('\n')` order) and the trimmed expression text; its return
-/// value replaces that text exactly. A `const_line`'s right-hand side is
-/// always a bare `number` (never a call site) and is never passed to
-/// `rewrite`. A blank line, comment line, or line that fails to classify is
-/// copied through unchanged. Used by
-/// [`crate::math::alias::migrate_document`] (R151 item 9) so a renamed
-/// builtin can be spliced into a workbook without reflowing anything else
-/// in the cell.
+/// `body.split('\n')` order) and the trimmed expression text; its return value
+/// replaces that text exactly. A `const_line`'s right-hand side is always a
+/// bare `number` (never a call site) and is never passed to `rewrite`. A blank
+/// line, comment line, or line that fails to classify is copied through
+/// unchanged. Used by [`crate::math::alias::migrate_document`] so a renamed
+/// builtin can be spliced into a workbook without reflowing anything else in
+/// the cell.
 pub fn rewrite_math_cell_body(body: &str, mut rewrite: impl FnMut(usize, &str) -> String) -> String {
     let mut out_lines: Vec<String> = Vec::new();
     for (idx, raw_line) in body.split('\n').enumerate() {
@@ -378,7 +374,7 @@ mod tests {
 
     #[test]
     fn def_line_with_hash_unit_comment_unit_annotation_captured() {
-        // Act — R164
+        // Act
         let (lines, errors) = parse_math_cell_body("aaaaaaaa", "spring_rate = [force] / [travel] # unit: N/mm");
 
         // Assert
@@ -442,11 +438,11 @@ mod tests {
     #[test]
     fn def_line_a_call_with_a_keyword_argument_containing_its_own_eq_still_classifies_as_one_def(
     ) {
-        // Arrange — keyword arguments (C2 §3.2, R143 item 1) put a second
-        // `=` inside a def_line's right-hand side. `classify_line` splits on
-        // the line's *first* `=` (`main.find('=')`), which is always the
-        // def_line's own separator — the call's own `=` can only ever come
-        // later, inside the already-opened `(...)`.
+        // Arrange — keyword arguments (C2 §3.2) put a second `=` inside a
+        // def_line's right-hand side. `classify_line` splits on the line's
+        // *first* `=` (`main.find('=')`), which is always the def_line's own
+        // separator — the call's own `=` can only ever come later, inside the
+        // already-opened `(...)`.
         let (lines, errors) =
             parse_math_cell_body("aaaaaaaa", "x = where([a] > 0, mean([b], dim=\"t\"), 0)");
 
@@ -514,9 +510,9 @@ mod tests {
 
     #[test]
     fn const_line_negative_literal_value_is_negative() {
-        // Arrange — R24: a `const` line's number accepts an optional leading
-        // `-`; the tokenizer yields `[Minus, Number, Eof]` for it (unary
-        // negation is otherwise a parser-level concern, C2 §3.2), so
+        // Arrange — a `const` line's number accepts an optional leading `-`;
+        // the tokenizer yields `[Minus, Number, Eof]` for it (unary negation
+        // is otherwise a parser-level concern, C2 §3.2), so
         // `parse_bare_number` special-cases that one shape and negates.
 
         // Act

@@ -1,7 +1,7 @@
 //! The rule that turns a git state into the engine identity persisted set
-//! results are keyed by (ruling Q4 of 2026-10-28). `build.rs` includes this
-//! file (`#[path]`) to stamp `IDL_RS_GIT_COMMIT`; it lives here so the rule
-//! is tested. No dependencies: `build.rs` compiles it on its own.
+//! results are keyed by. `build.rs` includes this file (`#[path]`) to stamp
+//! `IDL_RS_GIT_COMMIT`; it lives here so the rule is tested. No dependencies:
+//! `build.rs` compiles it on its own.
 
 /// FNV-1a, 64-bit: a stable hash with no dependency (std's `DefaultHasher` is
 /// not promised to be stable across Rust releases).

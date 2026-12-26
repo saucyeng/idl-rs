@@ -1,13 +1,12 @@
-//! The scipy-alignment migration's production-shaped fixture (plan §3.7,
-//! `runs/2026-09-08/scipy-alignment-plan.md`, task 2). Exercises
-//! [`crate::math::migrate_document`] against one `.idl1wb` document carrying
-//! every surface the plan calls out, rather than a synthesised one-liner:
-//! front matter with a `constants` map; a `math` cell with several
-//! `def_line`s (one with a trailing `# label:` comment, one a `const`
-//! line, one a comment line that mentions a retired name in prose, one a
-//! call nested inside an operator expression); a `table` cell whose JSON
-//! carries both a `columns[].template` and a per-cell `formula`; a `js`
-//! cell; and a prose paragraph with an inline `${…}` span.
+//! The scipy-alignment migration's production-shaped fixture (plan §3.7, task
+//! 2). Exercises [`crate::math::migrate_document`] against one `.idl1wb`
+//! document carrying every surface the plan calls out, rather than a
+//! synthesised one-liner: front matter with a `constants` map; a `math` cell
+//! with several `def_line`s (one with a trailing `# label:` comment, one a
+//! `const` line, one a comment line that mentions a retired name in prose, one
+//! a call nested inside an operator expression); a `table` cell whose JSON
+//! carries both a `columns[].template` and a per-cell `formula`; a `js` cell;
+//! and a prose paragraph with an inline `${…}` span.
 
 use super::*;
 
@@ -58,8 +57,8 @@ fn migrate_document_leaves_the_prose_comment_and_js_cell_byte_identical() {
     // Act
     let (out, _renames) = crate::math::migrate_document(FIXTURE);
 
-    // Assert — a comment mentioning the retired name in English, and the
-    // `js` cell (R145: never a textual-rewrite surface), are untouched.
+    // Assert — a comment mentioning the retired name in English, and the `js`
+    // cell (never a textual-rewrite surface), are untouched.
     assert!(out.contains("# the old variance_time path is retired"));
     assert!(out.contains("Plot.plot({ marks: [Plot.lineY(channel(\"delta\"), { x: \"t\", y: \"v\" })] })"));
 }
@@ -104,7 +103,7 @@ fn migrate_document_on_the_fixture_a_second_time_reports_nothing() {
 fn a_v3_fixture_evaluates_using_the_new_dispatch_without_being_saved() {
     // Arrange — the fixture is still on disk (in this test, in memory) as
     // `version: 3` with retired names; parse_workbook must migrate it before
-    // handing definitions to the resolver/evaluator (R151 item 9).
+    // handing definitions to the resolver/evaluator.
 
     // Act
     let (doc, errors) = parse_workbook(FIXTURE).unwrap();

@@ -1,8 +1,8 @@
-//! idl-rs's own builtins (spec `2026-11-13-idl-rs-builtin-registry-v2.md`):
-//! each one a typed function and its hand-written [`BuiltinMeta`], registered
-//! in C2 §3.3's table order, which [`crate::math::math_builtin_catalog`] and
-//! the generated references keep. One-line bodies sit in the list as closures;
-//! longer ones live in the family modules below.
+//! idl-rs's own builtins: each one a typed function and its hand-written
+//! [`BuiltinMeta`], registered in C2 §3.3's table order, which
+//! [`crate::math::math_builtin_catalog`] and the generated references keep.
+//! One-line bodies sit in the list as closures; longer ones live in the family
+//! modules below.
 
 mod aggregate;
 mod laps;
@@ -359,9 +359,9 @@ fn clip(ch: ChannelValue, lo: f64, hi: f64) -> Result<Value, MathEvalError> {
     Ok(channel(out, ch.sample_rate_hz, ch.t_us))
 }
 
-/// `where(cond, t, f)`, `numpy.where`'s name (retired from `if`, R143): `t`
-/// where `cond` is non-zero, else `f`. A scalar `cond` selects a whole
-/// branch (additive, plan §1 row 7) — every per-sample call still takes the
+/// `where(cond, t, f)`, `numpy.where`'s name (retired from `if`): `t` where
+/// `cond` is non-zero, else `f`. A scalar `cond` selects a whole branch
+/// (additive, plan §1 row 7) — every per-sample call still takes the
 /// channel-cond path below, unchanged.
 fn where_(cond: Value, t: Value, f: Value) -> Result<Value, MathEvalError> {
     if let Value::Scalar(c) = &cond {
@@ -379,16 +379,16 @@ fn where_(cond: Value, t: Value, f: Value) -> Result<Value, MathEvalError> {
             require_same_shape("where(cond,t,f)", &cond, b)?;
         }
     }
-    // L3-R33: cond's t_us no longer wins by default — it is folded via
-    // combine_t_us against the t/f operands' own axes too (a scalar
-    // operand contributes no axis, i.e. empty). Equal-or-empty passes
-    // through; a genuine mismatch is the same typed Runtime error
-    // combine_t_us already gives elemwise(), naming both spans.
+    // cond's t_us no longer wins by default — it is folded via combine_t_us
+    // against the t/f operands' own axes too (a scalar operand contributes no
+    // axis, i.e. empty). Equal-or-empty passes through; a genuine mismatch is
+    // the same typed Runtime error combine_t_us already gives elemwise(),
+    // naming both spans.
     let t_us = combine_t_us("where(cond,t,f)", &cond.t_us, &value_t_us(&t))?;
     let t_us = combine_t_us("where(cond,t,f)", &t_us, &value_t_us(&f))?;
     // The channel branches are as long as `cond` (checked above). These loops
     // vectorise on x86-64-v3 but not on aarch64, where the compiler branches per
-    // sample; selecting with a bit mask does not change that (2026-12-20).
+    // sample; selecting with a bit mask does not change that.
     let pick = |c: f64, t: f64, f: f64| if c != 0.0 { t } else { f };
     let c = cond.samples.iter();
     let out = match (&t, &f) {

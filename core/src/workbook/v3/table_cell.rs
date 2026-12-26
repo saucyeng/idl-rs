@@ -7,18 +7,17 @@ use crate::table::TableModel;
 
 use super::error::{self, WorkbookError};
 
-// TODO(idl0): `TableModel` has no `#[serde(deny_unknown_fields)]` (an unknown
-// key silently vanishes) and no `#[serde(skip_serializing_if)]` on its
-// `Option` fields (a re-serialized empty `Cell` becomes
-// `{"formula":null,"literal":null,"name":null}` instead of `{}`) — both gaps
-// live in `table/model.rs`. Load-bearing for the save path and for C2 §7's per-cell merge,
-// where every table cell would otherwise read as changed after one no-op
+// TODO: `TableModel` has no `#[serde(deny_unknown_fields)]` (an unknown key silently
+// vanishes) and no `#[serde(skip_serializing_if)]` on its `Option` fields (a re-serialized
+// empty `Cell` becomes `{"formula":null,"literal":null,"name":null}` instead of `{}`) —
+// both gaps live in `table/model.rs`. Load-bearing for the save path and for C2 §7's
+// per-cell merge, where every table cell would otherwise read as changed after one no-op
 // save.
 
-/// Parses a `table` cell's fence body (C2 §4) as `TableModel` JSON.
-/// `cell_id` scopes a failure to the owning cell (L3-R2); `fence_body` is
-/// the fence's raw, unparsed text. `table::validate`'s dimension/cycle
-/// checks are not run here — they are evaluation-time.
+/// Parses a `table` cell's fence body (C2 §4) as `TableModel` JSON. `cell_id`
+/// scopes a failure to the owning cell; `fence_body` is the fence's raw,
+/// unparsed text. `table::validate`'s dimension/cycle checks are not run here
+/// — they are evaluation-time.
 pub fn parse_table_cell(cell_id: &str, fence_body: &str) -> Result<TableModel, WorkbookError> {
     serde_json::from_str::<TableModel>(fence_body).map_err(|e| error::invalid_table_json(cell_id, e))
 }
@@ -66,7 +65,7 @@ mod tests {
         let from_old = parse_table_cell("aaaaaaaa", old).unwrap();
         let from_new = parse_table_cell("aaaaaaaa", new).unwrap();
 
-        // Assert — the rename fixed the name, not the numbers (C2 §4, R217 item 2.4).
+        // Assert — the rename fixed the name, not the numbers (C2 §4).
         assert_eq!(from_old.rows[0].context, from_new.rows[0].context);
         assert_eq!(from_old.rows[0].context.as_ref().unwrap().lap_number, Some(4));
     }

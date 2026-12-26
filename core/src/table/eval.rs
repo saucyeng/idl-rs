@@ -186,8 +186,8 @@ impl ChannelLookup for WindowedHandle<'_> {
         }
         // Rate is whatever the source channel reports; aggregates ignore it, and
         // a cell must reduce to a scalar so the rate is never surfaced. Rate-0
-        // presentation — t_us is the "no time axis" marker (L3-R12), never a
-        // synthetic ramp.
+        // presentation — t_us is the "no time axis" marker, never a synthetic
+        // ramp.
         Some(LookupChannel {
             samples: std::sync::Arc::from(samples),
             sample_rate_hz: 0.0,
@@ -211,12 +211,11 @@ pub struct DefinitionValue {
 }
 
 /// The workbook definitions a table's `[name]` resolves to before a stored
-/// channel (C2 §4, ruling Q6 of 2026-10-28: a table cell resolves names the
-/// way a math cell does). Keyed by definition name; the first definition of
-/// a duplicated name is the one kept (R49), whether or not it succeeded. A
-/// definition that failed is `Err(its message)`: it still shadows a stored
-/// channel of the same name, and a cell that reads it is that error, never
-/// the raw channel.
+/// channel (C2 §4: a table cell resolves names the way a math cell does).
+/// Keyed by definition name; the first definition of a duplicated name is the
+/// one kept, whether or not it succeeded. A definition that failed is `Err(its
+/// message)`: it still shadows a stored channel of the same name, and a cell
+/// that reads it is that error, never the raw channel.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct DefinitionValues(pub HashMap<String, Result<DefinitionValue, String>>);
 
@@ -281,8 +280,8 @@ fn single_addr(l: &CellLookup, body: &str) -> Option<Addr> {
 /// The two are not the same fact and are not derivable from each other. A row
 /// can have a window without a lap (a range binding), and the lap is what
 /// makes `lap_time()` a scalar in that row rather than a `[lap]` series
-/// (`MathLapContext::row_lap`, ruling R217 item 3) — a window alone cannot say
-/// which lap number a cell is speaking for.
+/// (`MathLapContext::row_lap`) — a window alone cannot say which lap number a
+/// cell is speaking for.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct RowBinding {
     /// The row's `[t0, t1)` in session-relative seconds, or `None` to read the
@@ -339,15 +338,14 @@ pub fn plan_rows(
                 .iter()
                 .map(|row| match &row.context {
                     Some(ctx) => {
-                        // Matched by lap *number*, never by position (C2 §4,
-                        // ruling R217 item 2.4). Indexing `session_laps`
-                        // directly would silently make the field 0-based while
-                        // every other lap-numbered surface — C3's
-                        // `LapSummary.lap_number`, `Lap::lap_number`,
-                        // `current_lap()` — is 1-based, and matching by number
-                        // also survives an ignored or renumbered lap, where a
-                        // position quietly slides to a neighbour instead of
-                        // resolving to nothing.
+                        // Matched by lap *number*, never by position (C2 §4).
+                        // Indexing `session_laps` directly would silently make
+                        // the field 0-based while every other lap-numbered
+                        // surface — C3's `LapSummary.lap_number`,
+                        // `Lap::lap_number`, `current_lap()` — is 1-based, and
+                        // matching by number also survives an ignored or
+                        // renumbered lap, where a position quietly slides to a
+                        // neighbour instead of resolving to nothing.
                         match ctx.lap_number.and_then(|n| session_laps.iter().find(|l| l.lap_number == n)) {
                             Some(lap) => RowBinding {
                                 window: Some((lap.start_secs, lap.end_secs)),
@@ -476,10 +474,10 @@ pub struct RowData<'a> {
 }
 
 /// [`evaluate_table_multi`] with `[name]` resolving to the workbook's
-/// evaluated definitions first and the session's channels second (C2 §4,
-/// ruling Q6 of 2026-10-28) — the resolution a math cell uses. `data[r]` is
-/// what row `r` reads, one entry per row. A `[t]` definition is sliced to each
-/// row's window; a reduced one reads as it is.
+/// evaluated definitions first and the session's channels second (C2 §4) — the
+/// resolution a math cell uses. `data[r]` is what row `r` reads, one entry per
+/// row. A `[t]` definition is sliced to each row's window; a reduced one reads
+/// as it is.
 pub fn evaluate_table_with_definitions(
     data: &[RowData],
     table: &TableModel,
@@ -557,11 +555,11 @@ pub fn evaluate_table_rows(
 
     let mut values: HashMap<Addr, f64> = HashMap::new();
     // One context per row, not one per table: a row bound to a lap makes the
-    // lap-shaped builtins scalars *for that row* (ruling R217 item 3), and the
-    // lap they speak for differs row to row. `main_lap_bounds` stays empty —
-    // the row's window narrows channels in `WindowedHandle` (which reports
-    // rate 0, so `window_index_range` never narrows again) and setting it here
-    // would window an already-windowed slice a second time.
+    // lap-shaped builtins scalars *for that row*, and the lap they speak for
+    // differs row to row. `main_lap_bounds` stays empty — the row's window
+    // narrows channels in `WindowedHandle` (which reports rate 0, so
+    // `window_index_range` never narrows again) and setting it here would
+    // window an already-windowed slice a second time.
     let row_ctx = |binding: &RowBinding| MathLapContext {
         baseline_row,
         laps: binding.lap.clone().into_iter().collect(),
@@ -753,8 +751,8 @@ mod tests {
         // Act
         let (planned, bindings) = plan_rows(&t, &laps, &[]);
 
-        // Assert — lap *number* 1 is the first lap (C2 §4, R217 item 2.4); it
-        // was the second one while this field was an index into `laps`.
+        // Assert — lap *number* 1 is the first lap (C2 §4); it was the second
+        // one while this field was an index into `laps`.
         assert_eq!(planned.rows, t.rows, "authored rows pass through untouched");
         assert_eq!(bindings[0].window, Some((10.0, 20.0)));
         assert_eq!(bindings[0].lap.as_ref().unwrap().lap_number, 1);
@@ -1057,7 +1055,7 @@ mod tests {
         assert_eq!(res[0][0].value, Some(9.0));
     }
 
-    // ---- C2 §4 row derivation (ruling R217 item 2, R233) ----
+    // ---- C2 §4 row derivation ----
 
     fn span(lap_number: u32, start: f64, end: f64, lap_time: f64) -> LapSpan {
         LapSpan { lap_number, start_secs: start, end_secs: end, lap_time_secs: lap_time, sectors: vec![], excluded: false }

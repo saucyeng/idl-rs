@@ -6,13 +6,12 @@
 //! 5's job ([`crate::workbook::merge`] itself never touches a file, never
 //! reorders a cell, and never mints a cell id).
 //!
-//! `base` is the last document both sides successfully synced (design
-//! §7.1); the caller (Task 5, then `idl_library::sync::apply`) is responsible for
-//! reading it from `<data>/workbooks/.sync-base/<id>.idl1wb` and for
-//! substituting the empty document when no cache exists yet (first-ever
-//! sync) — this module takes `base` as an ordinary parameter and is correct
-//! for an empty `base` (every cell then classifies `Added` on both sides,
-//! C2 §7).
+//! `base` is the last document both sides successfully synced (design §7.1); the
+//! caller (then `idl_library::sync::apply`) is responsible for reading it from
+//! `<data>/workbooks/.sync-base/<id>.idl1wb` and for substituting the empty
+//! document when no cache exists yet (first-ever sync) — this module takes `base`
+//! as an ordinary parameter and is correct for an empty `base` (every cell then
+//! classifies `Added` on both sides, C2 §7).
 
 pub mod cells;
 pub mod front_matter;
@@ -27,10 +26,10 @@ use std::fmt;
 use crate::workbook::v3::{merge_constants, ConstLine, FrontMatter, MathCellDef, MathCellLine};
 use crate::workbook::v3::{parse_math_cell_body, CellKindToken, WorkbookDoc};
 
-/// What the merge decided for one cell id (C2 §7.2). Content only — the
-/// caller (Task 5) is responsible for turning this into an actual edit of
-/// the merged document (dropping a cell, minting a conflict cell's fresh
-/// id, writing a marker line into `prose_before`, …).
+/// What the merge decided for one cell id (C2 §7.2). Content only — the caller
+/// is responsible for turning this into an actual edit of the merged document
+/// (dropping a cell, minting a conflict cell's fresh id, writing a marker line
+/// into `prose_before`, …).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CellOutcome {
     /// Keep local's cell as-is.

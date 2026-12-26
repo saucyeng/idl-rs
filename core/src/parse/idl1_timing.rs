@@ -227,9 +227,9 @@ pub fn place_samples(n: usize, marks: &[TsMark]) -> Option<SampleTimes> {
         let clean: Vec<f64> = periods.iter().copied().filter(|p| *p < period * 1.5).collect();
         period = median(&clean).unwrap_or(period);
     }
-    // Counted before anything is allocated: a broken clock (a bad unwrap,
-    // say) reads as millions of lost samples per window, and filling them
-    // took a phone past 10 GB on a 120 MB ride (2026-11-02).
+    // Counted before anything is allocated: a broken clock (a bad unwrap, say)
+    // reads as millions of lost samples per window, and filling them took a
+    // phone past 10 GB on a 120 MB ride.
     let slots = m.windows(2).fold(n, |sum, w| {
         let received = w[1].sample_index - w[0].sample_index;
         let expected = (((w[1].chip - w[0].chip) as f64 / period).round() as usize).max(received);

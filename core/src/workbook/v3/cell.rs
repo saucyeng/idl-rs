@@ -23,8 +23,8 @@ pub enum CellKindToken {
     /// ` ```js ` — an Observable Runtime cell (C2 §5).
     Js,
     /// ` ```video ` — the primary session's linked video at the cursor (C2
-    /// §2.1, added 2026-10-16). Body: one JSON object, kept verbatim; no
-    /// keys are defined yet. Not evaluated: no host variable, no output.
+    /// §2.1). Body: one JSON object, kept verbatim; no keys are defined yet.
+    /// Not evaluated: no host variable, no output.
     Video,
 }
 
@@ -94,12 +94,11 @@ fn parse_fence_open(info: &str) -> Option<(CellKindToken, Option<String>)> {
     Some((kind, id))
 }
 
-/// Generates a fresh cell id: 4 random bytes from the crate's existing
-/// `uuid` dependency, lowercase-hex encoded to 8 characters (C2 §2.2).
-/// Per lead ruling (`runs/2026-09-03/decisions.md`, "L3 Task 1 dispatched"),
-/// this reuses `uuid::Uuid::new_v4()` rather than adding a `rand`
-/// dependency — collision probability at workbook scale is astronomically
-/// small either way (~2⁻³² per pair, C2 §2.2).
+/// Generates a fresh cell id: 4 random bytes from the crate's existing `uuid`
+/// dependency, lowercase-hex encoded to 8 characters (C2 §2.2). Per lead
+/// ruling ("L3 Task 1 dispatched"), this reuses `uuid::Uuid::new_v4()` rather
+/// than adding a `rand` dependency — collision probability at workbook scale
+/// is astronomically small either way (~2⁻³² per pair, C2 §2.2).
 fn generate_cell_id() -> String {
     let random = uuid::Uuid::new_v4();
     random.as_bytes()[..4].iter().map(|b| format!("{b:02x}")).collect()

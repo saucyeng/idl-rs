@@ -71,8 +71,8 @@ impl Histogram2dResult {
 /// explicit-range behaviour) — for an auto-derived range this is a no-op,
 /// since the range is exactly the data's own extent.
 ///
-/// Degenerate rule (L3-R31, deliberately **not** `histogram.rs`'s "zero-width
-/// → empty"): whenever `nx > 0 && ny > 0`, this always returns a full-size
+/// Degenerate rule (deliberately **not** `histogram.rs`'s "zero-width →
+/// empty"): whenever `nx > 0 && ny > 0`, this always returns a full-size
 /// `counts` grid (zeros where nothing lands) with resolved bin edges. A
 /// zero-width axis (`hi <= lo`, e.g. a constant channel) collapses every
 /// in-range value on that axis onto bin 0, rather than emptying the result —
@@ -209,8 +209,8 @@ mod tests {
         // Act
         let h = histogram2d(&xs, &ys, 4, 3, None, None);
 
-        // Assert — full-size grid (per L3-R31), not `Histogram2dResult::empty()`;
-        // every value collapses onto x bin 0.
+        // Assert — full-size grid, not `Histogram2dResult::empty()`; every value
+        // collapses onto x bin 0.
         assert_eq!(h.nx, 4);
         assert_eq!(h.ny, 3);
         assert_eq!(h.counts.len(), 12);

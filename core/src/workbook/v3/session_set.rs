@@ -4,9 +4,9 @@
 //! selection, so a table over it is a function of the file and the library
 //! only.
 //!
-//! The key stays in [`super::WorkbookDoc::front_matter_unknown`] verbatim
-//! (ruling R135: an older build round-trips it untouched); this module reads
-//! it into a typed [`SessionSet`] on demand and renders one back.
+//! The key stays in [`super::WorkbookDoc::front_matter_unknown`] verbatim (an
+//! older build round-trips it untouched); this module reads it into a typed
+//! [`SessionSet`] on demand and renders one back.
 //!
 //! ```yaml
 //! sessions:

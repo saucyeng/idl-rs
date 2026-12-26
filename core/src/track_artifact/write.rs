@@ -22,7 +22,7 @@ pub enum TrackWriteErrorKind {
     Encode,
 }
 
-/// Error from [`write_track`]. Never `Err(String)` (CLAUDE.md §5).
+/// Error from [`write_track`]. Never `Err(String)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrackWriteError {
     pub kind: TrackWriteErrorKind,

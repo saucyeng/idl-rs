@@ -50,10 +50,10 @@ pub enum ImportWarningKind {
     TimingFallback,
 }
 
-/// A non-fatal import-time anomaly, surfaced rather than silently absorbed
-/// or hard-failed (CLAUDE.md §5). Mirrors [`crate::session::ParseError`]'s
-/// shape (kind + message), kept separate from it because a warning does not
-/// abort parsing the way [`crate::session::ParseError::TruncatedRecord`] can.
+/// A non-fatal import-time anomaly, surfaced rather than silently absorbed or
+/// hard-failed. Mirrors [`crate::session::ParseError`]'s shape (kind +
+/// message), kept separate from it because a warning does not abort parsing
+/// the way [`crate::session::ParseError::TruncatedRecord`] can.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImportWarning {
     /// Which anomaly this warning reports.

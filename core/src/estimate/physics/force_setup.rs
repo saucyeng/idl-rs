@@ -1,7 +1,7 @@
-//! The force model of a real bike (spec `2026-11-25-idl1-force-model-DRAFT.md` §3): masses,
-//! springs and tyres from the bike's parameters (at the ride's date: its log's running sheet
-//! on top), axles and the shock from its linkage, all in IMU0's axes. Masses are measured or
-//! estimated, never fitted (whole-bike sim spec D3); every estimate here is marked.
+//! The force model of a real bike: masses, springs and tyres from the bike's parameters (at
+//! the ride's date: its log's running sheet on top), axles and the shock from its linkage,
+//! all in IMU0's axes. Masses are measured or estimated, never fitted (whole-bike sim spec
+//! D3); every estimate here is marked.
 
 use super::bike::{Bike, NL, S};
 use super::forces::{kin, AirChambers, Head, ForceBike, ForceModel, ForceSpec, ForceWeights, NFP, P_FORK_DAMP, P_FRICTION, P_PRESSURE, P_RIDER_C, P_RIDER_K, P_SHOCK_DAMP, P_TYRE_C};
@@ -27,10 +27,10 @@ pub const LOWER_LEGS_SHARE: f64 = 2.0 * (0.0433 + 0.0137);
 /// forearm 1.62 %, hand 0.61 %: de Leva 1996 males, not checked against a source: the copies
 /// reachable on 2026-11-27 were blocked).
 pub const LIMBS_SHARE: f64 = 2.0 * (0.1416 + 0.0433 + 0.0137) + 2.0 * (0.0271 + 0.0162 + 0.0061);
-/// The share of the limbs' mass the frame carries (Isaac, 2026-11-27: the limbs sit between,
-/// isolated from the body and from the frame by the ankles and wrists). 7 % of the rider on the
-/// frame: the fit's best between Beacon's laps (7 %) and 11/21's (3 % or less) in a sweep of 3,
-/// 7, 11, 18 and 25 %; the share moves the fitted dampers, so it is to be fitted in the end.
+/// The share of the limbs' mass the frame carries (the limbs sit between, isolated from the
+/// body and from the frame by the ankles and wrists). 7 % of the rider on the frame: the fit's
+/// best between Beacon's laps (7 %) and 11/21's (3 % or less) in a sweep of 3, 7, 11, 18 and 25
+/// %; the share moves the fitted dampers, so it is to be fitted in the end.
 pub const LIMBS_ON_FRAME: f64 = 0.07 / LIMBS_SHARE;
 
 /// The standing rider's centre of mass above the bottom bracket without a height, m (an
@@ -38,7 +38,7 @@ pub const LIMBS_ON_FRAME: f64 = 0.07 / LIMBS_SHARE;
 /// the rest).
 pub const RIDER_CG_ABOVE_BB_M: f64 = 0.85;
 /// ... with `rider.height_m`, as a share of it (an estimate: standing a little upright, as
-/// Isaac rides, 2026-11-25; upright standing puts it near 0.55 of height above the feet).
+/// Isaac rides; upright standing puts it near 0.55 of height above the feet).
 pub const RIDER_CG_HEIGHT_SHARE: f64 = 0.5;
 /// ... and ahead of it, m (an estimate: hips over the cranks).
 pub const RIDER_CG_AHEAD_OF_BB_M: f64 = 0.05;
@@ -196,10 +196,10 @@ pub fn force_model(bike: &Bike<f64>, p: &Params, linkage: &Linkage, drivetrain: 
 }
 
 /// Head and neck as a share of body mass: de Leva (1996) males, 6.94 % (not checked against a
-/// source: the copies reachable on 2026-11-27 were blocked; Isaac, 2026-11-27: about 5.5 kg).
+/// source: the copies reachable on 2026-11-27 were blocked, 2026-11-27: about 5.5 kg).
 pub const HEAD_SHARE: f64 = 0.0694;
-/// Full-face helmet with the camera when the sheet has no `rider.helmet_kg`, kg (Isaac,
-/// 2026-11-27: about 1.1 kg), on top of `rider.mass_kg`.
+/// Full-face helmet with the camera when the sheet has no `rider.helmet_kg`, kg (about
+/// 1.1 kg), on top of `rider.mass_kg`.
 pub const HELMET_KG: f64 = 1.1;
 /// The head's radius of gyration about its centre of mass, m (a sphere; an estimate).
 pub const HEAD_GYRATION_M: f64 = 0.09;
@@ -208,12 +208,12 @@ pub const HEAD_GYRATION_M: f64 = 0.09;
 pub const NECK_FROM_RIDER_CG_M: [f64; 2] = [0.20, 0.35];
 /// The head's centre of mass from the neck pivot, ahead and above, m (an estimate).
 pub const HEAD_CG_FROM_NECK_M: [f64; 2] = [0.03, 0.12];
-/// The helmet camera from the neck pivot, ahead and above, m (Isaac, 2026-11-27: front of the
-/// top, above the eyes; the numbers an estimate).
+/// The helmet camera from the neck pivot, ahead and above, m (front of the top, above the
+/// eyes; the numbers an estimate).
 pub const CAMERA_FROM_NECK_M: [f64; 2] = [0.08, 0.22];
 
-/// The cog the force model takes the rider to descend in, teeth (Isaac, 2026-11-26: "say the
-/// 14T"); the nearest the cassette has.
+/// The cog the force model takes the rider to descend in, teeth ("say the 14T"); the nearest
+/// the cassette has.
 pub const DESCENT_COG_TEETH: u32 = 14;
 
 /// A cubic (lowest power first) through `(xs, ys)` by least squares.

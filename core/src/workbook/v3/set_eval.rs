@@ -93,10 +93,9 @@ fn reads_cells(template: &str) -> bool {
 
 /// Builds the [`SetPlan`] of `doc` (spec §4.2): the anonymous template
 /// definitions of every `rowSource: "sessions"` table, the workbook
-/// definitions their `[name]`s reach (transitively, through the same
-/// `[name]` edges the resolver follows; a name defined twice resolves to its
-/// first definition, R49), and — under [`PlanScope::AllDefinitions`] — every
-/// definition.
+/// definitions their `[name]`s reach (transitively, through the same `[name]`
+/// edges the resolver follows; a name defined twice resolves to its first
+/// definition), and — under [`PlanScope::AllDefinitions`] — every definition.
 pub fn plan_set(doc: &WorkbookDoc, scope: PlanScope) -> SetPlan {
     let mut first_def: HashMap<&str, &MathCellDef> = HashMap::new();
     for d in &doc.defs {
@@ -186,7 +185,7 @@ pub fn plan_set(doc: &WorkbookDoc, scope: PlanScope) -> SetPlan {
 fn maths_text(doc: &WorkbookDoc, templates: &[String]) -> String {
     // Sorted by name, but a repeated name keeps its document-order position
     // among its own duplicates (`name#k`): the first definition of a name is
-    // the one every reference reads (R49), so swapping two duplicates changes
+    // the one every reference reads, so swapping two duplicates changes
     // results and must change the key.
     let mut seen: HashMap<&str, usize> = HashMap::new();
     let mut defs: Vec<String> = doc
@@ -215,11 +214,11 @@ fn maths_text(doc: &WorkbookDoc, templates: &[String]) -> String {
     out
 }
 
-/// The phase-1 member key (spec §4.3): SHA-256 over the maths text, the
-/// member's data identity (`blob_sha256|importer_version|seam_correction_version`),
-/// its laps identity ([`laps_identity`]) and the engine identity (the build's
-/// git commit, Q4). Each part is length-prefixed so no two different inputs
-/// concatenate to the same bytes.
+/// The phase-1 member key (spec §4.3): SHA-256 over the maths text, the member's
+/// data identity (`blob_sha256|importer_version|seam_correction_version`), its laps
+/// identity ([`laps_identity`]) and the engine identity (the build's git commit).
+/// Each part is length-prefixed so no two different inputs concatenate to the same
+/// bytes.
 pub fn member_key(plan: &SetPlan, data_identity: &str, laps_identity: &str, engine_identity: &str) -> [u8; 32] {
     let mut h = Sha256::new();
     for part in ["idl1-member-v1", plan.maths_text.as_str(), data_identity, laps_identity, engine_identity] {
@@ -283,11 +282,11 @@ pub struct MemberResult {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct MemberResults(pub BTreeMap<String, MemberResult>);
 
-/// The evaluation plan of one member (evaluation-memory spec §4.2.B): the
-/// set plan's definitions scheduled against that member's stored channels
-/// (`inputs`, from its `data.parquet` index), keeping **no** full-rate value
-/// beyond its last reader ([`Demand::reductions`]). Its estimate is what the
-/// member is admitted against.
+/// The evaluation plan of one member: the set plan's definitions scheduled
+/// against that member's stored channels (`inputs`, from its `data.parquet`
+/// index), keeping **no** full-rate value beyond its last reader
+/// ([`Demand::reductions`]). Its estimate is what the member is admitted
+/// against.
 pub fn member_eval_plan(plan: &SetPlan, constants: &HashMap<String, f64>, inputs: &PlanInputs) -> EvalPlan {
     EvalPlan::new(&plan.defs, constants, inputs, &Demand::reductions(plan.defs.iter().map(|d| d.name.clone())))
 }
@@ -397,10 +396,9 @@ pub struct SetTable {
     pub row_members: Vec<usize>,
 }
 
-/// A non-fatal note about a set evaluation (Q3 of 2026-10-28): a value that
-/// reduces over the set was computed over the members present on this
-/// device only. `missing` names each member that was left out, so the app
-/// can offer to fetch it.
+/// A non-fatal note about a set evaluation: a value that reduces over the set
+/// was computed over the members present on this device only. `missing` names
+/// each member that was left out, so the app can offer to fetch it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SetWarning {
     /// The table cell the warning is about; `None` for the whole set.

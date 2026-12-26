@@ -1,24 +1,23 @@
-//! Renders a cell's prose Markdown (`CellDoc::prose_before`/`prose_after`,
-//! C2 §2.4) to HTML for the sandbox iframe to display (ledger R69). Every
-//! `${…}` inline span (C2 §5.2) found by [`find_inline_exprs`] — reused
-//! here, not re-scanned — becomes a `<span data-span-id="…"></span>`
-//! placeholder for the sandbox to fill once it evaluates the expression
-//! (L6 Task 13b, not this module's job). Raw HTML the author typed is
-//! escaped rather than passed through: R69's model is that prose HTML lands
-//! in the sandbox iframe, and a `.idl1wb` file can arrive over LAN sync (a
-//! peer's workbook, C4 §6) — a literal `<script>` or `onerror=` attribute
-//! must never execute, only render as visible text.
+//! Renders a cell's prose Markdown (`CellDoc::prose_before`/`prose_after`, C2
+//! §2.4) to HTML for the sandbox iframe to display. Every `${…}` inline span
+//! (C2 §5.2) found by [`find_inline_exprs`] — reused here, not re-scanned —
+//! becomes a `<span data-span-id="…"></span>` placeholder for the sandbox to
+//! fill once it evaluates the expression (not this module's job). Raw HTML the
+//! author typed is escaped rather than passed through: R69's model is that
+//! prose HTML lands in the sandbox iframe, and a `.idl1wb` file can arrive
+//! over LAN sync (a peer's workbook, C4 §6) — a literal `<script>` or
+//! `onerror=` attribute must never execute, only render as visible text.
 
 use pulldown_cmark::{html, Event, Options, Parser};
 
 use super::find_inline_exprs;
 
 /// One `${…}` inline span (C2 §5.2) as it travels with a rendered prose
-/// block's HTML: `id` is the exact `data-span-id` value the matching
-/// `<span>` placeholder in [`RenderedProse::html`] carries; `expr` is the
-/// verbatim JavaScript text `find_inline_exprs` found inside the braces.
-/// Handed back alongside the HTML (ledger R70) so a sandbox consumer (L6
-/// Task 13b) never needs its own `${…}` scan of the raw prose text.
+/// block's HTML: `id` is the exact `data-span-id` value the matching `<span>`
+/// placeholder in [`RenderedProse::html`] carries; `expr` is the verbatim
+/// JavaScript text `find_inline_exprs` found inside the braces. Handed back
+/// alongside the HTML so a sandbox consumer never needs its own `${…}` scan of
+/// the raw prose text.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProseSpanRef {
     /// Matches the `data-span-id` attribute of this span's placeholder
@@ -37,11 +36,11 @@ pub struct RenderedProse {
     /// `text` rendered to HTML via `pulldown-cmark`, with each `${…}` span
     /// replaced by a `<span data-span-id="{span_id_prefix}:{i}"></span>`
     /// placeholder (`i` 0-indexed in document order) and all raw HTML the
-    /// author typed escaped to visible literal text (ledger R69) — see
+    /// author typed escaped to visible literal text — see
     /// [`escape_html_text`]'s doc comment for why.
     pub html: String,
     /// One entry per placeholder in `html`, same order, `id` matching that
-    /// placeholder's `data-span-id` exactly (ledger R70).
+    /// placeholder's `data-span-id` exactly.
     pub spans: Vec<ProseSpanRef>,
 }
 
@@ -70,9 +69,9 @@ pub struct RenderedProse {
 /// redundant step rather than adding a second, non-standard escaper.)
 ///
 /// `text` and `span_id_prefix` deterministically produce the same
-/// [`RenderedProse::spans`] ids every call (ledger R70) — a fresh per-call
-/// random nonce only insulates the internal sentinel substitution from
-/// colliding with the prose's own text, it never reaches the returned ids.
+/// [`RenderedProse::spans`] ids every call — a fresh per-call random nonce
+/// only insulates the internal sentinel substitution from colliding with the
+/// prose's own text, it never reaches the returned ids.
 pub fn render_prose_html(text: &str, span_id_prefix: &str) -> RenderedProse {
     // 1. Find spans with the existing, correct scanner -- do not rescan.
     let found = find_inline_exprs(text);

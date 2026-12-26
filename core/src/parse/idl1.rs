@@ -1,11 +1,10 @@
-//! `.idl1` session file parser (DRAFT spec 2026-10-15,
-//! `docs/specs/idl1-file-format.md`).
+//! `.idl1` session file parser (`docs/specs/idl1-file-format.md`).
 //!
-//! IDL1 hardware's own format, separate from `.idl0` (Isaac, 2026-10-15).
-//! Records keep `.idl0`'s `[type:u8][len:u16][payload]` framing, so unknown
-//! types are skipped by length. IMU sample times come from the chips' own
-//! clocks ([`super::idl1_timing`]); every other channel carries its own
-//! recorded timestamp.
+//! IDL1 hardware's own format, separate from `.idl0`. Records keep `.idl0`'s
+//! `[type:u8][len:u16][payload]` framing, so unknown types are skipped by
+//! length. IMU sample times come from the chips' own clocks
+//! ([`super::idl1_timing`]); every other channel carries its own recorded
+//! timestamp.
 //!
 //! Output is the same C1 [`Session`] model as `.idl0`: per-channel `t_us`
 //! from the session's first sample, lost IMU samples filled linearly and
@@ -386,13 +385,12 @@ pub fn parse_idl1(bytes: &[u8]) -> Result<ParseResult, ParseError> {
     })
 }
 
-/// Low-g readings at or above this fraction of full scale count as
-/// saturated, and the merge takes the high-g reading there (Isaac,
-/// 2026-10-15: "95% seems right").
+/// Low-g readings at or above this fraction of full scale count as saturated,
+/// and the merge takes the high-g reading there ("95% seems right").
 const LOW_G_SATURATION: f64 = 0.95;
 
-/// Merges each IMU accel axis's low-g and high-g streams at import (Isaac,
-/// 2026-10-14/15; `.idl1` DRAFT spec §4.5). For every axis with both:
+/// Merges each IMU accel axis's low-g and high-g streams at import
+/// (2026-10-14/15; `.idl1` DRAFT spec §4.5). For every axis with both:
 ///
 /// - the merged channel takes the low-g name (`IMU1_AccelX`), so workbooks
 ///   and charts keep working, and runs on whichever stream has the higher
@@ -402,8 +400,8 @@ const LOW_G_SATURATION: f64 = 0.95;
 ///   low-g full scale, where it takes the high-g reading instead; the
 ///   other stream is read by linear interpolation;
 /// - high-g is taken as linear and scaled by its registry scale, with no
-///   per-session calibration (Isaac: "assume it's scaled correctly and
-///   linear... we can play with this after the fact");
+///   per-session calibration ("assume it's scaled correctly and linear... we
+///   can play with this after the fact");
 /// - the raw streams stay, the low-g one renamed `IMU1_LgAccelX` and the
 ///   high-g one as recorded (`IMU1_HgAccelX`), so the merge can be checked.
 fn merge_high_g(channels: &mut Vec<Channel>) {

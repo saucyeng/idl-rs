@@ -1,7 +1,7 @@
 //! Scalar aggregates and their colliding rolling/elementwise forms: one
-//! argument reduces the selected window to a scalar (R123/R124), two take
-//! the other call form. Their bodies count the arguments, because the arity
-//! errors name the call forms as they always have.
+//! argument reduces the selected window to a scalar, two take the other call
+//! form. Their bodies count the arguments, because the arity errors name the
+//! call forms as they always have.
 
 use crate::math::eval::{channel, channel_window, elemwise, err, one_channel, one_channel_windowed, require_arg_count, require_channel, require_scalar, take_kwarg};
 use crate::math::registry::Ctx;
@@ -48,9 +48,9 @@ pub(super) fn std(ctx: &Ctx, args: &[Value]) -> Result<Value, MathEvalError> {
     aggregate_or_rolling(ctx, args, crate::math::aggregate::std_pop, crate::statistics::rolling_std)
 }
 
-/// `mean(ch)` / `mean(ch, w)` / `mean(ch, window=w)`: the keyword (C2 §3.2,
-/// R143 item 1) is a non-overloaded spelling of the rolling form, additive
-/// to the positional one.
+/// `mean(ch)` / `mean(ch, w)` / `mean(ch, window=w)`: the keyword (C2 §3.2) is
+/// a non-overloaded spelling of the rolling form, additive to the positional
+/// one.
 pub(super) fn mean(ctx: &Ctx, args: &[Value]) -> Result<Value, MathEvalError> {
     let name = ctx.name();
     let window_kw = take_kwarg(name, "window", args.len() >= 2, ctx.kwargs())?;
@@ -112,8 +112,8 @@ pub(super) fn median(ctx: &Ctx, args: &[Value]) -> Result<Value, MathEvalError> 
     }
 }
 
-/// `percentile(ch, q)`: the linear-interpolated percentile of the window,
-/// `q` in 0..=100 (`numpy.percentile`'s name, retired from `p`, R143).
+/// `percentile(ch, q)`: the linear-interpolated percentile of the window, `q`
+/// in 0..=100 (`numpy.percentile`'s name, retired from `p`).
 pub(super) fn percentile(ctx: &Ctx, args: &[Value]) -> Result<Value, MathEvalError> {
     if args.len() != 2 {
         return Err(err(MathEvalErrorKind::ArgCount, "percentile(channel, quantile) takes 2 args"));

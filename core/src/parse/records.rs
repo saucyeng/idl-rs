@@ -262,14 +262,13 @@ pub fn read_registry_entry_v3(reader: &mut ByteReader) -> Result<ChannelRegistry
 
 /// Parses a GPS_FIX (0x02) record — identical wire format in v2 and v3.
 ///
-/// Emits the eight GPS channels, with lat/lon/alt/heading baked to physical
-/// units at parse time (ruling R27) and no metadata scale/offset. Optionally seeds the
-/// `anchor` from the first non-zero `gps_epoch_ms` (for §5.6 back-fill) and
-/// folds `device_timestamp_us` into `origin` (the event-time zero). Pushes
-/// this fix's own `device_ts_us` into `gps_ts` only once every fallible field
-/// read below has succeeded — every GPS channel shares this one per-fix
-/// timestamp as its `t_us` source, and a mid-record truncation must not leave
-/// `gps_ts` ahead of the `GPS_*` columns (C1 §2's mandatory
+/// Emits the eight GPS channels, with lat/lon/alt/heading baked to physical units at
+/// parse time and no metadata scale/offset. Optionally seeds the `anchor` from the
+/// first non-zero `gps_epoch_ms` (for §5.6 back-fill) and folds `device_timestamp_us`
+/// into `origin` (the event-time zero). Pushes this fix's own `device_ts_us` into
+/// `gps_ts` only once every fallible field read below has succeeded — every GPS
+/// channel shares this one per-fix timestamp as its `t_us` source, and a mid-record
+/// truncation must not leave `gps_ts` ahead of the `GPS_*` columns (C1 §2's mandatory
 /// `t_us.len() == column.len()`).
 pub fn parse_gps_record(
     reader: &mut ByteReader,
@@ -307,9 +306,9 @@ pub fn parse_gps_record(
 
     out.push("GPS_EpochMs", gps_epoch_ms as f64);
     // GPS_Latitude/Longitude/Altitude/Heading are baked to physical units at
-    // parse time (ruling R27), the same convention already used by
-    // `WheelFront`/`HR_RR`: no metadata `scale`/`offset` key, the division
-    // happens once here instead of in every consumer.
+    // parse time, the same convention already used by `WheelFront`/`HR_RR`: no
+    // metadata `scale`/`offset` key, the division happens once here instead of
+    // in every consumer.
     out.push("GPS_Latitude", latitude as f64 * 1e-7);
     out.push("GPS_Longitude", longitude as f64 * 1e-7);
     out.push("GPS_Altitude", altitude as f64 * 0.1);
@@ -502,17 +501,17 @@ pub fn build_spans(
 /// domain — the caller subtracts the session-wide origin uniformly afterward,
 /// the same way it already does for every non-IMU channel).
 ///
-/// **The grid is shared at its start, not at its end (ruling R241).** Every
-/// IMU's slot 0 still sits at `t0`, so the three streams remain index-aligned
-/// from the front; but each ends at its own last recorded sample. The old
-/// session-wide length padded an IMU that stopped early out to the longest
-/// stream's, with a forward-extrapolated tail that pushed `duration_ms` and
-/// the union `t` axis past the end of the recording (up to ~52 s on a real
-/// session). The leading pad is kept: it is bounded by the spread of the
-/// IMUs' start instants — one FIFO drain, milliseconds — where the tail was
-/// bounded by nothing, and dropping it would also drop the front-of-stream
-/// index alignment C1 §3.3's reconciliation premise still rests on. Both
-/// pads are marked in `gaps` either way.
+/// **The grid is shared at its start, not at its end.** Every IMU's slot 0
+/// still sits at `t0`, so the three streams remain index-aligned from the
+/// front; but each ends at its own last recorded sample. The old session-wide
+/// length padded an IMU that stopped early out to the longest stream's, with a
+/// forward-extrapolated tail that pushed `duration_ms` and the union `t` axis
+/// past the end of the recording (up to ~52 s on a real session). The leading
+/// pad is kept: it is bounded by the spread of the IMUs' start instants — one
+/// FIFO drain, milliseconds — where the tail was bounded by nothing, and
+/// dropping it would also drop the front-of-stream index alignment C1 §3.3's
+/// reconciliation premise still rests on. Both pads are marked in `gaps`
+/// either way.
 pub struct ImuGridPlan {
     /// Per-IMU corrected period (µs): `effective_period_us` from seam
     /// correction, or `nominal_period_us` when unreconciled.
@@ -522,11 +521,11 @@ pub struct ImuGridPlan {
     /// Whether each IMU has ≥2 samples and is therefore reconciled.
     reconciled: [bool; 3],
     /// Per-IMU grid length: that IMU's own occupied length — leading pad +
-    /// received samples + interior fills — and nothing beyond it (ruling
-    /// R241). There is no session-wide length: an IMU that stopped early
-    /// ends at its own last recorded sample rather than being padded out to
-    /// the longest stream's, which used to put up to ~52 s of synthesized
-    /// tail into `duration_ms` and the union `t` axis.
+    /// received samples + interior fills — and nothing beyond it. There is no
+    /// session-wide length: an IMU that stopped early ends at its own last
+    /// recorded sample rather than being padded out to the longest stream's,
+    /// which used to put up to ~52 s of synthesized tail into `duration_ms`
+    /// and the union `t` axis.
     grid_len: [usize; 3],
     /// Per-IMU drop list `(received_index, missing)`, used by the rebuild.
     gaps_received: [Vec<(usize, usize)>; 3],
@@ -538,26 +537,26 @@ pub struct ImuGridPlan {
     corrected: [Vec<i64>; 3],
     /// The **raw, pre-correction** device stamps, index-aligned with
     /// [`Self::corrected`] — the source of each kept slot's `t_recorded_us`
-    /// (contract C1 §3.2, ruling R240). Kept separately because §3.2's column
-    /// is verbatim by definition: once the two are the same array, the seam
-    /// detector `fetch_seams` runs has nothing left to detect against (C1
-    /// §3.3's step 1 reads recorded deltas, whose within-burst spacing the
-    /// correction deliberately flattens), and no column anywhere retains a
-    /// pre-correction stamp.
+    /// (contract C1 §3.2). Kept separately because §3.2's column is verbatim
+    /// by definition: once the two are the same array, the seam detector
+    /// `fetch_seams` runs has nothing left to detect against (C1 §3.3's step 1
+    /// reads recorded deltas, whose within-burst spacing the correction
+    /// deliberately flattens), and no column anywhere retains a pre-correction
+    /// stamp.
     raw: [Vec<i64>; 3],
 }
 
 impl ImuGridPlan {
-    /// Builds the plan. `corrected[i]` is IMU `i`'s burst-seam-corrected
-    /// stamp sequence (`seam_correction::correct_burst_seams(..).corrected_us`,
-    /// or the raw stamps verbatim for an IMU with <2 samples — correction is
-    /// a no-op there per the burst-correction module). `effective_period_us[i]`
+    /// Builds the plan. `corrected[i]` is IMU `i`'s burst-seam-corrected stamp
+    /// sequence (`seam_correction::correct_burst_seams(..).corrected_us`, or
+    /// the raw stamps verbatim for an IMU with <2 samples — correction is a
+    /// no-op there per the burst-correction module). `effective_period_us[i]`
     /// is that same call's `effective_period_us`. `raw[i]` is the same IMU's
     /// **verbatim** recorded stamp sequence — the input correction ran on,
     /// index-aligned with `corrected[i]` and the same length — which becomes
-    /// `t_recorded_us` (C1 §3.2, R240). `nominal_period_us` is the fallback
-    /// for an IMU with <2 samples (no correction ran, so no effective period
-    /// exists; `raw` and `corrected` are then the same values).
+    /// `t_recorded_us` (C1 §3.2). `nominal_period_us` is the fallback for an
+    /// IMU with <2 samples (no correction ran, so no effective period exists;
+    /// `raw` and `corrected` are then the same values).
     pub fn build_from_corrected(
         corrected: [Vec<i64>; 3],
         raw: [Vec<i64>; 3],
@@ -584,22 +583,21 @@ impl ImuGridPlan {
             reconciled[i] = true;
             period_us[i] = effective_period_us[i];
             let first = corrected[i][0];
-            // **Floor, not round** (ruling R248): the leading pad extrapolates
-            // backward from `first` at `period_us`, so its earliest slot sits
-            // at `first - leading × period`. Rounding *up* would put that slot
-            // before `t0` — the session origin — and C1 §3.5 invariant 1's
-            // `t_us >= 0` would fail on a synthesized slot. Flooring keeps
-            // every pad slot inside `[t0, first)` by construction, at the cost
-            // of at most one fewer pad slot than the nearest-integer count.
+            // **Floor, not round**: the leading pad extrapolates backward from
+            // `first` at `period_us`, so its earliest slot sits at `first -
+            // leading × period`. Rounding *up* would put that slot before `t0`
+            // — the session origin — and C1 §3.5 invariant 1's `t_us >= 0`
+            // would fail on a synthesized slot. Flooring keeps every pad slot
+            // inside `[t0, first)` by construction, at the cost of at most one
+            // fewer pad slot than the nearest-integer count.
             leading[i] = (((first - t0v) as f64) / period_us[i] as f64).floor().max(0.0) as usize;
 
-            // Gap detection, once, against the corrected stamps and this
-            // IMU's own effective period — same absolute-slot rule as the
-            // pre-idl1 hot loop (SPEC §15.2), just relocated per C1 §3.3.
-            // Corrected stamps are already strictly increasing (burst
-            // correction's monotonicity guarantee), so there is no
-            // backward-step case to handle here — that was filtered
-            // pre-correction, in the parser's hot loop.
+            // Gap detection, once, against the corrected stamps and this IMU's
+            // own effective period — same absolute-slot rule as the pre-idl1
+            // hot loop, just relocated per C1 §3.3. Corrected stamps are
+            // already strictly increasing (burst correction's monotonicity
+            // guarantee), so there is no backward-step case to handle here —
+            // that was filtered pre-correction, in the parser's hot loop.
             let mut last_abs_slot: i64 = 0;
             for k in 1..corrected[i].len() {
                 let delta = corrected[i][k] - corrected[i][k - 1];
@@ -618,9 +616,9 @@ impl ImuGridPlan {
             occupied[i] = leading[i] + corrected[i].len() + total_missing;
         }
 
-        // No session-wide `target_len` (R241): each IMU's grid is exactly its
-        // own occupied length, so `build_spans` never appends a trailing span
-        // and the rebuilds never pad past the last real sample.
+        // No session-wide `target_len`: each IMU's grid is exactly its own
+        // occupied length, so `build_spans` never appends a trailing span and
+        // the rebuilds never pad past the last real sample.
         let grid_len = occupied;
         let mut spans: [Vec<GapSpan>; 3] = Default::default();
         for i in 0..3 {
@@ -766,9 +764,9 @@ fn slot_times_from_corrected(
 
 /// Builds a dense `t_recorded_us` array for one IMU's grid: at a slot that
 /// holds a real (non-synthesized) sample, that sample's **verbatim recorded**
-/// timestamp (`stamps` is the raw, pre-correction sequence — contract C1 §3.2,
-/// ruling R240); at every other slot (leading pad, interior fill, trailing pad
-/// — all covered by a `GapSpan`), the corresponding value from `slot_t_us` (a
+/// timestamp (`stamps` is the raw, pre-correction sequence — contract C1
+/// §3.2); at every other slot (leading pad, interior fill, trailing pad — all
+/// covered by a `GapSpan`), the corresponding value from `slot_t_us` (a
 /// harmless, documented placeholder — see [`ImuGridPlan::reconcile`]'s doc; a
 /// synthesized slot has no recorded stamp to carry, and the gap list, not the
 /// content, is what says so). Mirrors `rebuild_i16`'s fill-pattern walk
@@ -1267,7 +1265,7 @@ mod tests {
 
     #[test]
     fn reconcile_a_corrected_imu_puts_the_raw_stamp_in_t_recorded_us_and_the_corrected_one_in_t_us() {
-        // Arrange — ruling R240: the two columns must mean different things.
+        // Arrange — the two columns must mean different things.
         let (raw, corrected) = worked_example_raw_and_corrected();
         let plan = ImuGridPlan::build_from_corrected(
             [corrected.clone(), Vec::new(), Vec::new()],
@@ -1360,7 +1358,7 @@ mod tests {
 
     #[test]
     fn an_imu_that_stops_early_ends_at_its_own_last_recorded_sample() {
-        // Arrange — ruling R241: IMU0 runs for 100 samples, IMU1 stops after
+        // Arrange — IMU0 runs for 100 samples, IMU1 stops after
         // 10. Both at 1000 µs, starting together.
         let long: Vec<i64> = (0..100).map(|i| 1_000_000 + i * 1000).collect();
         let short: Vec<i64> = (0..10).map(|i| 1_000_000 + i * 1000).collect();

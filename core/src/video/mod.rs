@@ -1,9 +1,8 @@
-//! Linked video (video spec `2026-10-16-idl1-video-DRAFT.md`, step 1):
-//! ISO-BMFF walking, GPMF telemetry parsing and sync-offset estimation,
-//! recovered from idl0 (idl-rs tag `idl0-video-export`)
-//! without its painters (design D9 still holds for those). Pure: `std::fs`
-//! and `std::io` only. The `session.json` side of linking lives in
-//! `idl_library::video`.
+//! Linked video (step 1): ISO-BMFF walking, GPMF telemetry parsing and
+//! sync-offset estimation, recovered from idl0 (idl-rs tag
+//! `idl0-video-export`) without its painters (design D9 still holds for
+//! those). Pure: `std::fs` and `std::io` only. The `session.json` side of
+//! linking lives in `idl_library::video`.
 //!
 //! [`VideoLink`] is one C1 §6 `videos` entry, serialised as is across IPC
 //! (C3 §3.12).
@@ -26,7 +25,7 @@ pub enum SyncMethod {
     /// Coarse: camera clocks are often local time, and drift.
     CreationTime,
     /// Set by hand, or linked with no time anchor at all. Never replaced
-    /// automatically (video spec §4.3).
+    /// automatically.
     Manual,
     /// The camera's own accelerometer cross-correlated with the logger's
     /// pods, around a GPMF or creation-time anchor (camera IMU spec §2).
@@ -182,7 +181,7 @@ impl VideoError {
     }
 }
 
-/// [`VideoErrorKind::NoTime`]'s message (C3 §3.12, lead ruling E4).
+/// [`VideoErrorKind::NoTime`]'s message (C3 §3.12).
 pub const NO_TIME_MESSAGE: &str = "This video has no recording time to match by; link it from the session.";
 
 impl fmt::Display for VideoError {

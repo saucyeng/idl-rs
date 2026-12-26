@@ -168,9 +168,9 @@ pub fn parse_v3(bytes: &[u8]) -> Result<ParseResult, ParseError> {
             let seam = crate::session::seam_correction::correct_burst_seams(&imu_recorded_ts[i], period_us);
             effective_period_us[i] = seam.effective_period_us;
             corrected[i] = seam.corrected_us;
-            // Never silently drop a non-fatal anomaly (CLAUDE.md §5) — tag
-            // each with its source IMU so a caller reading the flattened
-            // list can tell which stream it came from.
+            // Never silently drop a non-fatal anomaly — tag each with its
+            // source IMU so a caller reading the flattened list can tell which
+            // stream it came from.
             import_warnings.extend(seam.warnings.into_iter().map(|w| {
                 crate::session::seam_correction::ImportWarning {
                     kind: w.kind,
@@ -183,32 +183,31 @@ pub fn parse_v3(bytes: &[u8]) -> Result<ParseResult, ParseError> {
     }
 
     // Drop reconciliation (contract C1 §3.3): gap detection runs once, here,
-    // against each IMU's own corrected stamps and effective period — never
-    // the nominal period, and never inline in the hot loop (that was the
-    // phantom-drop mechanism C1's worked example demonstrates).
-    // The raw stamps go into the plan beside the corrected ones: `t` is the
-    // corrected axis (C1 §3.1) and `_t_recorded_us` is the verbatim device
-    // stamp (C1 §3.2, ruling R240), so the two columns describe different
-    // things and `fetch_seams` has a pre-correction sequence to detect bursts
-    // in. `imu_recorded_ts` is moved here — nothing reads it afterwards.
-    // The IMU half of the session origin, taken **before** the plan consumes
-    // the arrays: the earliest corrected stamp of every IMU — including one
-    // with too few samples to reconcile, whose `corrected` is its raw stamps
-    // verbatim (correction is a no-op there). The plan's own grid anchor
-    // covers only *reconciled* IMUs, which is right for the grid and too
-    // narrow for the origin.
+    // against each IMU's own corrected stamps and effective period — never the
+    // nominal period, and never inline in the hot loop (that was the
+    // phantom-drop mechanism C1's worked example demonstrates). The raw stamps
+    // go into the plan beside the corrected ones: `t` is the corrected axis
+    // (C1 §3.1) and `_t_recorded_us` is the verbatim device stamp (C1 §3.2),
+    // so the two columns describe different things and `fetch_seams` has a
+    // pre-correction sequence to detect bursts in. `imu_recorded_ts` is moved
+    // here — nothing reads it afterwards. The IMU half of the session origin,
+    // taken **before** the plan consumes the arrays: the earliest corrected
+    // stamp of every IMU — including one with too few samples to reconcile,
+    // whose `corrected` is its raw stamps verbatim (correction is a no-op
+    // there). The plan's own grid anchor covers only *reconciled* IMUs, which
+    // is right for the grid and too narrow for the origin.
     let imu_corrected_min = corrected.iter().filter_map(|c| c.first().copied()).min();
     let plan =
         ImuGridPlan::build_from_corrected(corrected, imu_recorded_ts, effective_period_us, period_us);
-    // Session origin (contract C1 §3.1, ruling R248): the minimum **corrected**
-    // stamp across every source — the IMUs' via the plan's anchor, every other
-    // source's recorded stamps verbatim (for those, recorded *is* corrected,
-    // C1 §3.3). Not `origin.min_us`, which is the minimum *raw* stamp: burst
-    // correction re-spaces burst 0 backward at the measured period, so an IMU
-    // running slower than its configured ODR has a corrected first sample
-    // earlier than its raw one, and anchoring on the raw minimum left the first
-    // corrected samples at a negative `t` — a direct breach of §3.5 invariant 1
-    // (`t_us >= 0`), measured at about -1.3 ms on a real session.
+    // Session origin (contract C1 §3.1): the minimum **corrected** stamp across
+    // every source — the IMUs' via the plan's anchor, every other source's
+    // recorded stamps verbatim (for those, recorded *is* corrected, C1 §3.3).
+    // Not `origin.min_us`, which is the minimum *raw* stamp: burst correction
+    // re-spaces burst 0 backward at the measured period, so an IMU running
+    // slower than its configured ODR has a corrected first sample earlier than
+    // its raw one, and anchoring on the raw minimum left the first corrected
+    // samples at a negative `t` — a direct breach of §3.5 invariant 1 (`t_us >=
+    // 0`), measured at about -1.3 ms on a real session.
     let non_imu_min = gps_ts
         .iter()
         .copied()
@@ -257,8 +256,8 @@ pub fn parse_v3(bytes: &[u8]) -> Result<ParseResult, ParseError> {
         } else {
             // No recorded timestamp captured for this name (should not happen
             // for a real registry channel) — empty t_us degrades gracefully
-            // rather than panicking (CLAUDE.md §5); surfaced by the round-trip
-            // test in Task 9 if it ever fires.
+            // rather than panicking; surfaced by the round-trip test in Task 9
+            // if it ever fires.
             (Vec::new(), generic_source_kind(&name))
         };
         channels.push(Channel {
@@ -286,15 +285,14 @@ pub fn parse_v3(bytes: &[u8]) -> Result<ParseResult, ParseError> {
     if effective_start_ms == 0 {
         if let (Some(epoch), Some(dev)) = (gps_anchor.gps_epoch_ms, gps_anchor.device_ts_us) {
             // `t0_us`, not the raw minimum: C1 §3.1 defines this value as the
-            // wall clock at `t = 0`, and `t = 0` is the session origin (R248).
+            // wall clock at `t = 0`, and `t = 0` is the session origin.
             let first_sample_us = t0_us;
             effective_start_ms =
                 epoch - ((dev - first_sample_us) as f64 / 1000.0).round() as i64;
             timestamp_source = crate::session::TimestampSource::GpsBackfill;
         }
-        // else: still `0` — the header is where the `0` came from, so
-        // `Header` remains truthful about provenance (only `"user"` changes
-        // any read, per R194).
+        // else: still `0` — the header is where the `0` came from, so `Header`
+        // remains truthful about provenance (only `"user"` changes any read).
     }
 
     Ok(ParseResult {
@@ -307,10 +305,9 @@ pub fn parse_v3(bytes: &[u8]) -> Result<ParseResult, ParseError> {
             source_format: crate::session::SourceFormat::Idl0,
             // Filled by the caller, not here — `parse_v3` only sees the
             // decoded record stream, not the raw file bytes it came from.
-            // `SessionHandle::from_bytes` computes `sha256(bytes)` (the
-            // `sha2` dependency, Task 1) and overwrites this field after
-            // `parse()` returns, before synthesis runs (see idl_library::blob,
-            // Task 8).
+            // `SessionHandle::from_bytes` computes `sha256(bytes)` (the `sha2`
+            // dependency) and overwrites this field after `parse()` returns,
+            // before synthesis runs (see idl_library::blob).
             blob_sha256: String::new(),
             channels,
         },
@@ -643,7 +640,7 @@ mod tests {
         assert_relative_eq!(find(&r, "IMU0_GyroX").materialize()[0], 1000.0 * GYRO_SCALE as f64, epsilon = 1e-3);
 
         // GPS: epoch/sats are verbatim wire integers; lat/lon are baked to
-        // physical decimal degrees at parse time (ruling R27): raw ×1e-7.
+        // physical decimal degrees at parse time: raw ×1e-7.
         assert_eq!(find(&r, "GPS_EpochMs").materialize()[0], RMC_UTC_MS as f64);
         assert_relative_eq!(
             find(&r, "GPS_Latitude").materialize()[0],
@@ -852,16 +849,16 @@ mod tests {
     #[test]
     fn single_imu_drop_is_linearly_filled_and_recorded() {
         // Arrange — IMU0 at 1000 Hz; the 3rd sample arrives 2 periods after the
-        // 2nd (one sample dropped between received indices 1 and 2), followed by
-        // 9 more single-sample "bursts" of ordinary ±2 µs read-instant jitter (5
-        // at 998 µs, 4 at 1002 µs) — realistic surrounding burst context so the
+        // 2nd (one sample dropped between received indices 1 and 2), followed by 9
+        // more single-sample "bursts" of ordinary ±2 µs read-instant jitter (5 at
+        // 998 µs, 4 at 1002 µs) — realistic surrounding burst context so the
         // drop's own skewed 1500 µs burst-to-burst estimate is one of 10 total
         // estimates, not the only one. C1 §3.3's median-not-mean robustness
         // guarantee only holds with enough other estimates for the skewed one to
-        // be an outlier the median ignores (R12):
-        // median(998, 998, 998, 998, 998, 1002, 1002, 1002, 1002, 1500) = 1000 µs,
-        // exactly nominal, so the drop is still detected as a genuine gap rather
-        // than reinterpreted as an off-nominal true ODR.
+        // be an outlier the median ignores: median(998, 998, 998, 998, 998, 1002,
+        // 1002, 1002, 1002, 1500) = 1000 µs, exactly nominal, so the drop is still
+        // detected as a genuine gap rather than reinterpreted as an off-nominal
+        // true ODR.
         let registry = vec![v3_registry_entry(0, 4, 1000, 1.0, 0.0, "IMU0_AccelX", "raw")];
         let buf = cat(&[
             Header { schema_version: 3, imu_mask: 0x01, imu_sample_rate_hz: 1000, ..Default::default() }
@@ -907,7 +904,7 @@ mod tests {
         // of realistic surrounding burst context: IMU0 as ordinary jittery
         // single-sample "bursts" (±2 µs seams, no further drops), IMU1 as plain
         // nominal continuation — so IMU0's median has enough burst-to-burst
-        // estimates for its drop's skewed one to be an ignorable outlier (R12):
+        // estimates for its drop's skewed one to be an ignorable outlier:
         // median(1333.33, 998×5, 1002×4) = 1000 µs, matching IMU1's trivial
         // (single-burst, no-estimate) nominal fallback exactly. Reconciliation
         // must make them equal-length and land the spike on the same slot so
@@ -974,14 +971,14 @@ mod tests {
 
     #[test]
     fn a_burst_corrected_earlier_than_its_raw_stamp_still_anchors_the_session_at_zero() {
-        // Arrange — ruling R248. An IMU configured at 800 Hz (nominal 1250 µs)
-        // but genuinely running *slower*: true period 1300 µs, bursts of 4, so
+        // Arrange — An IMU configured at 800 Hz (nominal 1250 µs) but
+        // genuinely running *slower*: true period 1300 µs, bursts of 4, so
         // read instants are 5200 µs apart. The firmware walks each burst back
-        // at the nominal 1250, so burst 0's raw stamps start at
-        // 100_000 - 3×1250 = 96_250; correction re-spaces it at the measured
-        // 1300, putting the corrected first sample at 100_000 - 3×1300 =
-        // 96_100 — 150 µs EARLIER than any raw stamp in the file. Anchored on
-        // the raw minimum (the pre-R248 rule) that sample sat at t = -150.
+        // at the nominal 1250, so burst 0's raw stamps start at 100_000 -
+        // 3×1250 = 96_250; correction re-spaces it at the measured 1300,
+        // putting the corrected first sample at 100_000 - 3×1300 = 96_100 —
+        // 150 µs EARLIER than any raw stamp in the file. Anchored on the raw
+        // minimum (the pre-R248 rule) that sample sat at t = -150.
         let mut raw_stamps: Vec<i64> = Vec::new();
         for burst in 0..4i64 {
             let t_read = 100_000 + burst * 5200;
@@ -1028,9 +1025,9 @@ mod tests {
 
     #[test]
     fn an_imu_that_stops_early_does_not_stretch_the_session_past_its_last_real_stamp() {
-        // Arrange — ruling R241. IMU0 records 12 samples at 1000 µs; IMU1
-        // stops after 4. Before R241, IMU1 was padded out to IMU0's length
-        // with a forward-extrapolated tail, and both the union `t` axis and
+        // Arrange — IMU0 records 12 samples at 1000 µs; IMU1 stops after 4.
+        // Before R241, IMU1 was padded out to IMU0's length with a
+        // forward-extrapolated tail, and both the union `t` axis and
         // `duration_ms` (a max over channels) reported time that was never
         // recorded.
         let registry = vec![
@@ -1080,8 +1077,8 @@ mod tests {
         // more samples of realistic surrounding burst context (IMU0 jittery
         // single-sample "bursts", IMU1 plain nominal continuation) so IMU0's
         // median has enough burst-to-burst estimates for its drop's skewed one
-        // to be an ignorable outlier (R12) rather than the only estimate. The
-        // old (n-1)/span formula gave 800 vs 1000 Hz; the nominal rate is
+        // to be an ignorable outlier rather than the only estimate. The old
+        // (n-1)/span formula gave 800 vs 1000 Hz; the nominal rate is
         // identical.
         let registry = vec![
             v3_registry_entry(0, 4, 1000, 1.0, 0.0, "IMU0_AccelX", "raw"),
@@ -1409,17 +1406,17 @@ mod tests {
         assert_relative_eq!(ch.nominal_rate_hz, 1e6 / 1200.0, epsilon = 1e-6);
         assert!(ch.t_us.windows(2).all(|w| w[1] - w[0] == 1200));
 
-        // t_recorded_us holds the **raw** stamps the firmware wrote (ruling
-        // R240, C1 §3.2), expressed against the session origin: 1250 µs inside
-        // each burst — the nominal cadence the FIFO walk-back uses — and
-        // 1050 µs across each seam. That is the sequence `seam_spans` detects
-        // bursts in, and it is not a copy of t_us.
+        // t_recorded_us holds the **raw** stamps the firmware wrote (C1 §3.2),
+        // expressed against the session origin: 1250 µs inside each burst —
+        // the nominal cadence the FIFO walk-back uses — and 1050 µs across
+        // each seam. That is the sequence `seam_spans` detects bursts in, and
+        // it is not a copy of t_us.
         //
-        // The origin is the earliest **corrected** stamp (96_400 here, R248),
-        // and this IMU runs faster than nominal, so correction moved burst 0
-        // *later* than its raw stamps: the first recorded value is
-        // 96_250 - 96_400 = -150. C1 §3.2 says so — `t >= 0` is an invariant
-        // of `t`, never of the verbatim recorded column.
+        // The origin is the earliest **corrected** stamp (96_400 here), and
+        // this IMU runs faster than nominal, so correction moved burst 0
+        // *later* than its raw stamps: the first recorded value is 96_250 -
+        // 96_400 = -150. C1 §3.2 says so — `t >= 0` is an invariant of `t`,
+        // never of the verbatim recorded column.
         let t_recorded = ch.t_recorded_us.as_ref().expect("an IMU channel carries recorded stamps");
         let origin_us = 96_400;
         let expected: Vec<i64> = raw_stamps.iter().map(|t| t - origin_us).collect();

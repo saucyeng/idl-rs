@@ -43,20 +43,19 @@ fn constant_display(raw: &ConstantRaw) -> String {
     }
 }
 
-/// Merges `local` and `peer` front matter against their common `base` (C2
-/// §7.1, amended by R151 item 10 / plan §3.4 for the retired-name migration,
-/// `runs/2026-09-08/scipy-alignment-plan.md`). `id` is immutable identity: a
+/// Merges `local` and `peer` front matter against their common `base` (C2 §7.1
+/// / plan §3.4 for the retired-name migration). `id` is immutable identity: a
 /// mismatched `id` is refused outright (`Err`) rather than merged — not the
 /// same workbook. `version` is **not** refused on a mismatch: a `version: 3`
 /// side that has not yet been re-saved through the migration meeting a
-/// `version: 4` peer that has is not a different-file situation, it's what
-/// the migration in flight looks like — the merged document's `version` is
-/// the higher of the two (the migrating side wins, never the other way:
-/// nothing here ever produces a merged `version: 3` from a `version: 4`
-/// input). [`MergeError::VersionMismatch`] is kept as a typed error for a
-/// version pairing outside `{3, 4}`, which the parser's own version gate
-/// (C2 §3.5) should already prevent from reaching here — defensive, not
-/// reachable in practice today.
+/// `version: 4` peer that has is not a different-file situation, it's what the
+/// migration in flight looks like — the merged document's `version` is the
+/// higher of the two (the migrating side wins, never the other way: nothing
+/// here ever produces a merged `version: 3` from a `version: 4` input).
+/// [`MergeError::VersionMismatch`] is kept as a typed error for a version
+/// pairing outside `{3, 4}`, which the parser's own version gate (C2 §3.5)
+/// should already prevent from reaching here — defensive, not reachable in
+/// practice today.
 ///
 /// `peer_name` (a human-readable label for the peer device/workbook,
 /// distinct from the `name` *field* being merged) is threaded through for

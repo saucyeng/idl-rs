@@ -1,10 +1,10 @@
-//! One channel's decoded samples, read on its own (ruling R203.1).
+//! One channel's decoded samples, read on its own.
 //!
-//! `data.parquet` is columnar: a request for one channel reads that column
-//! and the `t` column, never the whole file. [`ChannelSamples`] is what
+//! `data.parquet` is columnar: a request for one channel reads that column and
+//! the `t` column, never the whole file. [`ChannelSamples`] is what
 //! `crate::store::parquet::read_channel` returns — the same fields a
 //! [`Channel`] carries, with the two long axes behind [`Arc`] so a cache can
-//! hand the same decode to many callers without copying it (ruling R203.2).
+//! hand the same decode to many callers without copying it.
 
 use std::sync::Arc;
 
@@ -78,10 +78,10 @@ impl ChannelSamples {
     /// instead of cloning it ([`Self::to_channel`] clones everything).
     ///
     /// The column is the large allocation — 8 B/sample on a 22 M-sample
-    /// channel is 181 MB — so the path that hands a freshly-decoded channel
-    /// to a [`crate::session::handle::SessionHandle`] must move it, not
-    /// duplicate it (ruling R211.3). Only the two time axes are copied, and
-    /// only because `Arc<[i64]>` cannot be reclaimed as a `Vec<i64>`.
+    /// channel is 181 MB — so the path that hands a freshly-decoded channel to
+    /// a [`crate::session::handle::SessionHandle`] must move it, not duplicate
+    /// it. Only the two time axes are copied, and only because `Arc<[i64]>`
+    /// cannot be reclaimed as a `Vec<i64>`.
     pub fn into_channel(self) -> Channel {
         Channel {
             channel_id: self.channel_id,
@@ -158,10 +158,10 @@ impl ChannelSamples {
 
     /// Resident heap bytes: both time axes plus the compact sample storage.
     ///
-    /// The number a byte-budgeted cache evicts on (ruling R203.2). It counts
-    /// the sample and timestamp buffers, not the small `String`/`Vec<GapSpan>`
-    /// metadata, which is bounded per channel and irrelevant at session
-    /// scale; it is an accounting figure, not an allocator measurement.
+    /// The number a byte-budgeted cache evicts on. It counts the sample and
+    /// timestamp buffers, not the small `String`/`Vec<GapSpan>` metadata,
+    /// which is bounded per channel and irrelevant at session scale; it is an
+    /// accounting figure, not an allocator measurement.
     pub fn resident_bytes(&self) -> usize {
         let t = self.t_us.len() * std::mem::size_of::<i64>();
         let r = self.t_recorded_us.as_ref().map_or(0, |v| v.len() * std::mem::size_of::<i64>());

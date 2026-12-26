@@ -302,7 +302,7 @@ impl std::fmt::Display for CalibrationError {
 impl std::error::Error for CalibrationError {}
 
 /// One sensor's fitted extrinsics (§6). Every optional field is **absent**
-/// when its gate failed, never zero (R190).
+/// when its gate failed, never zero.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SensorCalibration {
     /// `imu_index` as it appears in the file's records.
@@ -741,7 +741,7 @@ fn solve_steer_axis(sol: &Solution, ctx: &Context) -> Option<Vector3<f64>> {
 ///
 /// Accumulated as a 6×6 normal-equation system rather than a `3N×6` design
 /// matrix: at 833 Hz over 30 s that is 288 bytes instead of 3.6 MB, and this
-/// machine is memory-bound (R13). Conditioning is adequate because `Ω` runs
+/// machine is memory-bound. Conditioning is adequate because `Ω` runs
 /// `O(1..10) s⁻²` against an identity block of exactly 1 — the two column
 /// groups sit within an order of magnitude of each other.
 fn solve_lever_and_bias(
@@ -968,7 +968,7 @@ fn residuals(
 ///
 /// Residuals are streamed sample by sample and never stored: at 833 Hz over a
 /// minute, materialising 23 Jacobian columns would cost about 100 MB, and this
-/// machine is memory-bound (R13).
+/// machine is memory-bound.
 fn evaluate(
     ctx: &Context,
     dt: f64,

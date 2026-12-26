@@ -14,8 +14,8 @@ pub struct BasePlan {
     /// Index (into the dims given) of the channel whose real `t_us` `Time`
     /// carries.
     pub time_source: usize,
-    /// `Time`'s (and `Distance`'s) nominal rate, Hz; `0.0` when no channel
-    /// is fixed-rate (never a fabricated rate, ledger R23 Q2).
+    /// `Time`'s (and `Distance`'s) nominal rate, Hz; `0.0` when no channel is
+    /// fixed-rate (never a fabricated rate).
     pub nominal_rate_hz: f64,
     /// `Time`'s (and `Distance`'s) sample count.
     pub len: usize,
@@ -41,13 +41,12 @@ pub fn plan_base_channels(dims: &[(&str, f64, usize)]) -> Option<BasePlan> {
             best = Some((i, rate, len));
         }
     }
-    // No fixed-rate channel — fall back to the channel with the most
-    // samples, using its own real `t_us` (ledger R23 Q2). This is what
-    // makes every FIT/GPX/CSV session (every channel `nominal_rate_hz:
-    // 0.0`) actually gain a `Time` channel; the rate stays `0.0` here,
-    // never a fabricated rate — `channel_kind` is `event` iff
-    // `nominal_rate_hz == 0.0` (`store/parquet.rs:158`), and an honest
-    // `Time` channel for event-driven data must itself read `event`.
+    // No fixed-rate channel — fall back to the channel with the most samples,
+    // using its own real `t_us`. This is what makes every FIT/GPX/CSV session
+    // (every channel `nominal_rate_hz: 0.0`) actually gain a `Time` channel;
+    // the rate stays `0.0` here, never a fabricated rate — `channel_kind` is
+    // `event` iff `nominal_rate_hz == 0.0` (`store/parquet.rs:158`), and an
+    // honest `Time` channel for event-driven data must itself read `event`.
     if best.is_none() {
         for (i, &(_, _, len)) in dims.iter().enumerate() {
             if len > best.map_or(0, |(_, _, l)| l) {
@@ -78,14 +77,14 @@ pub fn plan_base_channels(dims: &[(&str, f64, usize)]) -> Option<BasePlan> {
 /// for any channel with drops), so `Time` costs 8 B/sample again under idl1
 /// (`RawColumn::F64`, not `Ramp`).
 ///
-/// When no channel has a positive `nominal_rate_hz` (every FIT/GPX/CSV
-/// channel today), falls back to the channel with the most samples, still
-/// using its own real `t_us` — the synthesized `Time` channel's
-/// `nominal_rate_hz` is `0.0` in this branch, never a fabricated rate
-/// (ledger R23 Q2): declaring a fake rate would make `channel_kind` lie
-/// about an irregular source (`channel_kind` is `event` iff
-/// `nominal_rate_hz == 0.0`, `store/parquet.rs:158`). Omitted (returns
-/// `[]`) only when `session.channels` is empty or every channel is empty.
+/// When no channel has a positive `nominal_rate_hz` (every FIT/GPX/CSV channel
+/// today), falls back to the channel with the most samples, still using its
+/// own real `t_us` — the synthesized `Time` channel's `nominal_rate_hz` is
+/// `0.0` in this branch, never a fabricated rate: declaring a fake rate would
+/// make `channel_kind` lie about an irregular source (`channel_kind` is
+/// `event` iff `nominal_rate_hz == 0.0`, `store/parquet.rs:158`). Omitted
+/// (returns `[]`) only when `session.channels` is empty or every channel is
+/// empty.
 ///
 /// `Distance` (metres): trapezoidal-integrate `GPS_SpeedKmh / 3.6` (km/h → m/s)
 /// at the GPS rate, then linear-interpolate onto the `Time` grid, clamped at

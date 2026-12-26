@@ -1,7 +1,7 @@
 //! General GPS utilities: assemble a fix list from the session handle's GPS
 //! channels. Shared by `laps` (gate crossings) and `tracks` (visit detection).
 //! Coordinates are copied at the channel-sample scale — physical decimal
-//! degrees, ruling R27; no rescaling happens here.
+//! degrees; no rescaling happens here.
 
 use crate::session::handle::SessionHandle;
 
@@ -18,12 +18,11 @@ pub struct GpsFix {
 /// the shortest of the three. Empty when any channel is absent. Samples are
 /// copied verbatim (no rescaling).
 ///
-/// Resolves the three by name ([`SessionHandle::channel_samples`]) rather
-/// than scanning `channel_data()`, so a lazy handle decodes exactly these
-/// three columns and no others (ruling R211.1/.3) — lap indexing after an
-/// import is this function's largest caller. Resolving by name also reaches
-/// the derived store, which the old scan did not; no caller writes a
-/// derived channel under a `GPS_*` name.
+/// Resolves the three by name ([`SessionHandle::channel_samples`]) rather than
+/// scanning `channel_data()`, so a lazy handle decodes exactly these three
+/// columns and no others — lap indexing after an import is this function's
+/// largest caller. Resolving by name also reaches the derived store, which the
+/// old scan did not; no caller writes a derived channel under a `GPS_*` name.
 pub fn build_gps_track(handle: &SessionHandle) -> Vec<GpsFix> {
     let lat_s = handle.channel_samples("GPS_Latitude");
     let lon_s = handle.channel_samples("GPS_Longitude");

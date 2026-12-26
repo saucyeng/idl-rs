@@ -29,8 +29,8 @@ use crate::math::eval::{ChannelLookup, MathLapContext};
 /// implementation must answer at once.
 pub trait EvalObserver {
     /// `true` when nobody wants the result any more: the evaluation stops
-    /// before its next definition and returns [`EvalCancelled`]
-    /// (evaluation-memory spec §4.2.A, cancellation at zero subscribers).
+    /// before its next definition and returns [`EvalCancelled`] (cancellation
+    /// at zero subscribers).
     fn cancelled(&self) -> bool {
         false
     }
@@ -66,17 +66,16 @@ pub struct CellDefResult {
     /// copying them into a [`super::HostChannel`] nobody may read; call
     /// [`HostChannelView::to_host_channel`] to materialise one.
     pub value: Option<HostChannelView>,
-    /// This definition's sample rate, Hz, on success (ruling R144,
-    /// `runs/2026-09-03/decisions.md`) — [`crate::math::eval::EvalOutput::sample_rate_hz`]
-    /// verbatim, except `0.0` (that field's "scalar-as-channel" / no-rate
-    /// marker) is normalized to `None` here: `None` means genuinely not
-    /// applicable (a scalar reduction has no rate), never "unknown", and is
-    /// also `None` on failure.
+    /// This definition's sample rate, Hz, on success —
+    /// [`crate::math::eval::EvalOutput::sample_rate_hz`] verbatim, except `0.0` (that
+    /// field's "scalar-as-channel" / no-rate marker) is normalized to `None` here: `None`
+    /// means genuinely not applicable (a scalar reduction has no rate), never "unknown",
+    /// and is also `None` on failure.
     pub sample_rate_hz: Option<f64>,
-    /// This definition's inferred unit (R144/R152/R154's unit model,
-    /// ruling R162) — from [`super::resolve::resolve_workbook_units`],
-    /// independent of `value`/`error`: a definition can carry a determined
-    /// unit even when its own evaluation failed, and vice versa.
+    /// This definition's inferred unit (R144/R152/R154's unit model) — from
+    /// [`super::resolve::resolve_workbook_units`], independent of
+    /// `value`/`error`: a definition can carry a determined unit even when its
+    /// own evaluation failed, and vice versa.
     pub unit: crate::math::units::UnitLabel,
     /// Non-fatal unit diagnostics for this definition (R154 §2.1) — most
     /// often a `+`/`-` mismatch. Never an evaluation failure; `[]` in the
@@ -106,7 +105,7 @@ pub enum CellError {
 
 /// One cell's evaluation result (C3 §3.4's `CellOutput`, Tauri-free Rust
 /// equivalent) — one entry per [`super::WorkbookDoc::cells`] entry, in
-/// document order (C3 §3.4 literally; L3-R25).
+/// document order (C3 §3.4 literally).
 #[derive(Debug, Clone, PartialEq)]
 pub struct CellEvalResult {
     /// The cell's fence id (C2 §2.2) — unique across the returned `Vec`
@@ -131,14 +130,14 @@ pub struct CellEvalResult {
     pub errors: Vec<CellError>,
 }
 
-/// Builds one [`CellEvalResult`] per cell in `doc.cells` (C3 §3.4, L3-R25):
-/// wires Task 6's [`resolve_workbook_defs`] output back onto each `math`
-/// cell's own definitions (Step 1) and routes `structural`'s
-/// [`WorkbookError`]s to their owning cell by `cell_id` (Step 2, L3-R2); a
-/// `"front-matter"`-scoped structural error is dropped here (G9.1) — it is
-/// not cell-scoped and is already fatal or returned separately by
-/// [`super::parse_workbook`]'s caller. `table`/`js` cells get an empty
-/// `defs` (see [`CellEvalResult::defs`]'s doc comment, G9.4).
+/// Builds one [`CellEvalResult`] per cell in `doc.cells` (C3 §3.4): wires Task
+/// 6's [`resolve_workbook_defs`] output back onto each `math` cell's own
+/// definitions (Step 1) and routes `structural`'s [`WorkbookError`]s to their
+/// owning cell by `cell_id` (Step 2); a `"front-matter"`-scoped structural
+/// error is dropped here (G9.1) — it is not cell-scoped and is already fatal
+/// or returned separately by [`super::parse_workbook`]'s caller. `table`/`js`
+/// cells get an empty `defs` (see [`CellEvalResult::defs`]'s doc comment,
+/// G9.4).
 pub fn eval_cells(
     doc: &WorkbookDoc,
     structural: &[WorkbookError],
@@ -151,11 +150,11 @@ pub fn eval_cells(
 }
 
 /// [`eval_cells`] following `plan` (built from this `doc`'s definitions and
-/// constants; evaluation-memory spec §4.2.B): definitions run in the plan's
-/// schedule, a full-rate value the plan does not retain keeps only its
-/// metadata once its last consumer has run (its [`CellDefResult::value`] is
-/// then [`HostChannelView::released`]), and when the plan's scope is a
-/// closure, a cell's `defs` lists only its in-scope definitions.
+/// constants): definitions run in the plan's schedule, a full-rate value the
+/// plan does not retain keeps only its metadata once its last consumer has run
+/// (its [`CellDefResult::value`] is then [`HostChannelView::released`]), and
+/// when the plan's scope is a closure, a cell's `defs` lists only its in-scope
+/// definitions.
 ///
 /// # Errors
 /// [`EvalCancelled`] when `observer` cancels it, checked before every
@@ -334,7 +333,7 @@ mod tests {
         }
     }
 
-    // ---- Step 1/3: one entry per cell, in document order (L3-R25) ----
+    // ---- Step 1/3: one entry per cell, in document order ----
 
     #[test]
     fn a_video_cell_one_entry_with_no_definitions() {
@@ -458,7 +457,7 @@ mod tests {
         assert_eq!(got[0].defs[0].sample_rate_hz, Some(10.0));
     }
 
-    // ---- Step 2: structural error routing by cell_id (L3-R2) ----
+    // ---- Step 2: structural error routing by cell_id ----
 
     #[test]
     fn a_cell_with_a_duplicate_definition_structural_error_the_error_appears_in_that_cells_errors_siblings_still_evaluate(

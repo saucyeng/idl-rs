@@ -1,9 +1,9 @@
 //! Vector & rotation primitives for the math-channel expression language.
 //!
 //! Adds an internal [`Vec3`](Value::Vec3) value type and the vector/rotation
-//! function set (SPEC §19, "Vector" / "Rotation" rows). All operations work
-//! element-wise over the component buffers and reuse the evaluator's existing
-//! broadcasting rules ([`elemwise`](crate::math::eval::elemwise) /
+//! function set ("Vector" / "Rotation" rows). All operations work element-wise
+//! over the component buffers and reuse the evaluator's existing broadcasting
+//! rules ([`elemwise`](crate::math::eval::elemwise) /
 //! [`map_value`](crate::math::eval::map_value)) — a scalar component broadcasts
 //! across every sample, channel components must share rate + length.
 //!

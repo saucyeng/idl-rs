@@ -27,8 +27,7 @@ pub enum LapDistanceErrorKind {
     IndexOutOfBounds,
 }
 
-/// Error from [`LapDistanceAccumulator::compute`]. Never `Err(String)`
-/// (CLAUDE.md §5).
+/// Error from [`LapDistanceAccumulator::compute`]. Never `Err(String)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LapDistanceError {
     pub kind: LapDistanceErrorKind,

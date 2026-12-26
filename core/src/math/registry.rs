@@ -1,11 +1,10 @@
-//! The builtin registry (spec `2026-11-13-idl-rs-builtin-registry-v2.md`): a
-//! builtin is a typed Rust function. Its parameter types are its declaration:
-//! [`FromArg`] turns each positional [`Value`] into the parameter's type
-//! through the evaluator's own `require_*` helpers, so every error kind and
-//! message is the one the hand-written `call_function` arms gave, and
-//! [`IntoBuiltin`] derives the arity from the parameter list. A function that
-//! needs the channel lookup, the lap context, keyword arguments or the
-//! spelling it was called by takes a leading `&Ctx`, which consumes no
+//! The builtin registry: a builtin is a typed Rust function. Its parameter
+//! types are its declaration: [`FromArg`] turns each positional [`Value`] into
+//! the parameter's type through the evaluator's own `require_*` helpers, so
+//! every error kind and message is the one the hand-written `call_function`
+//! arms gave, and [`IntoBuiltin`] derives the arity from the parameter list. A
+//! function that needs the channel lookup, the lap context, keyword arguments
+//! or the spelling it was called by takes a leading `&Ctx`, which consumes no
 //! argument.
 //!
 //! A [`Registry`] is a value: [`Registry::builtins`] is idl-rs's own set, and

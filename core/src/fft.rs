@@ -100,14 +100,14 @@ pub enum Averaging {
     Max,
 }
 
-/// Failures raised validating a [`welch`] request before the transform runs
-/// (ruling R76). Neither variant is raised by `welch()` itself — `welch()`
-/// has no way to signal failure and stays infallible for its existing
-/// callers (`core/src/session/handle.rs`, `idl1-bridge`'s `fft_wire.rs`'s tests);
-/// callers that accept `averaging`/`sample_rate_hz` from an untrusted wire
-/// argument (`tauri/src/commands/rasters.rs::fetch_fft_via`) must call
-/// [`check_none_averaging_segments`] and [`effective_rate_hz_from_t_us`]
-/// first and reject on `Err` before calling `welch`.
+/// Failures raised validating a [`welch`] request before the transform runs.
+/// Neither variant is raised by `welch()` itself — `welch()` has no way to signal
+/// failure and stays infallible for its existing callers
+/// (`core/src/session/handle.rs`, `idl1-bridge`'s `fft_wire.rs`'s tests); callers
+/// that accept `averaging`/`sample_rate_hz` from an untrusted wire argument
+/// (`tauri/src/commands/rasters.rs::fetch_fft_via`) must call
+/// [`check_none_averaging_segments`] and [`effective_rate_hz_from_t_us`] first
+/// and reject on `Err` before calling `welch`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FftError {
     /// `averaging: Averaging::None` was requested but the segmentation
@@ -160,10 +160,10 @@ pub fn segment_count(nperseg: usize, noverlap: usize, n: usize) -> usize {
 }
 
 /// Validates `averaging: Averaging::None` against the segmentation that
-/// `nperseg`/`noverlap`/`n` would produce (ruling R76): more than one
-/// segment is [`FftError::NoneRequiresOneSegment`]; any other `averaging`,
-/// or `None` with zero or one segment, is `Ok`. Call before [`welch`] — see
-/// [`FftError`]'s doc comment.
+/// `nperseg`/`noverlap`/`n` would produce: more than one segment is
+/// [`FftError::NoneRequiresOneSegment`]; any other `averaging`, or `None` with
+/// zero or one segment, is `Ok`. Call before [`welch`] — see [`FftError`]'s
+/// doc comment.
 pub fn check_none_averaging_segments(
     averaging: &Averaging,
     nperseg: usize,
@@ -183,8 +183,8 @@ pub fn check_none_averaging_segments(
 /// (microsecond) timestamp axis: `1e6 / median(consecutive-sample gaps in
 /// microseconds)` — never a nominal/configured rate (C1 §3.5: metadata only,
 /// never used to synthesize time). Lives in `core` rather than the Tauri
-/// wrapper that consumes it (ruling R76): it is arithmetic on sample
-/// timestamps, and CLAUDE.md §2's decision rule assigns that to `core`.
+/// wrapper that consumes it: it is arithmetic on sample timestamps, and
+/// CLAUDE.md §2's decision rule assigns that to `core`.
 ///
 /// Returns [`FftError::InvalidSampleRate`] when there are fewer than two
 /// samples (no gap to measure), or when the derived rate is not finite and
@@ -216,10 +216,10 @@ pub enum Scaling {
     /// rectangular window, no detrend reproduces the legacy `fft()` bin-for-
     /// bin. **Not** one of scipy's two `scaling` values (`"density"` /
     /// `"spectrum"`) — the math language exposes this one only under the
-    /// deliberately-different name `"raw_magnitude"` (R151 item 1,
-    /// `runs/2026-09-08/scipy-alignment-plan.md` §5 Q1): the migration
-    /// pins every existing `fft()` call to it so no workbook's numbers move
-    /// under cover of the rename, and no *new* call defaults to it.
+    /// deliberately-different name `"raw_magnitude"`
+    /// (`runs/2026-09-08/scipy-alignment-plan.md` §5 Q1): the migration pins
+    /// every existing `fft()` call to it so no workbook's numbers move under
+    /// cover of the rename, and no *new* call defaults to it.
     Magnitude,
     /// Power spectral density in input-units squared per Hz — scipy's
     /// `scaling="density"` (both `periodogram` and `welch`'s default):

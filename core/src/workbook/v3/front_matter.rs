@@ -8,9 +8,9 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use super::error::{self, WorkbookError};
 
 /// Workbook-level unit-system *preference* (C2 §1). Consumed only by the
-/// editor UI (L6) for axis-label/number-format suggestions — has no effect
-/// on parsing or evaluation. Defaults to [`Self::Si`] when the `units` key
-/// is absent.
+/// editor UI for axis-label/number-format suggestions — has no effect on
+/// parsing or evaluation. Defaults to [`Self::Si`] when the `units` key is
+/// absent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum UnitsPref {
@@ -175,16 +175,15 @@ pub struct FrontMatter {
     /// Schema version; defaults to `3` only when the key is absent.
     #[serde(default = "default_version")]
     pub version: u32,
-    /// Every top-level front-matter key this contract does not itself
-    /// define, preserved verbatim across parse → render (C2 §1, ruling
-    /// R135, 2026-09-08). Before this field existed, [`render_front_matter`]
-    /// emitted only the five typed fields above and silently deleted
-    /// everything else on save — a workbook written by a newer build, or
-    /// synced from a peer's newer engine, lost data the moment an older
-    /// build opened and re-saved it, which already broke this section's own
-    /// requirement that `_migrate_charts`/`_migrate_math` (C2 §6) and, once
-    /// added, `graph` (C2 §3.7) round-trip unmodified through a build that
-    /// doesn't recognise them.
+    /// Every top-level front-matter key this contract does not itself define,
+    /// preserved verbatim across parse → render (C2 §1). Before this field
+    /// existed, [`render_front_matter`] emitted only the five typed fields
+    /// above and silently deleted everything else on save — a workbook written
+    /// by a newer build, or synced from a peer's newer engine, lost data the
+    /// moment an older build opened and re-saved it, which already broke this
+    /// section's own requirement that `_migrate_charts`/`_migrate_math` (C2
+    /// §6) and, once added, `graph` (C2 §3.7) round-trip unmodified through a
+    /// build that doesn't recognise them.
     ///
     /// `#[serde(flatten)]` merges these keys as YAML siblings of the typed
     /// fields on both sides: parsing collects whatever the five fields above
@@ -218,8 +217,8 @@ pub struct FrontMatter {
 pub fn parse_front_matter(markdown: &str) -> Result<(FrontMatter, &str), WorkbookError> {
     let missing_id = error::missing_front_matter_id;
 
-    // CRLF as well as LF (2026-11-23): a workbook saved on Windows, or a
-    // checkout with `core.autocrlf`, read as "missing a valid 'id'".
+    // CRLF as well as LF: a workbook saved on Windows, or a checkout with
+    // `core.autocrlf`, read as "missing a valid 'id'".
     let rest = markdown.strip_prefix("---\n").or_else(|| markdown.strip_prefix("---\r\n")).ok_or_else(missing_id)?;
     let (at, len) = ["\n---\n", "\n---\r\n"]
         .iter()
@@ -241,17 +240,16 @@ pub fn parse_front_matter(markdown: &str) -> Result<(FrontMatter, &str), Workboo
 }
 
 /// Renders `fm` as a `.idl1wb` front-matter block (C2 §1's `front_matter ::=
-/// "---\n" yaml_block "---\n"`) — the inverse of [`parse_front_matter`] (R75:
-/// front matter is serialised by core, never hand-built in `tauri`).
-/// `serde_yaml_ng` quotes/escapes any YAML-significant byte in `fm.name`
-/// (a colon-space, a leading `#`/`-`/`&`/`*`/`!`/`%`/`@`, embedded quotes, a
-/// newline, leading/trailing spaces, …) itself, so the result always
-/// round-trips through [`parse_front_matter`] back to the same `FrontMatter`
-/// — that round-trip, not the exact bytes emitted, is this function's
-/// contract; `serde_yaml_ng` is free to choose block, quoted, or literal
-/// scalar style for any given string. This now includes [`FrontMatter::unknown`]:
-/// every top-level key this contract doesn't itself define is re-emitted,
-/// not dropped (ruling R135).
+/// "---\n" yaml_block "---\n"`) — the inverse of [`parse_front_matter`] (front
+/// matter is serialised by core, never hand-built in `tauri`). `serde_yaml_ng`
+/// quotes/escapes any YAML-significant byte in `fm.name` (a colon-space, a
+/// leading `#`/`-`/`&`/`*`/`!`/`%`/`@`, embedded quotes, a newline,
+/// leading/trailing spaces, …) itself, so the result always round-trips through
+/// [`parse_front_matter`] back to the same `FrontMatter` — that round-trip, not
+/// the exact bytes emitted, is this function's contract; `serde_yaml_ng` is free
+/// to choose block, quoted, or literal scalar style for any given string. This
+/// now includes [`FrontMatter::unknown`]: every top-level key this contract
+/// doesn't itself define is re-emitted, not dropped.
 pub fn render_front_matter(fm: &FrontMatter) -> String {
     // C2 §3.7.1: the `graph` key has one canonical shape (`    key: [x, y]`
     // flow pairs), which the graph view's strict reader requires; a generic
@@ -275,7 +273,7 @@ pub fn render_front_matter(fm: &FrontMatter) -> String {
     format!("---\n{yaml_block}---\n")
 }
 
-/// The front-matter key naming the ride a workbook opens on (C2 §1, 2026-11-24).
+/// The front-matter key naming the ride a workbook opens on (C2 §1).
 pub const OPENS_ON_KEY: &str = "opens_on";
 
 /// C2 §1's `opens_on`: the ride, and optionally the lap, a workbook was
@@ -291,11 +289,10 @@ pub struct OpensOn {
     pub lap: Option<u32>,
 }
 
-/// Reads `opens_on` from a workbook's unrecognised front-matter keys
-/// (it stays there so every build round-trips it, R135). `None` when it is
-/// absent or malformed: a malformed key leaves the workbook opening on the
-/// viewer's own selection, as if the key were not there, and never fails the
-/// parse.
+/// Reads `opens_on` from a workbook's unrecognised front-matter keys (it stays
+/// there so every build round-trips it). `None` when it is absent or
+/// malformed: a malformed key leaves the workbook opening on the viewer's own
+/// selection, as if the key were not there, and never fails the parse.
 pub fn opens_on(unknown: &BTreeMap<String, serde_yaml_ng::Value>) -> Option<OpensOn> {
     let map = unknown.get(OPENS_ON_KEY)?.as_mapping()?;
     let session_id = map.get("session")?.as_str()?;

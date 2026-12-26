@@ -634,9 +634,9 @@ mod tests {
 
     #[test]
     fn gradient_differs_from_differentiate_at_interior_samples() {
-        // Arrange — the whole reason `gradient` is a separate function
-        // (R151 item 3): a central difference is not the same computation
-        // as the causal backward difference, even on the same input.
+        // Arrange — the whole reason `gradient` is a separate function: a
+        // central difference is not the same computation as the causal
+        // backward difference, even on the same input.
         let data = vec![0.0, 1.0, 4.0, 9.0, 16.0]; // x^2 samples
         let sample_rate_hz = 1.0;
 

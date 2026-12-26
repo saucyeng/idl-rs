@@ -1,7 +1,7 @@
 //! Stamps the engine identity persisted set results are keyed by into
-//! `IDL_RS_GIT_COMMIT` (ruling Q4 of 2026-10-28;
-//! `store::set_job::engine_identity`). `idl_rs::VERSION` never changes, so it
-//! cannot invalidate a result computed by an older engine.
+//! `IDL_RS_GIT_COMMIT` (`store::set_job::engine_identity`). `idl_rs::VERSION`
+//! never changes, so it cannot invalidate a result computed by an older
+//! engine.
 //!
 //! The identity is the git commit this crate is built from. When this crate's
 //! files differ from that commit (a dev build with uncommitted changes), it is

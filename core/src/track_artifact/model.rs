@@ -103,12 +103,12 @@ struct TrackDto {
 
 #[derive(Serialize, Deserialize)]
 struct LapGateDto {
-    // Despite the `_deg` name, these carry degrees x1e7, unchanged from idl0
-    // (SPEC §17b.1) — an external file-format contract independent of the
-    // engine's internal `Gate` scale. Ruling R27 moved `Gate` to physical
-    // decimal degrees, so this module's Gate/GpsFix conversions now rescale
-    // explicitly at this wire boundary (they used to copy verbatim, back
-    // when both sides were x1e7).
+    // Despite the `_deg` name, these carry degrees x1e7, unchanged from idl0 —
+    // an external file-format contract independent of the engine's internal
+    // `Gate` scale. Ruling R27 moved `Gate` to physical decimal degrees, so
+    // this module's Gate/GpsFix conversions now rescale explicitly at this
+    // wire boundary (they used to copy verbatim, back when both sides were
+    // x1e7).
     lat1_deg: f64,
     lon1_deg: f64,
     lat2_deg: f64,
@@ -127,8 +127,8 @@ enum LapTimingDto {
         #[serde(default)]
         name: String,
         start_finish: LapGateDto,
-        // Pit exit / pit entry (2026-11-13). Absent = no such gate, so a
-        // file written before them reads unchanged.
+        // Pit exit / pit entry. Absent = no such gate, so a file written
+        // before them reads unchanged.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         out_lap_gate: Option<LapGateDto>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -158,8 +158,8 @@ struct NeutralZoneDto {
 struct GpsFixDto {
     #[serde(default)]
     timestamp_ms: i64,
-    // Despite the `_deg` name, these carry degrees x1e7, unchanged from idl0
-    // (SPEC §17b.1) — see `LapGateDto`'s doc comment.
+    // Despite the `_deg` name, these carry degrees x1e7, unchanged from idl0 —
+    // see `LapGateDto`'s doc comment.
     latitude_deg: f64,
     longitude_deg: f64,
 }

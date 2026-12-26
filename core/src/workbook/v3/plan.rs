@@ -1,4 +1,4 @@
-//! The evaluation planner (evaluation-memory spec §4.2.B, Phase 2).
+//! The evaluation planner (Phase 2).
 //!
 //! Before an evaluation runs, the planner reads the parsed document and the
 //! session's per-channel sample counts (from the Parquet footer, no data
@@ -359,8 +359,8 @@ pub struct EvalPlan {
     /// in document order; the resolver reports each as blocked.
     pub schedule: Vec<usize>,
     /// Per definition index: how many scheduled definitions read it by name.
-    /// Only a name's first definition in document order is ever read (R49);
-    /// a later duplicate has 0.
+    /// Only a name's first definition in document order is ever read; a later
+    /// duplicate has 0.
     pub consumers: Vec<usize>,
     /// Per definition index: its value's shape, `Scalar` for one out of
     /// scope or one that cannot be parsed.
@@ -922,7 +922,7 @@ mod tests {
         assert_eq!(warm, plan.estimate.step_peak_bytes * 5 / 4);
     }
 
-    // ---- the memory fixtures (evaluation-memory spec §6, Phase 2) ----
+    // ---- the memory fixtures (Phase 2) ----
 
     use crate::math::eval::{ChannelLookup, LookupChannel, MathLapContext};
     use std::sync::Arc;

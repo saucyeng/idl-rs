@@ -28,12 +28,12 @@ pub struct Row {
 /// to [`crate::table::evaluate_table`] (resolved app-side from the lap cache) —
 /// the model only records which lap.
 ///
-/// **`lap_number` is 1-based** (C2 §4, ruling R217 item 2.4), matching C3's
-/// `LapSummary.lap_number` and [`crate::laps::model::Lap::lap_number`]. It was
-/// spelled `lapIndex` with no documented base until 2026-09-11, which left a
-/// reader unable to tell whether `1` meant the first lap or the second; the
-/// old key is still **accepted on read** (`serde(alias)`), so no stored table
-/// fails to parse, and the writer emits the new one.
+/// **`lap_number` is 1-based** (C2 §4), matching C3's `LapSummary.lap_number`
+/// and [`crate::laps::model::Lap::lap_number`]. It was spelled `lapIndex` with
+/// no documented base until 2026-09-11, which left a reader unable to tell
+/// whether `1` meant the first lap or the second; the old key is still
+/// **accepted on read** (`serde(alias)`), so no stored table fails to parse,
+/// and the writer emits the new one.
 ///
 /// **`lap_number` is absent on a session row** (C2 §4, `rowSource:
 /// "sessions"`): such a row is a whole session, not a lap of one, so its
@@ -49,7 +49,7 @@ pub struct RowContext {
     pub lap_number: Option<u32>,
 }
 
-/// Where a table's rows come from (C2 §4, ruling R217 item 2.1).
+/// Where a table's rows come from (C2 §4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum RowSource {
@@ -89,15 +89,15 @@ pub struct TableModel {
     pub columns: Vec<Column>,
     pub rows: Vec<Row>,
     pub cells: Vec<Vec<Cell>>,
-    /// Where the rows come from (C2 §4, ruling R217 item 2.1). Absent in
-    /// every table written before 2026-09-11, and absent means
-    /// [`RowSource::Authored`], so nothing landed changes.
+    /// Where the rows come from (C2 §4). Absent in every table written before
+    /// 2026-09-11, and absent means [`RowSource::Authored`], so nothing landed
+    /// changes.
     #[serde(default, skip_serializing_if = "is_default_row_source")]
     pub row_source: RowSource,
     /// The id of the row `main({col[]})` compares against — C2 §4's Main row,
-    /// which populates `MathLapContext::baseline_row` (ruling R217 item 2.2).
-    /// `None` leaves it unset and `main(...)` is `NaN`, exactly as before this
-    /// field existed. The literal `"fastest"` is reserved and legal only under
+    /// which populates `MathLapContext::baseline_row`. `None` leaves it unset
+    /// and `main(...)` is `NaN`, exactly as before this field existed. The
+    /// literal `"fastest"` is reserved and legal only under
     /// [`RowSource::WindowLaps`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub main_row_id: Option<String>,
@@ -136,7 +136,7 @@ pub struct TableProblem {
     pub row: Option<usize>,
     pub col: Option<usize>,
     /// "dimension_mismatch" | "parse_error" | "unknown_reference" | "cycle" |
-    /// "invalid_main_row" (C2 §4's reserved `mainRowId`, added 2026-09-13).
+    /// "invalid_main_row" (C2 §4's reserved `mainRowId`).
     pub kind: String,
     pub message: String,
 }

@@ -63,7 +63,7 @@ pub struct ConstLine {
 /// document — Task 6's `resolve_workbook_defs` input. `order` is this
 /// definition's index within its own cell's `Def` lines (not a document-wide
 /// index): document order plus per-cell `order` together give Task 9 "which
-/// cell declared each identifier, in source order" (L3-R16).
+/// cell declared each identifier, in source order".
 #[derive(Debug, Clone, PartialEq)]
 pub struct MathCellDef {
     /// The `math` cell this definition was declared in.
@@ -77,11 +77,11 @@ pub struct MathCellDef {
     /// The definition's display name, from a `# label: <text>` trailing
     /// comment (C2 §3.1). `None` when the line has no such comment.
     pub label: Option<String>,
-    /// An author-declared unit, from a `# unit: <text>` trailing comment
-    /// (R164) — unparsed. `None` when the line has no such comment.
-    /// Authoritative over inference: [`super::resolve::resolve_workbook_units`]
-    /// uses this in place of the inferred unit when present, and raises a
-    /// diagnostic (not a refusal) when the two disagree.
+    /// An author-declared unit, from a `# unit: <text>` trailing comment —
+    /// unparsed. `None` when the line has no such comment. Authoritative over
+    /// inference: [`super::resolve::resolve_workbook_units`] uses this in place
+    /// of the inferred unit when present, and raises a diagnostic (not a
+    /// refusal) when the two disagree.
     pub unit_annotation: Option<String>,
     /// Index within this definition's own cell's `Def` lines (source order).
     pub order: usize,
@@ -101,12 +101,12 @@ pub struct WorkbookDoc {
     pub constants_raw: HashMap<String, ConstantRaw>,
     /// Editor unit-system preference (C2 §1); no effect on parsing/eval.
     pub units_pref: UnitsPref,
-    /// Schema version — `3` or `4` for a document this function returns
-    /// `Ok` for (any other explicit value is fatal, see [`parse_workbook`]).
-    /// A `3` document's [`Self::cells`]/[`Self::defs`] already have retired
-    /// builtin names rewritten to their current spelling (R151 item 9) —
-    /// this field is the only trace that the *source* was still `version:
-    /// 3`; the in-memory document itself is fully migrated.
+    /// Schema version — `3` or `4` for a document this function returns `Ok`
+    /// for (any other explicit value is fatal, see [`parse_workbook`]). A `3`
+    /// document's [`Self::cells`]/[`Self::defs`] already have retired builtin
+    /// names rewritten to their current spelling — this field is the only
+    /// trace that the *source* was still `version: 3`; the in-memory document
+    /// itself is fully migrated.
     pub version: u32,
     /// Every recognised `math`/`table`/`js` cell, in document order.
     pub cells: Vec<CellDoc>,
@@ -120,7 +120,7 @@ pub struct WorkbookDoc {
     pub const_lines: Vec<ConstLine>,
     /// Every `def_line` from every `math` cell, flattened document-wide (C2
     /// §2.4) in document-cell order, then `def_line` order within a cell —
-    /// Task 6's `resolve_workbook_defs` input (L3-R16); see [`MathCellDef`].
+    /// Task 6's `resolve_workbook_defs` input; see [`MathCellDef`].
     pub defs: Vec<MathCellDef>,
     /// The flat constants table (C2 §3.1): [`merge_constants`]'s merged
     /// `name → f64` output over `constants_raw` and `const_lines`, run once
@@ -165,11 +165,11 @@ pub fn parse_workbook(markdown: &str) -> Result<(WorkbookDoc, Vec<WorkbookError>
         return Err(vec![error::unsupported_workbook_version(front_matter.version)]);
     }
 
-    // A `version: 3` document is migrated in memory before anything below
-    // sees it, so it evaluates identically whether or not it has been saved
-    // since the update (R151 item 9) — retired names never become a second
-    // dispatch arm in `eval::call_function`. The file on disk is untouched;
-    // only this in-memory `body` is rewritten.
+    // A `version: 3` document is migrated in memory before anything below sees
+    // it, so it evaluates identically whether or not it has been saved since
+    // the update — retired names never become a second dispatch arm in
+    // `eval::call_function`. The file on disk is untouched; only this
+    // in-memory `body` is rewritten.
     let migrated_body;
     let body: &str = if front_matter.version == 3 {
         migrated_body = crate::math::migrate_body(body).0;
@@ -227,14 +227,14 @@ pub fn parse_workbook(markdown: &str) -> Result<(WorkbookDoc, Vec<WorkbookError>
         }
     }
 
-    // L3-R16: merge_constants runs exactly once here — its errors half joins
-    // the collected Vec<WorkbookError>, its table half becomes
+    // merge_constants runs exactly once here — its errors half joins the
+    // collected Vec<WorkbookError>, its table half becomes
     // WorkbookDoc.constants (Task 8's host_constants source).
     let (constants, constant_errors) = merge_constants(&front_matter.constants, &const_lines);
     errors.extend(constant_errors);
 
-    // C2 §1's `sessions` key stays in `front_matter_unknown` (R135); only its
-    // shape is checked here, as a front-matter-scoped structural error, so a
+    // C2 §1's `sessions` key stays in `front_matter_unknown`; only its shape
+    // is checked here, as a front-matter-scoped structural error, so a
     // malformed set never stops the per-session cells from evaluating.
     if let Err(e) = session_set::parse_session_set(&front_matter.unknown) {
         errors.push(e);
@@ -280,20 +280,19 @@ pub fn parse_workbook(markdown: &str) -> Result<(WorkbookDoc, Vec<WorkbookError>
 /// this guards the one byte a future upgrade could silently drop instead of
 /// asserting a convention this module does not own.
 ///
-/// **R103 fixed point (`runs/2026-09-03/decisions.md`):** the closing fence
-/// marker itself is emitted *without* a trailing `\n` — `scan_cells`'s
-/// underlying pulldown-cmark code-block byte range ends right at the
-/// closing `` ``` ``, before that line's own line-ending newline, so that
-/// newline is already the first byte of the following `prose_before` /
-/// `prose_after` / `trailing_prose` span (or, for the very last cell with no
-/// following text at all, simply absent because the source itself has no
-/// trailing newline there). A hard-coded `"```\n"` here used to double that
-/// byte, inserting a spurious blank line around every fence on every
-/// render — `render_workbook(parse_workbook(s))` was therefore never a
-/// fixed point for a document that closes any fence, and C2 §7.2's
+/// **R103 fixed point:** the closing fence marker itself is emitted *without*
+/// a trailing `\n` — `scan_cells`'s underlying pulldown-cmark code-block byte
+/// range ends right at the closing `` ``` ``, before that line's own
+/// line-ending newline, so that newline is already the first byte of the
+/// following `prose_before` / `prose_after` / `trailing_prose` span (or, for
+/// the very last cell with no following text at all, simply absent because the
+/// source itself has no trailing newline there). A hard-coded `"```\n"` here
+/// used to double that byte, inserting a spurious blank line around every
+/// fence on every render — `render_workbook(parse_workbook(s))` was therefore
+/// never a fixed point for a document that closes any fence, and C2 §7.2's
 /// `Unchanged`/`Changed` cell classification (byte-identical content) then
-/// misread an untouched cell as edited after a single round trip through
-/// the editor's own save path.
+/// misread an untouched cell as edited after a single round trip through the
+/// editor's own save path.
 ///
 /// **Front matter is the one deliberate exception**, not part of this
 /// invariant: `front_matter::render_front_matter`'s own doc comment already
@@ -311,9 +310,9 @@ pub fn parse_workbook(markdown: &str) -> Result<(WorkbookDoc, Vec<WorkbookError>
 /// every case — see the `tests` module's `render_workbook_is_a_fixed_point_*`
 /// suite.
 ///
-/// `doc.front_matter_unknown` (ruling R135) is threaded into the rendered
-/// `FrontMatter` here, not dropped — this is the whole-document half of the
-/// fix; [`front_matter::render_front_matter`] alone only fixes the
+/// `doc.front_matter_unknown` is threaded into the rendered `FrontMatter`
+/// here, not dropped — this is the whole-document half of the fix;
+/// [`front_matter::render_front_matter`] alone only fixes the
 /// `FrontMatter`-struct half.
 pub fn render_workbook(doc: &WorkbookDoc) -> String {
     let fm = FrontMatter {
@@ -552,16 +551,15 @@ mod tests {
         assert!(back.cells[1].raw_fence_body.contains("x = 3"));
     }
 
-    /// R103's fixed-point suite (`runs/2026-09-03/decisions.md`): every
-    /// fixture here asserts `render_workbook(parse_workbook(s)) == s` on
-    /// `body` alone (everything after the front matter's closing `---\n`,
-    /// via [`body_of`]) — the byte range [`render_workbook`]'s doc comment
-    /// promises unconditionally — and, where the fixture's own front matter
-    /// is already in [`front_matter::render_front_matter`]'s canonical
-    /// form (built with [`canonical_doc`]), the *whole* document
-    /// byte-for-byte too.
-    /// Splits `markdown` into `(front_matter_block, body)` on the first
-    /// `\n---\n` after the opening `---\n` — mirrors
+    /// R103's fixed-point suite: every fixture here asserts
+    /// `render_workbook(parse_workbook(s)) == s` on `body` alone (everything
+    /// after the front matter's closing `---\n`, via [`body_of`]) — the byte
+    /// range [`render_workbook`]'s doc comment promises unconditionally — and,
+    /// where the fixture's own front matter is already in
+    /// [`front_matter::render_front_matter`]'s canonical form (built with
+    /// [`canonical_doc`]), the *whole* document byte-for-byte too. Splits
+    /// `markdown` into `(front_matter_block, body)` on the first `\n---\n`
+    /// after the opening `---\n` — mirrors
     /// [`front_matter::parse_front_matter`]'s own split, kept independent of
     /// it so a bug in that function can't also hide a bug in this test.
     fn body_of(markdown: &str) -> &str {

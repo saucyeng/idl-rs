@@ -2,8 +2,8 @@
 //! session into the model's input, and scoring a fitted record against a
 //! `session synth` truth file.
 //!
-//! Both live here rather than in the CLI so the command stays a wrapper
-//! (R230: no CLI-only logic) and so the CLI needs no `nalgebra` of its own.
+//! Both live here rather than in the CLI so the command stays a wrapper (no
+//! CLI-only logic) and so the CLI needs no `nalgebra` of its own.
 
 use nalgebra::{Matrix3, Vector3};
 

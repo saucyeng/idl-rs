@@ -1,5 +1,4 @@
-//! Synthetic `.idl0` session generator (contract C1 §9, roadmap "Firmware",
-//! ruling R187).
+//! Synthetic `.idl0` session generator (contract C1 §9, roadmap "Firmware").
 //!
 //! Simulates a rigid body carrying up to three IMUs around a closed planar
 //! loop and emits **a real schema-3 `.idl0` file** — not a `data.parquet`
@@ -272,7 +271,7 @@ impl SynthConfig {
 }
 
 /// Why a configuration was refused, or why generation could not proceed.
-/// Typed, never a bare string (CLAUDE.md §5).
+/// Typed, never a bare string.
 #[derive(Debug, Clone, PartialEq)]
 pub enum SynthError {
     /// `laps` outside 1..=1000.

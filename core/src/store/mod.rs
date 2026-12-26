@@ -4,7 +4,7 @@
 //! directory) fix what these implement. The library manager (CAS blob store,
 //! SQLite catalog, import and index jobs, bike log, sync model, `verify`)
 //! lives in the `idl-library` crate, which depends on this one. Pure:
-//! `std::fs`/`std::path` only — no Tauri, no async, no network (CLAUDE.md §2).
+//! `std::fs`/`std::path` only — no Tauri, no async, no network.
 
 pub mod atomic;
 pub mod engine_identity;

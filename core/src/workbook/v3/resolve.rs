@@ -4,15 +4,14 @@
 //! returned map whether or not anything references it, so every failure is
 //! visible against its own definition.
 //!
-//! **Definitions win over session channels** (L3-R18a) — deliberately the
-//! *inverse* of [`crate::session::handle::SessionHandle::lookup`], where the
-//! session's own channels win: the document is the source of truth, so a
-//! definition named after a base channel overrides it. A consequence: a
-//! definition that references itself under a base
-//! channel's own name (e.g. `IMU0_AccelZ = [IMU0_AccelZ] * 9.81`) is a
-//! **cycle**, not a read-through to the base channel — it never resolves and
-//! surfaces as the same leftover `UnknownChannel` every other cycle member
-//! gets.
+//! **Definitions win over session channels** — deliberately the *inverse* of
+//! [`crate::session::handle::SessionHandle::lookup`], where the session's own
+//! channels win: the document is the source of truth, so a definition named
+//! after a base channel overrides it. A consequence: a definition that
+//! references itself under a base channel's own name (e.g. `IMU0_AccelZ =
+//! [IMU0_AccelZ] * 9.81`) is a **cycle**, not a read-through to the base
+//! channel — it never resolves and surfaces as the same leftover
+//! `UnknownChannel` every other cycle member gets.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -26,9 +25,9 @@ use super::plan::{Demand, EvalPlan, PlanInputs};
 use super::MathCellDef;
 
 /// Overlay lookup layering a fixed-point pass's already-resolved definitions
-/// *over* `base` (L3-R18a: definitions win). `t_us` is stored as `Arc<[i64]>`
-/// once per resolved definition, at insertion — a lookup hit then clones the
-/// `Arc` (a counter bump), never the underlying `Vec<i64>` (L3-R18b).
+/// *over* `base` (definitions win). `t_us` is stored as `Arc<[i64]>` once per
+/// resolved definition, at insertion — a lookup hit then clones the `Arc` (a
+/// counter bump), never the underlying `Vec<i64>`.
 struct OverlayLookup<'a> {
     base: &'a dyn ChannelLookup,
     resolved: &'a HashMap<String, (Arc<[f64]>, f64, Arc<[i64]>)>,
@@ -70,12 +69,12 @@ impl ChannelLookup for OverlayLookup<'_> {
     }
 }
 
-/// One [`MathCellDef`]'s identity in [`resolve_workbook_defs`]'s returned
-/// map: `(cell_id, name)`, not `name` alone (ledger R47) — C2 §3.5.A's
-/// `DuplicateDefinition` means two different cells can declare the *same*
-/// name; each such definition is still evaluated and still gets its own
-/// entry here, so the owning cell it panicked recovering from before this
-/// fix (`eval.rs`'s `math_cell_defs`) can now always find its own result.
+/// One [`MathCellDef`]'s identity in [`resolve_workbook_defs`]'s returned map:
+/// `(cell_id, name)`, not `name` alone — C2 §3.5.A's `DuplicateDefinition`
+/// means two different cells can declare the *same* name; each such definition
+/// is still evaluated and still gets its own entry here, so the owning cell it
+/// panicked recovering from before this fix (`eval.rs`'s `math_cell_defs`) can
+/// now always find its own result.
 pub type DefKey = (String, String);
 
 /// Resolves every flat-namespace `def_line` in `defs` deps-first (C2 §2.4),
@@ -89,41 +88,39 @@ pub type DefKey = (String, String);
 /// **Cross-referencing is still by bare name**, via the internal `resolved`
 /// overlay: a `[Name]` reference from a third definition can only ever name
 /// one target. When two definitions share a name, **the first in document
-/// order wins** (ledger R49) — pinned by explicit construction
-/// (`primary_for_name` below), not left as a side effect of fixed-point
-/// pass timing, which resolved it order-dependently before this ruling (an
-/// unrelated edit could silently swing which duplicate a reference saw).
-/// This mirrors [`super::constants::merge_constants`]'s own rule for the
-/// same shape of collision (L3-R16/R17: the first declaration of a name
-/// wins its table entry, every later one reported) — one document format
-/// should not resolve the same kind of collision two different ways. The
-/// rejected alternative was making every referencing cell error too; that
-/// buries the one signal the user needs (the `DuplicateDefinition` error
-/// naming the actual mistake, C2 §3.5.A) under cascading errors on every
-/// cell that merely mentions the name. The non-winning duplicate still gets
-/// its own result in the returned map (R47) — only the cross-reference
-/// overlay ignores it.
+/// order wins** — pinned by explicit construction (`primary_for_name` below),
+/// not left as a side effect of fixed-point pass timing, which resolved it
+/// order-dependently before this ruling (an unrelated edit could silently
+/// swing which duplicate a reference saw). This mirrors
+/// [`super::constants::merge_constants`]'s own rule for the same shape of
+/// collision (the first declaration of a name wins its table entry, every
+/// later one reported) — one document format should not resolve the same kind
+/// of collision two different ways. The rejected alternative was making every
+/// referencing cell error too; that buries the one signal the user needs (the
+/// `DuplicateDefinition` error naming the actual mistake, C2 §3.5.A) under
+/// cascading errors on every cell that merely mentions the name. The
+/// non-winning duplicate still gets its own result in the returned map — only
+/// the cross-reference overlay ignores it.
 ///
 /// Dependency edges come from [`channel_refs`] filtered to names present in
 /// `defs` — a `[Name]` reference to a name *not* in `defs` is a base/session
 /// channel and falls through to `lookup` unchanged, exactly as v2's resolver
 /// already does. Evaluation follows the planner's schedule
-/// ([`EvalPlan::schedule`], dependencies first, document order breaking
-/// ties): every definition whose dependencies (edges within `defs`) resolved
-/// gets evaluated via [`evaluate_shared`] (never `parse` +
+/// ([`EvalPlan::schedule`], dependencies first, document order breaking ties):
+/// every definition whose dependencies (edges within `defs`) resolved gets
+/// evaluated via [`evaluate_shared`] (never `parse` +
 /// [`crate::math::eval::eval`] by hand — that would bypass the private
 /// per-pass `MemoLookup`, G6.3) against an [`OverlayLookup`] of everything
-/// resolved so far, layered over `lookup` (L3-R18a: definitions win). Every
-/// value is kept ([`Demand::everything`]); [`resolve_planned`] is the form
-/// that releases. A definition that cannot run — a cycle member, or a
-/// dependent of a definition whose own evaluation failed — gets
-/// [`MathEvalErrorKind::UnknownChannel`] (C2 §3.5.A
-/// has no dedicated cycle kind), the message naming the one unresolved
-/// dependency that blocked it. A definition that references itself under a
-/// base channel's own name is one such cycle (L3-R18/R21 addition): because
-/// definitions win over session channels, its own name always resolves to
-/// *itself* first, so it can never read the base channel — it is never
-/// ready to run.
+/// resolved so far, layered over `lookup` (definitions win). Every value is
+/// kept ([`Demand::everything`]); [`resolve_planned`] is the form that
+/// releases. A definition that cannot run — a cycle member, or a dependent of
+/// a definition whose own evaluation failed — gets
+/// [`MathEvalErrorKind::UnknownChannel`] (C2 §3.5.A has no dedicated cycle
+/// kind), the message naming the one unresolved dependency that blocked it. A
+/// definition that references itself under a base channel's own name is one
+/// such cycle (L3-R18/R21 addition): because definitions win over session
+/// channels, its own name always resolves to *itself* first, so it can never
+/// read the base channel — it is never ready to run.
 pub fn resolve_workbook_defs(
     defs: &[MathCellDef],
     constants: &HashMap<String, f64>,
@@ -139,8 +136,8 @@ pub fn resolve_workbook_defs(
 }
 
 /// One definition's value after a planned resolution: the evaluator's output,
-/// or — once its last consumer has run and nothing retains it — only what
-/// the value was (evaluation-memory spec §4.2.B, liveness release).
+/// or — once its last consumer has run and nothing retains it — only what the
+/// value was (liveness release).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ResolvedValue {
     /// The evaluator's output. Its `samples` and `t_us` are empty when
@@ -185,7 +182,7 @@ pub fn resolve_planned(
 
     // Each def's within-defs dependency names, in `channel_refs` order (the
     // order the blocked-dependency message picks from). Indexed like `defs`,
-    // so two defs sharing a name keep their own lists (ledger R47).
+    // so two defs sharing a name keep their own lists.
     let deps: Vec<Vec<String>> = defs
         .iter()
         .map(|d| {
@@ -199,8 +196,8 @@ pub fn resolve_planned(
         })
         .collect();
 
-    // R47/R49: for a duplicated name, the *first* declaration in document
-    // order is the one cross-references see — pinned by identity.
+    // For a duplicated name, the *first* declaration in document order is the
+    // one cross-references see — pinned by identity.
     let primary_for_name: HashMap<&str, usize> = defs.iter().enumerate().fold(HashMap::new(), |mut m, (i, d)| {
         m.entry(d.name.as_str()).or_insert(i);
         m
@@ -238,7 +235,7 @@ pub fn resolve_planned(
         };
         if let Ok(value) = &result {
             // Only the name's primary (first-in-document-order) definition
-            // ever becomes what a `[Name]` reference sees (R49).
+            // ever becomes what a `[Name]` reference sees.
             if primary_for_name[def.name.as_str()] == i {
                 overlay.insert(
                     def.name.clone(),
@@ -270,9 +267,9 @@ pub fn resolve_planned(
 
 /// Drops definition `i`'s full-rate buffers from the overlay and from its
 /// result, keeping the metadata — unless the plan retains it, or it is not a
-/// full-rate time series (a scalar, a `[lap]` vector, an error). The
-/// overlay entry under its name is dropped only when `primary` (it is this
-/// definition's own, not a duplicate's, R49).
+/// full-rate time series (a scalar, a `[lap]` vector, an error). The overlay
+/// entry under its name is dropped only when `primary` (it is this
+/// definition's own, not a duplicate's).
 fn release(
     defs: &[MathCellDef],
     i: usize,
@@ -303,15 +300,15 @@ fn release(
 /// unit-inference analogue of [`OverlayLookup`] above. Only carries
 /// [`Unit::Known`], non-dimensionless entries (rendered back to a C1-style
 /// string, the only shape [`ChannelLookup::unit_of`] can carry): a sibling
-/// definition whose own inferred unit is `Scalar`, dimensionless, or
-/// `Unknown` has no string to hand back, so a reference to it here falls
-/// through to `base` and reports [`UnknownReason::NoSourceUnit`] rather than
-/// the more specific state it actually has. This is a conservative
-/// approximation, not a wrong one (R152: no unit is never a lie) — a
-/// dimensionless or `Scalar` sibling definition should ideally propagate
-/// its own state through a `[Name]` reference too, but doing that exactly
-/// needs `infer` to accept something richer than `ChannelLookup`'s
-/// `Option<String>`, which is future work, not guessed here.
+/// definition whose own inferred unit is `Scalar`, dimensionless, or `Unknown`
+/// has no string to hand back, so a reference to it here falls through to
+/// `base` and reports [`UnknownReason::NoSourceUnit`] rather than the more
+/// specific state it actually has. This is a conservative approximation, not a
+/// wrong one (no unit is never a lie) — a dimensionless or `Scalar` sibling
+/// definition should ideally propagate its own state through a `[Name]`
+/// reference too, but doing that exactly needs `infer` to accept something
+/// richer than `ChannelLookup`'s `Option<String>`, which is future work, not
+/// guessed here.
 struct UnitOverlayLookup<'a> {
     base: &'a dyn ChannelLookup,
     /// name → rendered unit string, only for `Known` non-dimensionless
@@ -329,14 +326,14 @@ impl ChannelLookup for UnitOverlayLookup<'_> {
     }
 }
 
-/// Applies a `# unit:` annotation (R164) over an already-inferred `unit`.
+/// Applies a `# unit:` annotation over an already-inferred `unit`.
 /// **Authoritative, not a fallback**: a declared unit always wins when it
-/// parses, even overriding a confidently `Known` inference — the author
-/// knows what their CSV column holds and the engine cannot. A disagreement
-/// with a `Known` inference is a diagnostic (the same non-fatal treatment
-/// as a mismatched `+`, R154 §2.1), never a silent override refusal. An
-/// annotation that fails to parse as a unit is *itself* a diagnostic and
-/// changes nothing — the inferred unit stands.
+/// parses, even overriding a confidently `Known` inference — the author knows
+/// what their CSV column holds and the engine cannot. A disagreement with a
+/// `Known` inference is a diagnostic (the same non-fatal treatment as a
+/// mismatched `+`, R154 §2.1), never a silent override refusal. An annotation
+/// that fails to parse as a unit is *itself* a diagnostic and changes nothing
+/// — the inferred unit stands.
 fn apply_unit_annotation(
     annotation: Option<&str>,
     unit: crate::math::units::Unit,
@@ -380,9 +377,9 @@ fn apply_unit_annotation(
 /// fails (a mismatched-rate error, say), and vice versa.
 ///
 /// Cross-referencing is by bare name, first-declaration-wins, mirroring
-/// [`resolve_workbook_defs`]'s `primary_for_name` rule (R47/R49) — the same
-/// document should not resolve a same-name collision two different ways for
-/// its value and its unit.
+/// [`resolve_workbook_defs`]'s `primary_for_name` rule — the same document
+/// should not resolve a same-name collision two different ways for its value
+/// and its unit.
 ///
 /// A dependency cycle among defs (the fixed point makes no further
 /// progress) yields [`UnknownReason::Cycle`] for every member — unlike
@@ -496,7 +493,7 @@ mod tests {
         }
     }
 
-    /// Like [`def`], with an author-declared `# unit:` annotation (R164).
+    /// Like [`def`], with an author-declared `# unit:` annotation.
     fn def_with_unit(cell_id: &str, name: &str, expr_text: &str, unit: &str, order: usize) -> MathCellDef {
         MathCellDef { unit_annotation: Some(unit.to_string()), ..def(cell_id, name, expr_text, order) }
     }
@@ -505,9 +502,9 @@ mod tests {
         MathLapContext::empty()
     }
 
-    /// Looks up a [`resolve_workbook_defs`] result by `(cell_id, name)`
-    /// (ledger R47) — every test below uses a single `cell_id` ("c1") per
-    /// def, so this is a thin convenience over the real `DefKey`.
+    /// Looks up a [`resolve_workbook_defs`] result by `(cell_id, name)` —
+    /// every test below uses a single `cell_id` ("c1") per def, so this is a
+    /// thin convenience over the real `DefKey`.
     fn get<'a>(
         out: &'a HashMap<DefKey, Result<SharedEvalOutput, MathEvalError>>,
         cell_id: &str,
@@ -619,7 +616,7 @@ mod tests {
 
     #[test]
     fn resolve_units_unit_annotation_turns_unknown_into_known() {
-        // Arrange — R164 item 2: the escape hatch for CSV-sourced maths
+        // Arrange — the escape hatch for CSV-sourced maths
         let defs = vec![def_with_unit("c1", "SpringRate", "[Force] / [Travel]", "N/mm", 0)];
         let lk = EmptyLookup; // no C1 unit for Force or Travel: inference alone is Unknown
 
@@ -730,10 +727,10 @@ mod tests {
     #[test]
     fn self_reference_against_a_base_channel_of_the_same_name_is_a_cycle_leftover_unknown_channel_naming_it_never_loops_never_reads_the_base_channel(
     ) {
-        // Arrange — L3-R18/R21: a definition named after a base channel that
-        // references itself. Definitions win over session channels, so
-        // `[IMU0_AccelZ]` inside the definition resolves to the definition
-        // itself, not the base channel — a cycle, not a read-through.
+        // Arrange — a definition named after a base channel that references
+        // itself. Definitions win over session channels, so `[IMU0_AccelZ]`
+        // inside the definition resolves to the definition itself, not the
+        // base channel — a cycle, not a read-through.
         let base = OneChannel { name: "IMU0_AccelZ", samples: vec![1.0, 1.0], rate: 10.0 };
         let defs = vec![def("c1", "IMU0_AccelZ", "[IMU0_AccelZ] * 9.81", 0)];
 
@@ -748,8 +745,8 @@ mod tests {
 
     #[test]
     fn definition_named_after_a_base_channel_the_definitions_value_is_returned_not_the_base_channels() {
-        // Arrange — L3-R18a: a definition and a base channel share a name;
-        // the definition wins.
+        // Arrange — a definition and a base channel share a name; the
+        // definition wins.
         let base = OneChannel { name: "Speed", samples: vec![1.0, 2.0], rate: 10.0 };
         let defs = vec![def("c1", "Speed", "99", 0)];
 
@@ -833,11 +830,10 @@ mod tests {
 
     #[test]
     fn a_name_repeated_in_two_different_cells_both_still_get_their_own_result_no_panic_no_dropped_entry() {
-        // Arrange — ledger R47: `DuplicateDefinition` (C2 §3.5.A) means two
-        // cells can share a name; before this fix the second cell's
-        // `math_cell_defs` panicked recovering its own result because
-        // `results` was keyed by bare name and the first cell's entry had
-        // already been removed.
+        // Arrange — `DuplicateDefinition` (C2 §3.5.A) means two cells can
+        // share a name; before this fix the second cell's `math_cell_defs`
+        // panicked recovering its own result because `results` was keyed by
+        // bare name and the first cell's entry had already been removed.
         let defs = vec![def("c1", "x", "1", 0), def("c2", "x", "2", 0)];
 
         // Act
@@ -852,11 +848,11 @@ mod tests {
     #[test]
     fn a_duplicated_name_a_third_definitions_reference_resolves_to_the_first_in_document_order_not_the_second(
     ) {
-        // Arrange — ledger R49: two cells both define "x" (c1's first in
-        // document order, c2's second, deliberately different values so the
-        // assertion below fails outright if the rule ever flips to
-        // "last wins" or reverts to pass-timing-dependent behaviour); a
-        // third cell's `y = [x] + 1` must see c1's "x" (10), never c2's (20).
+        // Arrange — two cells both define "x" (c1's first in document order,
+        // c2's second, deliberately different values so the assertion below
+        // fails outright if the rule ever flips to "last wins" or reverts to
+        // pass-timing-dependent behaviour); a third cell's `y = [x] + 1` must
+        // see c1's "x" (10), never c2's (20).
         let defs = vec![def("c1", "x", "10", 0), def("c2", "x", "20", 0), def("c3", "y", "[x] + 1", 0)];
 
         // Act

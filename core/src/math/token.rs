@@ -30,9 +30,9 @@ pub enum TokenKind {
     GtEq,
     EqEq,
     BangEq,
-    /// A single `=` — a keyword argument's `name=expr` separator (C2 §3.2,
-    /// R143 item 1). Never an assignment operator; the grammar's only other
-    /// use of `=` (a `math`-cell `def_line`'s own `name = expr`) is split by
+    /// A single `=` — a keyword argument's `name=expr` separator (C2 §3.2).
+    /// Never an assignment operator; the grammar's only other use of `=` (a
+    /// `math`-cell `def_line`'s own `name = expr`) is split by
     /// `workbook::v3::math_cell::classify_line` before this tokenizer ever
     /// sees the line, so this token only ever appears inside a call's `(…)`.
     Equals,
@@ -311,11 +311,11 @@ mod tests {
 
     #[test]
     fn tokenize_bare_equals_is_a_single_equals_token() {
-        // Arrange / Act — C2 §3.2, R143 item 1: a bare `=` is a keyword
-        // argument's separator, no longer a hard tokenizer error (the
-        // "did you mean ==?" message moved to the parser, which alone
-        // knows whether an `=` it hits is a keyword name's separator or
-        // truly misplaced — see `parse::tests::parse_bare_equals_...`).
+        // Arrange / Act — C2 §3.2: a bare `=` is a keyword argument's
+        // separator, no longer a hard tokenizer error (the "did you mean ==?"
+        // message moved to the parser, which alone knows whether an `=` it
+        // hits is a keyword name's separator or truly misplaced — see
+        // `parse::tests::parse_bare_equals_...`).
         let toks = tokenize("a = b").unwrap();
 
         // Assert

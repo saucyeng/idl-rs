@@ -31,16 +31,15 @@ enum Owner {
 /// of a name wins its table entry, and every later colliding declaration is
 /// reported without replacing it.
 ///
-/// **`cell_id` on a `DuplicateConstant`:** regardless of which source made
-/// the *first* claim (front matter or a `const` line), a later collision is
-/// always reported at the *colliding* `const` line's own `cell_id` — the
-/// same "cell holding the second occurrence" rule
-/// [`error::duplicate_definition`] already uses. A front-matter-scoped
-/// `"front-matter"` `cell_id` is never used here: `eval_cells` drops
-/// front-matter-scoped errors (L3-R25), so such a report would silently
-/// vanish from the notebook. (A name can only collide *within* front matter
-/// itself if the front-matter map had a duplicate key, which is impossible
-/// for a `HashMap` — that case cannot occur.)
+/// **`cell_id` on a `DuplicateConstant`:** regardless of which source made the
+/// *first* claim (front matter or a `const` line), a later collision is always
+/// reported at the *colliding* `const` line's own `cell_id` — the same "cell
+/// holding the second occurrence" rule [`error::duplicate_definition`] already
+/// uses. A front-matter-scoped `"front-matter"` `cell_id` is never used here:
+/// `eval_cells` drops front-matter-scoped errors, so such a report would
+/// silently vanish from the notebook. (A name can only collide *within* front
+/// matter itself if the front-matter map had a duplicate key, which is
+/// impossible for a `HashMap` — that case cannot occur.)
 ///
 /// For a `ConstantRaw::Number(v)` the merged value is `v`; for
 /// `ConstantRaw::WithUnit { value, .. }` it is `value` — `unit_display` is

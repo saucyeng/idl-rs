@@ -17,10 +17,10 @@ use super::AxisKind;
 use super::{CellEvalResult, WorkbookDoc};
 
 /// Every evaluated definition in `cells`, by name, as a table cell reads it:
-/// its value, or its error message when it failed. A name defined twice
-/// keeps its first definition in document order (R49) whatever that one's
-/// outcome, as a math cell's `[name]` does — a failed first definition is
-/// never replaced by a later one, nor by a channel.
+/// its value, or its error message when it failed. A name defined twice keeps
+/// its first definition in document order whatever that one's outcome, as a
+/// math cell's `[name]` does — a failed first definition is never replaced by
+/// a later one, nor by a channel.
 pub fn definition_values(cells: &[CellEvalResult]) -> DefinitionValues {
     let mut out = DefinitionValues::default();
     for def in cells.iter().flat_map(|c| c.defs.iter()) {

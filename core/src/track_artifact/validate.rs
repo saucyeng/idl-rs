@@ -18,7 +18,7 @@ pub enum TrackValidationErrorKind {
     DegenerateGate,
 }
 
-/// Error from [`validate_track`]. Never `Err(String)` (CLAUDE.md §5).
+/// Error from [`validate_track`]. Never `Err(String)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrackValidationError {
     pub kind: TrackValidationErrorKind,
@@ -79,9 +79,8 @@ fn validate_fix_coords(lat: f64, lon: f64, field: &str) -> Result<(), TrackValid
 }
 
 /// Validates a draft track before [`write_track`](crate::track_artifact::write::write_track).
-/// Decimal degrees throughout (R27) — this runs on the domain type, never
-/// the wire DTOs. First failure wins; validation does not collect every
-/// error in one pass.
+/// Decimal degrees throughout — this runs on the domain type, never the wire DTOs. First
+/// failure wins; validation does not collect every error in one pass.
 pub fn validate_track(track: &Track) -> Result<(), TrackValidationError> {
     if track.name.trim().is_empty() {
         return Err(err(TrackValidationErrorKind::EmptyName, "name", "name is empty"));

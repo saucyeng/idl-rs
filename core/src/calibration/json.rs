@@ -274,8 +274,8 @@ mod tests {
         // Act
         let json = serde_json::to_string(&CalibrationJson::from(&record)).unwrap();
 
-        // Assert — R190: blank is "not applicable", and a zero lever arm would
-        // be a claim about where the sensor sits.
+        // Assert — blank is "not applicable", and a zero lever arm would be a
+        // claim about where the sensor sits.
         assert!(json.contains(r#""source":"rest_only""#), "{json}");
         assert!(!json.contains("lever_m"), "{json}");
         assert!(!json.contains("steer_axis"), "{json}");

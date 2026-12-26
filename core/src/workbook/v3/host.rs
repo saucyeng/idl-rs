@@ -20,8 +20,8 @@ use crate::session::Session;
 
 use super::WorkbookDoc;
 
-/// What an `IDLH` payload's `t` array measures (C3 §3.4's `axis_kind`,
-/// version 2, ruling R217 item 5).
+/// What an `IDLH` payload's `t` array measures (C3 §3.4's `axis_kind`, version
+/// 2).
 ///
 /// Version 1 said only *that* a recorded axis existed, never what it was. A
 /// `[lap]` value's axis is ordinal lap numbers and C2 §5.1 binds it under the
@@ -59,11 +59,11 @@ impl From<ValueAxis> for AxisKind {
 }
 
 /// Column-oriented (SoA) channel shape handed to JS host code (C2 §5.1) —
-/// matches `@observablehq/plot`'s tabular-data protocol so `Plot.lineY(x,
-/// {x: "t", y: "v"})` addresses columns by name. **Not an IPC payload** —
-/// it never crosses Tauri IPC as bytes or JSON; decimation to the current
-/// tile budget (C2 §5.1) is the host's job in L6, not [`to_host_channel`]'s
-/// (lead-owned flag, ledger R21).
+/// matches `@observablehq/plot`'s tabular-data protocol so `Plot.lineY(x, {x:
+/// "t", y: "v"})` addresses columns by name. **Not an IPC payload** — it never
+/// crosses Tauri IPC as bytes or JSON; decimation to the current tile budget
+/// (C2 §5.1) is the host's job in L6, not [`to_host_channel`]'s (lead-owned
+/// flag).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostChannel {
@@ -71,19 +71,19 @@ pub struct HostChannel {
     /// match a shorter or absent time axis.
     pub length: usize,
     /// Per-sample recording time, **seconds** since the session's first
-    /// sample. `t.len() == length` for any channel with a recorded axis;
-    /// `t` is empty for a scalar or table-sourced result (no recorded
-    /// axis, L3-R12), and a consumer must not plot such a value against
-    /// `t`. A time axis is never synthesized (C1 §3.5 invariant 4).
+    /// sample. `t.len() == length` for any channel with a recorded axis; `t`
+    /// is empty for a scalar or table-sourced result (no recorded axis), and a
+    /// consumer must not plot such a value against `t`. A time axis is never
+    /// synthesized (C1 §3.5 invariant 4).
     pub t: Vec<f64>,
     /// The channel's values, verbatim.
     pub v: Vec<f64>,
-    /// This channel's unit (R164) — a `math`-cell definition's own
+    /// This channel's unit — a `math`-cell definition's own
     /// [`crate::math::units::infer`]red unit, or (for [`channel`]'s direct
     /// name lookup) the C1 §4.1 unit recorded on the base/session channel.
-    /// Always present as one of the three states (R154) — never a bare
-    /// `Option<String>`, which would recreate the ambiguity this model
-    /// exists to remove.
+    /// Always present as one of the three states — never a bare
+    /// `Option<String>`, which would recreate the ambiguity this model exists
+    /// to remove.
     pub unit: crate::math::units::UnitLabel,
     /// What [`Self::t`] measures (C3 §3.4's `axis_kind`, IDLH v2). Carried on
     /// the value rather than chosen at the encoder, so a `[lap]` definition
@@ -102,18 +102,17 @@ pub struct HostChannel {
 }
 
 /// Converts a resolved channel's `(t_us, v)` pair into the [`HostChannel`]
-/// host-variable shape (C2 §5.1) — the one conversion site every host
-/// channel goes through. `length` is always `v.len()`; values are never
-/// dropped to match a shorter/absent `t_us` (L3-R21 — supersedes the
-/// original plan's "empty input → length 0" rule, which would silently
-/// zero out every rate-0/scalar/table-sourced definition, G8.1). `t` is
-/// `t_us[i] as f64 / 1e6` (**µs → seconds**) over `min(t_us.len(),
-/// v.len())` entries, so `t` is empty whenever `t_us` is empty (no
-/// recorded axis) — never a synthesized ramp. `unit` (R164) is threaded
-/// through verbatim, never computed here — this function has no `Ast` and
-/// no `ChannelLookup`, so it cannot infer one; each caller supplies its own
-/// (a `math`-cell definition's already-inferred [`crate::math::units::UnitLabel`],
-/// or [`channel`]'s direct base-channel lookup).
+/// host-variable shape (C2 §5.1) — the one conversion site every host channel goes
+/// through. `length` is always `v.len()`; values are never dropped to match a
+/// shorter/absent `t_us` (L3-R21 — supersedes the original plan's "empty input →
+/// length 0" rule, which would silently zero out every rate-0/scalar/table-sourced
+/// definition, G8.1). `t` is `t_us[i] as f64 / 1e6` (**µs → seconds**) over
+/// `min(t_us.len(), v.len())` entries, so `t` is empty whenever `t_us` is empty
+/// (no recorded axis) — never a synthesized ramp. `unit` is threaded through
+/// verbatim, never computed here — this function has no `Ast` and no
+/// `ChannelLookup`, so it cannot infer one; each caller supplies its own (a
+/// `math`-cell definition's already-inferred [`crate::math::units::UnitLabel`], or
+/// [`channel`]'s direct base-channel lookup).
 ///
 /// `axis` says what `t_us` holds, and the conversion branches on it: a
 /// [`ValueAxis::Time`] value's entries are microseconds and are divided by
@@ -163,15 +162,15 @@ pub struct HostChannelView {
     /// [`AxisKind::Lap`] channel these are 1-based lap numbers, not
     /// microseconds. Empty when there is no recorded axis.
     pub t_us: Arc<[i64]>,
-    /// This channel's unit (R164).
+    /// This channel's unit.
     pub unit: crate::math::units::UnitLabel,
     /// What [`Self::t_us`] measures; [`AxisKind::None`] whenever no `t` would
     /// be produced, exactly as [`HostChannel::axis`].
     pub axis: AxisKind,
     /// `true` when the evaluator released this value's buffers after its last
-    /// consumer because nothing outside the maths reads it
-    /// (evaluation-memory spec §4.2.B): `v` and `t_us` are then empty, and
-    /// only `length`, `unit`, `axis` and [`Self::has_t`] describe the value.
+    /// consumer because nothing outside the maths reads it: `v` and `t_us` are
+    /// then empty, and only `length`, `unit`, `axis` and [`Self::has_t`]
+    /// describe the value.
     pub released: bool,
 }
 
@@ -258,33 +257,30 @@ impl HostChannelView {
 /// between them (an overlay/compare feature scopes to one session at a
 /// time, not a merge).
 ///
-/// **The `(id, lookup)` pairing is trusted, not verified here** (ledger
-/// R35, `runs/2026-09-03/decisions.md`): `id` itself is never read by this
-/// function, only `other_lookup` is — so a caller that wires session A's id
-/// to session B's lookup gets session B's data back under session A's
-/// label, silently. The caller that resolves `other_session` from a
-/// session id string is the one place that pairing can be checked, and it
-/// must guarantee the lookup it hands in really does belong to the id it
-/// hands in alongside it.
+/// **The `(id, lookup)` pairing is trusted, not verified here**: `id` itself
+/// is never read by this function, only `other_lookup` is — so a caller that
+/// wires session A's id to session B's lookup gets session B's data back under
+/// session A's label, silently. The caller that resolves `other_session` from
+/// a session id string is the one place that pairing can be checked, and it
+/// must guarantee the lookup it hands in really does belong to the id it hands
+/// in alongside it.
 ///
 /// # Errors
-/// [`MathEvalErrorKind::UnknownChannel`] when `name` is not resolvable in
-/// the applicable lookup (this is also the outcome when a session-scoped
-/// request has no `other_session` data to satisfy it, or `name` simply
-/// isn't in that session — both surface as "not found", since this
-/// signature carries no separate expected-id to compare against a
-/// mismatch). [`MathEvalErrorKind::NoLapContext`] when `lap` is given but
-/// `lap_ctx` has no matching lap (`lap` is the session's **real** lap number
-/// when `lap_ctx.session_laps` is `Some`, so a lap outside the shown window
-/// still resolves; otherwise `index + 1` into `main_lap_bounds`; empty, or `lap` out of
-/// range — both mean "no lap context available for that lap"; the
-/// message names how many laps this session actually has (L3-R34b), so
-/// "lap 7 of a 3-lap session" does not read as a "no laps at all" lie).
-// TODO(idl0): land the `(id, lookup)` pairing check with the wave-2 caller
-// (L6) that first threads a real `Session`/session map in here —
-// `ChannelLookup` has no way to report its own session id today, so the
-// caller must compare ids it already holds itself rather than asking the
-// trait to confirm (R35).
+/// [`MathEvalErrorKind::UnknownChannel`] when `name` is not resolvable in the
+/// applicable lookup (this is also the outcome when a session-scoped request has no
+/// `other_session` data to satisfy it, or `name` simply isn't in that session — both
+/// surface as "not found", since this signature carries no separate expected-id to
+/// compare against a mismatch). [`MathEvalErrorKind::NoLapContext`] when `lap` is given
+/// but `lap_ctx` has no matching lap (`lap` is the session's **real** lap number when
+/// `lap_ctx.session_laps` is `Some`, so a lap outside the shown window still resolves;
+/// otherwise `index + 1` into `main_lap_bounds`; empty, or `lap` out of range — both
+/// mean "no lap context available for that lap"; the message names how many laps this
+/// session actually has, so "lap 7 of a 3-lap session" does not read as a "no laps at
+/// all" lie).
+// TODO: land the `(id, lookup)` pairing check with the wave-2 caller that
+// first threads a real `Session`/session map in here — `ChannelLookup` has no
+// way to report its own session id today, so the caller must compare ids it
+// already holds itself rather than asking the trait to confirm.
 pub fn channel(
     lookup: &dyn ChannelLookup,
     name: &str,
@@ -329,8 +325,8 @@ pub fn channel(
         ),
     };
     let (start_s, end_s) = window.ok_or_else(|| {
-        // L3-R34b: name the recorded lap count so "lap 7 of a 3-lap
-        // session" reads differently from "no laps recorded at all".
+        // Name the recorded lap count so "lap 7 of a 3-lap session" reads
+        // differently from "no laps recorded at all".
         let laps_recorded =
             if lap_count == 0 { "no laps recorded".to_string() } else { format!("{lap_count} laps recorded") };
         MathEvalError::new(
@@ -354,10 +350,10 @@ pub fn channel(
     Ok(to_host_channel(&win_t_us, &win_v, unit, crate::math::ValueAxis::Time))
 }
 
-/// One lap of the active session's lap table, as exposed to JS host code
-/// (C2 §5.1). Field names are camelCase (`startT`/`endT`) — a deliberate,
-/// host-variable-only exception to C3 §1's snake_case IPC rule (L3-R23):
-/// these are Observable module-scope bindings, not IPC payload fields.
+/// One lap of the active session's lap table, as exposed to JS host code (C2
+/// §5.1). Field names are camelCase (`startT`/`endT`) — a deliberate,
+/// host-variable-only exception to C3 §1's snake_case IPC rule: these are
+/// Observable module-scope bindings, not IPC payload fields.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostLap {
@@ -368,13 +364,13 @@ pub struct HostLap {
     pub end_t: f64,
 }
 
-/// Maps the laps of the shown window to the JS `laps` host variable (C2
-/// §5.1). With `lap_ctx.session_laps` `Some`, these are the session's laps
-/// that overlap the window (half-open, so the next lap does not join), each
-/// with its **real** lap number: in a lap-3 window `laps[0].number` is 3. With
+/// Maps the laps of the shown window to the JS `laps` host variable (C2 §5.1).
+/// With `lap_ctx.session_laps` `Some`, these are the session's laps that
+/// overlap the window (half-open, so the next lap does not join), each with
+/// its **real** lap number: in a lap-3 window `laps[0].number` is 3. With
 /// `None` (whole-session shape) every `main_lap_bounds` entry is listed,
 /// numbered `index + 1` — equal to `Lap.lap_number` only when the caller built
-/// it from an unfiltered ascending lap list (L3-R23).
+/// it from an unfiltered ascending lap list.
 pub fn host_laps(lap_ctx: &MathLapContext) -> Vec<HostLap> {
     match &lap_ctx.session_laps {
         None => lap_ctx
@@ -393,9 +389,8 @@ pub fn host_laps(lap_ctx: &MathLapContext) -> Vec<HostLap> {
     }
 }
 
-/// Active session metadata, as exposed to JS host code (C2 §5.1). Field
-/// names are camelCase (`timestampUtcMs`) for the same reason as
-/// [`HostLap`] (L3-R23).
+/// Active session metadata, as exposed to JS host code (C2 §5.1). Field names
+/// are camelCase (`timestampUtcMs`) for the same reason as [`HostLap`].
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostSession {
@@ -406,19 +401,19 @@ pub struct HostSession {
     pub timestamp_utc_ms: i64,
 }
 
-/// Maps a [`Session`] to the JS `session` host variable (C2 §5.1). `name`
-/// is always `None` — `Session` (`session/mod.rs:341-362`) has no name
-/// field, and neither does `SessionJson`, C3's `SessionSummary`, or
-/// `SessionDetail` (Q2, `runs/2026-09-03/decisions.md` R21). No display
-/// string is synthesized here.
-// TODO(idl0): source `HostSession.name` once Isaac rules on Q2's naming
-// convention (rider/bike/venue_name/event_name/event_session precedence).
+/// Maps a [`Session`] to the JS `session` host variable (C2 §5.1). `name` is
+/// always `None` — `Session` (`session/mod.rs:341-362`) has no name field, and
+/// neither does `SessionJson`, C3's `SessionSummary`, or `SessionDetail`
+/// (`runs/2026-09-03/decisions.md` R21). No display string is synthesized
+/// here.
+// TODO: source `HostSession.name` once Isaac rules on Q2's naming convention
+// (rider/bike/venue_name/event_name/event_session precedence).
 pub fn host_session(session: &Session) -> HostSession {
     HostSession { id: session.session_id.clone(), name: None, timestamp_utc_ms: session.timestamp_utc_ms }
 }
 
-/// Maps `doc.constants` (Task 6's merged flat table, L3-R16) to the JS
-/// `constants` host variable (C2 §5.1) verbatim.
+/// Maps `doc.constants` (Task 6's merged flat table) to the JS `constants`
+/// host variable (C2 §5.1) verbatim.
 pub fn host_constants(doc: &WorkbookDoc) -> HashMap<String, f64> {
     doc.constants.clone()
 }
@@ -443,7 +438,7 @@ mod tests {
         MathLapContext::empty()
     }
 
-    // ---- Step 1: to_host_channel (L3-R21) ----
+    // ---- Step 1: to_host_channel ----
 
     #[test]
     fn recorded_axis_t_us_converts_microseconds_to_seconds() {
@@ -462,7 +457,7 @@ mod tests {
 
     #[test]
     fn empty_t_us_three_values_length_3_t_empty_v_preserved() {
-        // Arrange — L3-R12: a scalar/table-sourced result has no axis.
+        // Arrange — a scalar/table-sourced result has no axis.
         let t_us: [i64; 0] = [];
         let v = [1.0, 2.0, 3.0];
 
@@ -490,7 +485,7 @@ mod tests {
         assert!(got.v.is_empty());
     }
 
-    // ---- Step 2: channel() (L3-R22) ----
+    // ---- Step 2: channel() ----
 
     #[test]
     fn to_host_channel_a_lap_axis_carries_lap_numbers_across_not_microseconds() {
@@ -587,8 +582,8 @@ mod tests {
 
     #[test]
     fn channel_lap_requested_with_empty_main_lap_bounds_no_lap_context_message_says_no_laps_recorded() {
-        // Arrange — L3-R34b: an empty lap table names itself as such, not
-        // as "0 laps recorded".
+        // Arrange — an empty lap table names itself as such, not as "0 laps
+        // recorded".
         let lookup = MapLookup(HashMap::from([("X", (vec![1.0, 2.0], 10.0, vec![0, 100_000]))]));
 
         // Act
@@ -604,7 +599,7 @@ mod tests {
 
     #[test]
     fn channel_lap_out_of_range_of_a_non_empty_lap_table_no_lap_context_message_names_the_recorded_lap_count() {
-        // Arrange — L3-R34b: 3 laps recorded, lap 7 requested.
+        // Arrange — 3 laps recorded, lap 7 requested.
         let lookup = MapLookup(HashMap::from([("X", (vec![1.0, 2.0], 10.0, vec![0, 100_000]))]));
         let lap_ctx = MathLapContext {
             main_lap_bounds: vec![(0.0, 1.0), (1.0, 2.0), (2.0, 3.0)],
@@ -685,7 +680,7 @@ mod tests {
         assert_eq!(got, vec![HostLap { number: 3, start_t: 2.0, end_t: 3.0 }]);
     }
 
-    // ---- Step 3: host_laps / host_session / host_constants (L3-R23) ----
+    // ---- Step 3: host_laps / host_session / host_constants ----
 
     #[test]
     fn host_laps_numbers_from_1_field_for_field_against_main_lap_bounds() {

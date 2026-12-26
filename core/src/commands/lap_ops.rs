@@ -1,12 +1,11 @@
 //! Assembling a [`MathLapContext`] from detected laps.
 //!
-//! Lap-aware math reads five things off the context: the per-lap bounds, the
-//! sectors flattened across laps, the designated main lap, the table baseline
-//! row, and the per-lap spans the `[lap]` axis runs over. Filling only the first of those is not a partial answer —
-//! it is a *wrong* one. `main_lap_window` treats an absent
-//! `main_lap_number` as "no window selected" (ruling R128) and every scalar
-//! aggregate then reads the whole session, so a `mean()` a table cell scoped
-//! to the main lap silently returns the whole-session mean instead.
+//! Lap-aware math reads five things off the context: the per-lap bounds, the sectors flattened
+//! across laps, the designated main lap, the table baseline row, and the per-lap spans the `[lap]`
+//! axis runs over. Filling only the first of those is not a partial answer — it is a *wrong* one.
+//! `main_lap_window` treats an absent `main_lap_number` as "no window selected" and every scalar
+//! aggregate then reads the whole session, so a `mean()` a table cell scoped to the main lap
+//! silently returns the whole-session mean instead.
 //!
 //! This module is where the context is built, so the CLI and any other
 //! headless caller build it the same way and the rule above is stated once.
@@ -27,8 +26,8 @@ pub enum MainLap {
     Number(u32),
 }
 
-/// Every lap as the `[lap]` axis reads it (C2 §3.6.1, ruling R233) — the one
-/// place a [`Lap`] becomes a [`LapSpan`], so the table evaluator, the CLI and
+/// Every lap as the `[lap]` axis reads it (C2 §3.6.1) — the one place a
+/// [`Lap`] becomes a [`LapSpan`], so the table evaluator, the CLI and
 /// [`lap_context`] cannot disagree about what a lap's time is.
 ///
 /// `lap_time_secs` is the recorded `lap_time_ms`, **not** `end - start`: a
@@ -75,8 +74,8 @@ pub fn lap_context(laps: &[Lap], main_lap: MainLap) -> Result<MathLapContext, Ve
         MainLap::None => None,
         MainLap::Number(n) => Some(n),
     };
-    // The `[lap]` axis's domain (C2 §3.6.1, ruling R233) — every lap, each
-    // keeping its own number and its own sectors. Not derivable from
+    // The `[lap]` axis's domain (C2 §3.6.1) — every lap, each keeping its own
+    // number and its own sectors. Not derivable from
     // `main_lap_bounds`/`main_sectors` above: those flatten the numbering away
     // and flatten the sectors across laps, which is right for the windowing
     // they serve and wrong for a per-lap value.

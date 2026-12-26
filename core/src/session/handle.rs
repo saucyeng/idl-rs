@@ -96,8 +96,7 @@ pub struct ChannelInput {
 pub const TIME_CHANNEL_ID: &str = "Time";
 
 /// Supplies one session channel's samples on demand, so a [`SessionHandle`]
-/// can be built over a session's channel *index* without decoding any of it
-/// (ruling R211.1).
+/// can be built over a session's channel *index* without decoding any of it.
 ///
 /// A whole-session decode is what killed the app: nine notebook cells each
 /// asked for one channel and each got every channel, f64, concurrently. An
@@ -126,7 +125,7 @@ pub trait ChannelSource: std::fmt::Debug + Send + Sync {
 }
 
 /// One channel's identity as a session's index knows it — everything a lazy
-/// [`SessionHandle`] can answer without decoding a single sample (R211.1).
+/// [`SessionHandle`] can answer without decoding a single sample.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LazyChannelInfo {
     /// Registry name, e.g. `IMU0_AccelZ`. Matches [`Channel::channel_id`].
@@ -176,12 +175,10 @@ struct Lazy {
 /// is unaffected.
 ///
 /// A handle built by [`SessionHandle::lazy`] holds `session.channels` empty
-/// and reaches its samples through `lazy` instead, one channel at a time
-/// (ruling R211.1). Every accessor that goes through
-/// [`SessionHandle::with_channel`] behaves identically either way; the ones
-/// that read `session.channels` directly —
-/// [`SessionHandle::channel_data`] above all — are documented as
-/// eager-only.
+/// and reaches its samples through `lazy` instead, one channel at a time.
+/// Every accessor that goes through [`SessionHandle::with_channel`] behaves
+/// identically either way; the ones that read `session.channels` directly —
+/// [`SessionHandle::channel_data`] above all — are documented as eager-only.
 #[derive(Debug)]
 pub struct SessionHandle {
     session: Session,
@@ -236,10 +233,10 @@ impl SessionHandle {
             session,
             synthesized_ids,
             truncation_warning: truncation_warning.map(|e| e.to_string()),
-            // Never silently dropped (CLAUDE.md §5) — carried forward as the
-            // human-readable `message` (the `kind` discriminant is for a
-            // caller wanting to filter/group programmatically; today's only
-            // reader is `SessionMeta::import_warnings`, text-only).
+            // Never silently dropped — carried forward as the human-readable
+            // `message` (the `kind` discriminant is for a caller wanting to
+            // filter/group programmatically; today's only reader is
+            // `SessionMeta::import_warnings`, text-only).
             import_warnings: import_warnings.into_iter().map(|w| w.message).collect(),
             derived: RwLock::new(HashMap::new()),
             lazy: None,
@@ -260,7 +257,7 @@ impl SessionHandle {
             timestamp_utc_ms: meta.timestamp_utc_ms,
             // GPX is this constructor's only caller today (see
             // `SessionMetaInput`'s doc comment) — fixed to `SourceFile`
-            // exactly as `source_format` below is fixed to `Gpx`, per R194.
+            // exactly as `source_format` below is fixed to `Gpx`.
             timestamp_source: crate::session::TimestampSource::SourceFile,
             config_checksum: meta.config_checksum,
             // GPX is this constructor's only caller today (see
@@ -302,8 +299,8 @@ impl SessionHandle {
     /// from_channels`] cannot serve without losing `source_format`,
     /// `blob_sha256` and every channel's `unit` (that constructor hard-codes
     /// `source_format = Gpx` and blanks the other two — a latent bug for any
-    /// non-GPX session, ledger R40). Runs [`synthesize_base_channels`]
-    /// exactly as the other constructors do.
+    /// non-GPX session). Runs [`synthesize_base_channels`] exactly as the
+    /// other constructors do.
     pub fn from_session(mut session: Session) -> Self {
         let synthesized_ids = synthesize_base_channels(&mut session);
         Self {
@@ -317,8 +314,7 @@ impl SessionHandle {
     }
 
     /// Builds a handle that holds **no samples at all** until something asks
-    /// for one, then decodes that one channel through `source` (ruling
-    /// R211.1).
+    /// for one, then decodes that one channel through `source`.
     ///
     /// `session` carries the session's identity (`session_id`, `device_id`,
     /// `timestamp_utc_ms`, `config_checksum`, `source_format`,
@@ -433,10 +429,10 @@ impl SessionHandle {
     /// fixed-rate or absent. Store-aware, like [`Self::channel_samples`].
     /// Derives the seconds vector from `t_us` (contract C1's mandatory-time
     /// field) rather than a retired dedicated field — the
-    /// [`crate::math::eval::ChannelLookup::sample_times`] contract this
-    /// backs is otherwise unchanged (event-driven only, seconds, not
-    /// touched by C1). A seconds view kept for the estimator (L3-R15); new
-    /// code reads [`crate::math::eval::LookupChannel::t_us`] instead.
+    /// [`crate::math::eval::ChannelLookup::sample_times`] contract this backs
+    /// is otherwise unchanged (event-driven only, seconds, not touched by C1).
+    /// A seconds view kept for the estimator; new code reads
+    /// [`crate::math::eval::LookupChannel::t_us`] instead.
     pub fn channel_sample_times(&self, channel_id: &str) -> Option<Vec<f64>> {
         self.with_channel(channel_id, |c| {
             if c.nominal_rate_hz == 0.0 {
@@ -505,14 +501,14 @@ impl SessionHandle {
     /// One value per GPS fix, in the exact order [`crate::gps::build_gps_track`]
     /// returns fixes: `channel_id` resampled (nearest-sample, no interpolation)
     /// to each fix's recording-time instant. `NaN` where the fix falls outside
-    /// the channel's own recorded `[first, last]` span (R39, extending R31's
-    /// `cursor_readout` rule here — a channel that ends early stops
-    /// colouring the trace rather than freezing at its last value), the
-    /// channel has no samples, or the channel is absent. Empty when the
-    /// session has no GPS fixes. As elsewhere in this module, `NaN` doubles
-    /// as both "no value" and a legitimately-recorded `NaN` sample; this
-    /// function does not distinguish the two, matching its pre-existing
-    /// contract for the absent/empty-channel cases.
+    /// the channel's own recorded `[first, last]` span (extending R31's
+    /// `cursor_readout` rule here — a channel that ends early stops colouring
+    /// the trace rather than freezing at its last value), the channel has no
+    /// samples, or the channel is absent. Empty when the session has no GPS
+    /// fixes. As elsewhere in this module, `NaN` doubles as both "no value" and
+    /// a legitimately-recorded `NaN` sample; this function does not distinguish
+    /// the two, matching its pre-existing contract for the absent/empty-channel
+    /// cases.
     ///
     /// One value per fix. Used to colour a GPS polyline by an arbitrary channel.
     ///
@@ -535,12 +531,12 @@ impl SessionHandle {
                 return vec![f64::NAN; times.len()];
             }
             // Every channel has real `t_us` now (C1 §2) — the old
-            // event-driven/fixed-rate branch collapses into one lookup.
-            // R39: a fix time outside this channel's own recorded
-            // `[first, last]` span reads `NaN` (uncoloured), the same span
-            // check `cursor_readout` (R31) performs at its call site —
-            // `nearest_by_t_us`/`nearest_at_t_us` keep clamping and stay
-            // the shared primitive; the check lives here, not in them.
+            // event-driven/fixed-rate branch collapses into one lookup. R39: a
+            // fix time outside this channel's own recorded `[first, last]`
+            // span reads `NaN` (uncoloured), the same span check
+            // `cursor_readout` performs at its call site —
+            // `nearest_by_t_us`/`nearest_at_t_us` keep clamping and stay the
+            // shared primitive; the check lives here, not in them.
             times
                 .iter()
                 .map(|&t| {
@@ -860,15 +856,14 @@ fn slice_channel_by_time(c: &Channel, t0: f64, t1: f64) -> Vec<f64> {
 /// Half-open index window `[lo, hi)` into a strictly increasing `t_us`
 /// (microseconds) slice covering the inclusive time window `[t0, t1]`
 /// (seconds). Converts `t0`/`t1` to whole microseconds (`round()`) and
-/// binary-searches (`partition_point`) for the boundary indices —
-/// `t_us` must already be sorted ascending (contract C1 §2/§3.5 invariant
-/// 1). `(0, 0)` when `t_us` is empty, the window is inverted (`t1 < t0`),
-/// or the window covers no sample. Shared boundary math between
-/// [`slice_channel_by_time`] (which widens the resulting window into
-/// materialized `f64` samples) and `idl1-bridge`'s `fetch_fft` lap
-/// slicing, which needs the raw `t_us` entries in the same window to
-/// derive an effective sample rate (ruling R85) — pulled out here so both
-/// call sites share one boundary-math implementation instead of each
+/// binary-searches (`partition_point`) for the boundary indices — `t_us` must
+/// already be sorted ascending (contract C1 §2/§3.5 invariant 1). `(0, 0)`
+/// when `t_us` is empty, the window is inverted (`t1 < t0`), or the window
+/// covers no sample. Shared boundary math between [`slice_channel_by_time`]
+/// (which widens the resulting window into materialized `f64` samples) and
+/// `idl1-bridge`'s `fetch_fft` lap slicing, which needs the raw `t_us` entries
+/// in the same window to derive an effective sample rate — pulled out here so
+/// both call sites share one boundary-math implementation instead of each
 /// reimplementing the `round`/`partition_point` arithmetic.
 pub fn time_window_index_range(t_us: &[i64], t0: f64, t1: f64) -> (usize, usize) {
     if t_us.is_empty() || t1 < t0 {
@@ -915,11 +910,11 @@ impl crate::math::eval::ChannelLookup for SessionHandle {
         // t_us is the channel's own real recorded time (C1 §8 item 5) —
         // never re-derived from the rate.
         //
-        // `try_materialize` rather than `materialize` (ruling R211.4): an
-        // allocation the machine refuses must read as *absent* here, not as
-        // a present channel with no samples. An empty array would evaluate
-        // to a wrong answer silently; `None` surfaces as
-        // `math_unknown_channel` on that one definition.
+        // `try_materialize` rather than `materialize`: an allocation the
+        // machine refuses must read as *absent* here, not as a present channel
+        // with no samples. An empty array would evaluate to a wrong answer
+        // silently; `None` surfaces as `math_unknown_channel` on that one
+        // definition.
         //
         // A lazy handle's channel is read from the source's shared samples
         // and its `t_us` is that same `Arc`, not a copy of it.
@@ -950,8 +945,8 @@ impl crate::math::eval::ChannelLookup for SessionHandle {
     }
 
     fn unit_of(&self, name: &str) -> Option<String> {
-        // Flatten "" (C1 §4.1's "no unit recorded") into None so the unit
-        // pass sees one absent-unit case, not two (R154).
+        // Flatten "" (C1 §4.1's "no unit recorded") into None so the unit pass
+        // sees one absent-unit case, not two.
         if let Some(s) = self.lazy_samples(name) {
             return Some(s.unit.clone()).filter(|u| !u.is_empty());
         }
@@ -1005,12 +1000,11 @@ fn nearest_by_t_us(samples: &[f64], t_us: &[i64], t_secs: f64) -> f64 {
 }
 
 /// Value of a channel at recording-time `target_us` (µs) — the sample whose
-/// `t_us` entry (assumed ascending, contract C1 §3.5 invariant 1) is
-/// closest, ties resolving to the earlier sample. Clamped: a `target_us`
-/// before the first or after the last recorded sample returns that edge
-/// sample, not an error — callers that instead want `null` past a
-/// channel's recorded span (C3 §3.7, R31) check `t_us[0]`/`t_us[last]`
-/// themselves before calling this.
+/// `t_us` entry (assumed ascending, contract C1 §3.5 invariant 1) is closest,
+/// ties resolving to the earlier sample. Clamped: a `target_us` before the
+/// first or after the last recorded sample returns that edge sample, not an
+/// error — callers that instead want `null` past a channel's recorded span (C3
+/// §3.7) check `t_us[0]`/`t_us[last]` themselves before calling this.
 ///
 /// `None` iff there is no sample to return, i.e.
 /// `samples.len().min(t_us.len()) == 0` — never derived from `is_nan()`,
@@ -1150,14 +1144,13 @@ mod tests {
 
     #[test]
     fn resident_bytes_counts_columns_times_and_math_store() {
-        // Arrange — one event-driven F64 channel (10 samples + 10 t_us) plus
-        // a 5-sample math entry, which also carries its own synthetic t_us
-        // now (contract C1 §2 — every channel has real per-sample time, not
-        // just event-driven ones). An event-only session gets a synthesized
-        // Time channel from its longest channel's real t_us (ledger R23
-        // Q2) — `from_channels` runs `synthesize_base_channels`, so this
-        // Time channel is present and costs its own 10×8 samples + 10×8
-        // t_us alongside "E"'s.
+        // Arrange — one event-driven F64 channel (10 samples + 10 t_us) plus a
+        // 5-sample math entry, which also carries its own synthetic t_us now
+        // (contract C1 §2 — every channel has real per-sample time, not just
+        // event-driven ones). An event-only session gets a synthesized Time
+        // channel from its longest channel's real t_us — `from_channels` runs
+        // `synthesize_base_channels`, so this Time channel is present and
+        // costs its own 10×8 samples + 10×8 t_us alongside "E"'s.
         let meta = SessionMetaInput {
             session_id: String::new(),
             device_id: None,
@@ -1845,15 +1838,14 @@ mod gps_channel_values_tests {
 
     #[test]
     fn gps_channel_values_nan_past_channel_span() {
-        // Arrange — R39: this asserts the reversal of the previous
-        // behaviour (`gps_channel_values_clamps_to_nearest_past_channel_span`,
-        // now renamed/inverted), a deliberate landed-behaviour change, not a
-        // fix to a broken test. Fixes at secs 0,1,2 but target channel only
-        // spans sec 0 (1 Hz, length 1): a fix time outside a channel's own
-        // recorded `[first, last]` span must now read `NaN` (uncoloured),
-        // the same rule `cursor_readout` (R31) applies — a channel that ends
-        // early stops painting the trace instead of freezing at its last
-        // value.
+        // Arrange — this asserts the reversal of the previous behaviour
+        // (`gps_channel_values_clamps_to_nearest_past_channel_span`, now
+        // renamed/inverted), a deliberate landed-behaviour change, not a fix
+        // to a broken test. Fixes at secs 0,1,2 but target channel only spans
+        // sec 0 (1 Hz, length 1): a fix time outside a channel's own recorded
+        // `[first, last]` span must now read `NaN` (uncoloured), the same rule
+        // `cursor_readout` applies — a channel that ends early stops painting
+        // the trace instead of freezing at its last value.
         let h = handle_with(vec![
             ch("GPS_Latitude", 1.0, vec![10.0, 11.0, 12.0]),
             ch("GPS_Longitude", 1.0, vec![5.0, 6.0, 7.0]),

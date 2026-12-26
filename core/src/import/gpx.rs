@@ -47,8 +47,8 @@ impl Importer for GpxImporter {
 
         let mut warnings = Vec::new();
 
-        // L2-R7: partition into case (b) — no trackpoint anywhere has a
-        // parseable <time> — and case (c) — some do, some don't.
+        // Partition into case (b) — no trackpoint anywhere has a parseable
+        // <time> — and case (c) — some do, some don't.
         let any_timestamped = trkpts.iter().any(|p| p.time_utc_ms.is_some());
 
         let (kept, timestamp_utc_ms, create_epoch_ms): (Vec<(usize, i64)>, i64, bool) = if !any_timestamped
@@ -104,8 +104,8 @@ impl Importer for GpxImporter {
         };
 
         let mut channels = Vec::new();
-        // GPS_Latitude/GPS_Longitude have no Option semantics (R27) — every
-        // kept trackpoint has both, or parse_trkpts already raised
+        // GPS_Latitude/GPS_Longitude have no Option semantics — every kept
+        // trackpoint has both, or parse_trkpts already raised
         // GpxMissingLatLon.
         channels.push(push_channel(&kept, &trkpts, "GPS_Latitude", "deg", |p| {
             p.lat_deg
@@ -114,7 +114,7 @@ impl Importer for GpxImporter {
             p.lon_deg
         }));
 
-        // L2-R6: optional per-field channels, gated on the kept set — no
+        // Optional per-field channels, gated on the kept set — no
         // zero-filling, a dropped point's field never fabricates a channel
         // with zero real samples.
         if kept.iter().any(|&(i, _)| trkpts[i].ele_m.is_some()) {
@@ -215,10 +215,10 @@ fn parse_trkpts(text: &str) -> Result<Vec<TrkPt>, ImporterError> {
                 }
             }
             Event::Empty(e) => {
-                // L2-R8: `<trkpt lat lon/>` is valid GPX with valid
-                // coordinates and no children — not a GpxMissingLatLon
-                // error. It falls into L2-R7's missing-timestamp handling
-                // like any other untimestamped point.
+                // `<trkpt lat lon/>` is valid GPX with valid coordinates and
+                // no children — not a GpxMissingLatLon error. It falls into
+                // L2-R7's missing-timestamp handling like any other
+                // untimestamped point.
                 if local_str(&e) == "trkpt" {
                     let mut pt = TrkPt::default();
                     read_lat_lon(&e, &mut pt)?;
@@ -236,8 +236,8 @@ fn parse_trkpts(text: &str) -> Result<Vec<TrkPt>, ImporterError> {
                 }
             }
             Event::CData(t) => {
-                // A `<time><![CDATA[...]]></time>` must not silently yield
-                // no timestamp (L2-R8) — same handling as Event::Text.
+                // A `<time><![CDATA[...]]></time>` must not silently yield no
+                // timestamp — same handling as Event::Text.
                 if in_trkpt {
                     if let Some(field) = path.last().cloned() {
                         let decoded = t
@@ -268,9 +268,9 @@ fn local_str(e: &BytesStart) -> String {
     String::from_utf8_lossy(e.local_name().as_ref()).into_owned()
 }
 
-/// Reads `lat`/`lon` attributes off `e` into `out`. Shared by
-/// `Event::Start` and `Event::Empty` handling (L2-R8) since both carry the
-/// same attribute set for a `<trkpt>` tag.
+/// Reads `lat`/`lon` attributes off `e` into `out`. Shared by `Event::Start`
+/// and `Event::Empty` handling since both carry the same attribute set for a
+/// `<trkpt>` tag.
 fn read_lat_lon(e: &BytesStart, out: &mut TrkPt) -> Result<(), ImporterError> {
     for attr in e.attributes() {
         let attr = attr.map_err(|err| ImporterError::GpxMalformedXml(err.to_string()))?;
@@ -431,8 +431,8 @@ mod tests {
         assert_eq!(lon.materialize(), vec![-90.0, -90.001, -90.003]);
         assert_eq!(lon.unit, "deg");
 
-        // Assert — L2-R6: row 3 has no <ele>: contributes no sample (not
-        // zero-filled) — two samples, not three.
+        // Assert — row 3 has no <ele>: contributes no sample (not zero-filled)
+        // — two samples, not three.
         let alt = outcome
             .session
             .channels

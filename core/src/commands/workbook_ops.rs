@@ -1,5 +1,4 @@
-//! The skeletons behind `workbook new` (ruling R229, via R230's "no
-//! CLI-only logic").
+//! The skeletons behind `workbook new` (via R230's "no CLI-only logic").
 //!
 //! R225 ratified that there is no template *concept* yet — "New from
 //! template" and "Create" fold into one `workbook.new`. A template here is

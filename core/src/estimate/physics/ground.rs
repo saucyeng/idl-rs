@@ -1,4 +1,4 @@
-//! One ground under both tyres (force-model spec `2026-11-25-idl1-force-model-DRAFT.md`, F4).
+//! One ground under both tyres (F4).
 //!
 //! Both tyres roll over the same surface, so a contact patch's height in the world, at its
 //! distance along the path, is the same for the rear as it was for the front a wheelbase
@@ -13,7 +13,7 @@
 
 use super::la::{M3, V3};
 
-/// The ground tie's settings (Isaac, 2026-11-27: 5 mm, a cross-slope of 0.2).
+/// The ground tie's settings (5 mm, a cross-slope of 0.2).
 #[derive(Clone, Debug)]
 pub struct GroundWeights {
     /// The tie's sigma where both lines can be the same, m.

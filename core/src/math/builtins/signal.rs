@@ -19,12 +19,11 @@ pub(super) fn periodogram(ctx: &Ctx, ch: ChannelValue) -> Result<Value, MathEval
     let window = parse_fft_window(kwarg_string(name, kwargs, "window", "boxcar")?, name)?;
     let detrend = parse_fft_detrend(kwarg_string(name, kwargs, "detrend", "constant")?, name)?;
     let scaling = parse_fft_scaling(kwarg_string(name, kwargs, "scaling", "density")?, name)?;
-    // Single-spectrum reduction (R123/R124): the selected window's
-    // samples only, so a lap's spectrum is the lap's spectrum, not
-    // the session's. `nperseg: 0` / `noverlap: 0` resolve to one
-    // full-record segment (`resolve_seg`), reproducing scipy's
-    // `periodogram` exactly; `averaging` is irrelevant with exactly
-    // one segment.
+    // Single-spectrum reduction: the selected window's samples only, so a
+    // lap's spectrum is the lap's spectrum, not the session's. `nperseg: 0` /
+    // `noverlap: 0` resolve to one full-record segment (`resolve_seg`),
+    // reproducing scipy's `periodogram` exactly; `averaging` is irrelevant
+    // with exactly one segment.
     let (start, end) = channel_window(ctx.lap(), &ch);
     let result = crate::fft::welch(
         ch.samples[start..end].to_vec(),
@@ -36,10 +35,9 @@ pub(super) fn periodogram(ctx: &Ctx, ch: ChannelValue) -> Result<Value, MathEval
         crate::fft::Averaging::Mean,
         scaling,
     );
-    // Output is n/2+1 bins; preserve the original rate so the caller
-    // can compute freq[k] = k * sample_rate_hz / n. Bins are not
-    // per-sample time — no t_us axis applies (empty, not ch's, per
-    // L3-R12).
+    // Output is n/2+1 bins; preserve the original rate so the caller can
+    // compute freq[k] = k * sample_rate_hz / n. Bins are not per-sample time —
+    // no t_us axis applies (empty, not ch's).
     Ok(spectrum_value(result.values, &result.freqs_hz, ch.sample_rate_hz))
 }
 
@@ -83,11 +81,11 @@ enum CrossOut {
     Coherence,
 }
 
-/// `transfer(x, y, …)`, `transfer_phase(x, y, …)`, `coherence(x, y, …)`:
-/// the Welch-averaged response of `y` to `x` (2026-11-24). `x` and `y` must
-/// share one sample clock — the same rate and, over the selected window, the
-/// same sample count — which `resample(y, x)` gives two channels recorded on
-/// different clocks; nothing resamples implicitly. Kwargs as `welch`.
+/// `transfer(x, y, …)`, `transfer_phase(x, y, …)`, `coherence(x, y, …)`: the
+/// Welch-averaged response of `y` to `x`. `x` and `y` must share one sample
+/// clock — the same rate and, over the selected window, the same sample count
+/// — which `resample(y, x)` gives two channels recorded on different clocks;
+/// nothing resamples implicitly. Kwargs as `welch`.
 fn cross(ctx: &Ctx, x: ChannelValue, y: ChannelValue, out: CrossOut) -> Result<Value, MathEvalError> {
     let (name, kwargs) = (ctx.name(), ctx.kwargs());
     let rate = uniform_rate(&x, name)?;
@@ -170,9 +168,9 @@ pub(super) fn differentiate(ch: ChannelValue) -> Result<Value, MathEvalError> {
     ))
 }
 
-/// `gradient(ch)`: numpy.gradient's own central-difference formula (R151
-/// item 3), in the channel's unit per second — `differentiate` keeps its
-/// distinct, causal-difference meaning rather than being renamed to this.
+/// `gradient(ch)`: numpy.gradient's own central-difference formula, in the
+/// channel's unit per second — `differentiate` keeps its distinct,
+/// causal-difference meaning rather than being renamed to this.
 pub(super) fn gradient(ch: ChannelValue) -> Result<Value, MathEvalError> {
     let derivative = match timed(&ch, "gradient")? {
         Spacing::Uniform(rate) => crate::statistics::gradient(&ch.samples, rate),
@@ -246,8 +244,8 @@ pub(super) fn butter(order: f64, cutoff: f64, ftype: String, ch: ChannelValue) -
 }
 
 /// `cumulative_trapezoid` and its permanent second spelling `cumtrapz` (scipy
-/// carries both, R151 item 6): the running integral of `ch` over time, in the
-/// channel's unit times seconds.
+/// carries both): the running integral of `ch` over time, in the channel's
+/// unit times seconds.
 pub(super) fn cumulative_trapezoid(ctx: &Ctx, ch: ChannelValue) -> Result<Value, MathEvalError> {
     let integrated = match timed(&ch, ctx.name())? {
         Spacing::Uniform(rate) => crate::integration::integrate(&ch.samples, rate),
@@ -261,9 +259,9 @@ pub(super) fn cumulative_trapezoid(ctx: &Ctx, ch: ChannelValue) -> Result<Value,
     ))
 }
 
-/// `x` linearly interpolated onto `onto`'s recorded times (R242): the
-/// explicit, and only, way two channels recorded on different clocks come
-/// together (C2 §3.6.2 rule 4, "never an implicit resample").
+/// `x` linearly interpolated onto `onto`'s recorded times: the explicit, and
+/// only, way two channels recorded on different clocks come together (C2
+/// §3.6.2 rule 4, "never an implicit resample").
 pub(super) fn resample(x: Value, onto: Value) -> Result<Value, MathEvalError> {
     if let Value::Scalar(n) = &onto {
         // `resample(ch, num)` — the scipy-style target-sample-count
@@ -283,10 +281,10 @@ pub(super) fn resample(x: Value, onto: Value) -> Result<Value, MathEvalError> {
     resample_onto(&x, &onto)
 }
 
-/// A wheel-pulse event channel with split gaps merged back (2026-11-05,
-/// `crate::pulse`): the kept pulses at their own recorded times, the running
-/// count renumbered so `differentiate` gives 1 / gap. `max_fraction=`
-/// (dimensionless) defaults to [`crate::pulse::DEFAULT_MAX_FRACTION`].
+/// A wheel-pulse event channel with split gaps merged back (`crate::pulse`):
+/// the kept pulses at their own recorded times, the running count renumbered
+/// so `differentiate` gives 1 / gap. `max_fraction=` (dimensionless) defaults
+/// to [`crate::pulse::DEFAULT_MAX_FRACTION`].
 pub(super) fn deglitch_pulses(ctx: &Ctx, ch: ChannelValue) -> Result<Value, MathEvalError> {
     let name = ctx.name();
     let Spacing::Recorded(t_us) = ch.spacing() else {

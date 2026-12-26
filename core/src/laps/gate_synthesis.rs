@@ -1,11 +1,11 @@
 //! Synthesises [`LapGateJson`] pairs from a reference polyline. Used by GPX-as-Track import: the user gets two
 //! reasonable default gates at the start and finish, re-placeable later.
 //!
-//! **Unit convention (settled, ruling R8; updated by R27):** every input
-//! here — [`GpsFix`] and the internal geometry — is at the same physical
-//! decimal-degree scale as [`LapGateJson`] (C1 §6), so no conversion
-//! happens at the boundary [`to_lap_gate_json`] used to sit at; it is now a
-//! plain field copy.
+//! **Unit convention (settled, ruling R8; updated):** every input here —
+//! [`GpsFix`] and the internal geometry — is at the same physical
+//! decimal-degree scale as [`LapGateJson`] (C1 §6), so no conversion happens
+//! at the boundary [`to_lap_gate_json`] used to sit at; it is now a plain
+//! field copy.
 
 use crate::gps::GpsFix;
 use crate::store::session_json::LapGateJson;
@@ -22,7 +22,7 @@ pub enum GateSynthesisErrorKind {
 }
 
 /// Error from [`perpendicular_gate_at`] / [`snap_to_nearest_fix`]. Never
-/// `Err(String)` (CLAUDE.md §5).
+/// `Err(String)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GateSynthesisError {
     pub kind: GateSynthesisErrorKind,

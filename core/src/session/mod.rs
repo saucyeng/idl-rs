@@ -76,13 +76,13 @@ pub struct ChannelRegistryEntry {
 
 /// A contiguous run of synthesized samples on a reconciled grid.
 ///
-/// `start` is the grid-slot index of the first synthesized sample; `len` is the
-/// run length in slots. Produced by IMU drop reconciliation (SPEC §15.2): each
-/// run is either a linearly-interpolated interior fill (a real dropped-sample
-/// event) or a held-edge leading/trailing pad, computed on the burst-seam-corrected
-/// grid (contract C1 §3.3) rather than the nominal one. Coordinates are grid
-/// slots — the same as a channel's sample indices — and a run is **shared
-/// across an IMU's six axes** (the same drops affect every axis).
+/// `start` is the grid-slot index of the first synthesized sample; `len` is the run
+/// length in slots. Produced by IMU drop reconciliation: each run is either a
+/// linearly-interpolated interior fill (a real dropped-sample event) or a held-edge
+/// leading/trailing pad, computed on the burst-seam-corrected grid (contract C1
+/// §3.3) rather than the nominal one. Coordinates are grid slots — the same as a
+/// channel's sample indices — and a run is **shared across an IMU's six axes** (the
+/// same drops affect every axis).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GapSpan {
     /// Grid-slot index of the first synthesized sample in the run.
@@ -97,8 +97,7 @@ pub struct GapSpan {
 pub enum SourceFormat {
     /// `.idl0` binary log from an IDL0 device.
     Idl0,
-    /// `.idl1` session file from an IDL1 device (`.idl1` DRAFT spec,
-    /// 2026-10-15).
+    /// `.idl1` session file from an IDL1 device (`.idl1` DRAFT spec).
     Idl1,
     /// Garmin/Wahoo/etc. `.fit` activity file.
     Fit,
@@ -111,10 +110,9 @@ pub enum SourceFormat {
 impl SourceFormat {
     /// The lowercase wire token this variant serializes to (contract C1 §4.3
     /// `source_format` file-metadata value). `const fn` so `core::import`'s
-    /// `IMPORTER_TABLE` (R51 Q2) can call it inside a `const` initializer —
-    /// a `match` over a `Copy` enum returning `&'static str` is
-    /// const-fn-eligible and this change is behaviour-preserving for every
-    /// existing call site.
+    /// `IMPORTER_TABLE` can call it inside a `const` initializer — a `match`
+    /// over a `Copy` enum returning `&'static str` is const-fn-eligible and
+    /// this change is behaviour-preserving for every existing call site.
     pub const fn as_str(&self) -> &'static str {
         match self {
             SourceFormat::Idl0 => "idl0",
@@ -179,9 +177,9 @@ pub struct Channel {
     /// data in RAM.
     ///
     /// `Some` for every reconciled `.idl0` IMU channel, holding the **raw
-    /// device stamp** each kept slot's sample arrived with (ruling R240): not
-    /// the seam-corrected value, which is what `t_us` carries, and not a copy
-    /// of `t_us`. That distinction is what C1 §3.2's second column is for, and
+    /// device stamp** each kept slot's sample arrived with: not the
+    /// seam-corrected value, which is what `t_us` carries, and not a copy of
+    /// `t_us`. That distinction is what C1 §3.2's second column is for, and
     /// what `seam_spans` (C3 §3.5 `fetch_seams`) detects bursts in — the
     /// correction flattens within-burst spacing, so a corrected array hides
     /// the very boundaries it is asked to find. At a **synthesized** slot
@@ -227,9 +225,8 @@ pub struct Channel {
     /// unit) and for any channel this session has no unit information for.
     /// See this plan's Open questions.
     pub unit: String,
-    /// Synthesized-sample runs from drop reconciliation (SPEC §15.2),
-    /// unchanged semantics from the pre-idl1 engine: empty for every channel
-    /// with no drops.
+    /// Synthesized-sample runs from drop reconciliation, unchanged semantics
+    /// from the pre-idl1 engine: empty for every channel with no drops.
     pub gaps: Vec<GapSpan>,
 }
 
@@ -328,8 +325,8 @@ impl Channel {
         self.column.materialize()
     }
 
-    /// Widen all samples to physical f64, or `None` when the allocation
-    /// cannot be made (ruling R211.4). See
+    /// Widen all samples to physical f64, or `None` when the allocation cannot be
+    /// made. See
     /// [`RawColumn::try_materialize`](crate::session::RawColumn::try_materialize).
     pub fn try_materialize(&self) -> Option<Vec<f64>> {
         self.column.try_materialize()
@@ -381,13 +378,12 @@ pub struct Session {
     /// Session start, UTC milliseconds since the Unix epoch. `0` means
     /// "unknown" (SPEC §5.1 sentinel convention, unchanged).
     pub timestamp_utc_ms: i64,
-    /// Where `timestamp_utc_ms` came from (contract C1 §2, ruling R194):
-    /// `Header` (`.idl0` header `Session start UTC`), `GpsBackfill` (§3.1's
-    /// first-fix formula), `SourceFile` (FIT/GPX/CSV earliest converted
-    /// instant), or `User` (`set_session_start`, C3 §3.3). Set by each
-    /// importer and carried in `session.json` — deliberately never written
-    /// into `data.parquet` file metadata, so no parquet is invalidated by
-    /// its introduction.
+    /// Where `timestamp_utc_ms` came from (contract C1 §2): `Header` (`.idl0`
+    /// header `Session start UTC`), `GpsBackfill` (§3.1's first-fix formula),
+    /// `SourceFile` (FIT/GPX/CSV earliest converted instant), or `User`
+    /// (`set_session_start`, C3 §3.3). Set by each importer and carried in
+    /// `session.json` — deliberately never written into `data.parquet` file
+    /// metadata, so no parquet is invalidated by its introduction.
     pub timestamp_source: TimestampSource,
     /// CRC32 of `idl0_config.json` at recording time, 8-char lowercase hex.
     /// `None` for FIT/GPX/CSV — there is no device config.
@@ -415,11 +411,11 @@ pub struct ParseResult {
     /// "Log incomplete — showing data to <timestamp>".
     pub truncation_warning: Option<ParseError>,
     /// Non-fatal import-time anomalies collected during parsing — today,
-    /// exclusively burst-seam correction's fallback cases (contract C1
-    /// §3.3; [`crate::session::seam_correction::correct_burst_seams`]).
-    /// Empty for a clean parse. Never silently dropped (CLAUDE.md §5) — a
-    /// caller that discards `ParseResult` without reading this is the one
-    /// place a warning could still go unseen; every constructor of a
+    /// exclusively burst-seam correction's fallback cases (contract C1 §3.3;
+    /// [`crate::session::seam_correction::correct_burst_seams`]). Empty for a
+    /// clean parse. Never silently dropped — a caller that discards
+    /// `ParseResult` without reading this is the one place a warning could
+    /// still go unseen; every constructor of a
     /// [`SessionHandle`](crate::session::handle::SessionHandle) threads it
     /// through instead.
     pub import_warnings: Vec<ImportWarning>,

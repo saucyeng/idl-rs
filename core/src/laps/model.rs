@@ -1,7 +1,6 @@
-//! Lap-detection types. Inputs (gates / timing config) are the Track's
-//! config; outputs are laps, sectors and neutral-zone visits. Coordinates are the GPS-channel scale — physical decimal
-//! degrees (ruling R27) — the crossing geometry (see `geometry`) is
-//! scale-invariant, so nothing is rescaled.
+//! Lap-detection types. Inputs (gates / timing config) are the Track's config; outputs are laps,
+//! sectors and neutral-zone visits. Coordinates are the GPS-channel scale — physical decimal
+//! degrees — the crossing geometry (see `geometry`) is scale-invariant, so nothing is rescaled.
 
 use serde::{Deserialize, Serialize};
 

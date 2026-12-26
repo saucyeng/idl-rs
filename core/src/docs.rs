@@ -1,5 +1,5 @@
 //! Renders `docs/WORKBOOK-REFERENCE.md` — the one document an author (or an
-//! agent) reads to write a workbook (ruling R222 item 1).
+//! agent) reads to write a workbook.
 //!
 //! Two halves, in this order:
 //!
@@ -15,12 +15,12 @@
 //!
 //! **Why the retired-name table is generated rather than curated**, despite
 //! ruling R222 item 1 listing it among the curated sections: C2 §3.8 states
-//! outright that `rust/core/src/math/alias.rs`'s `math_name_migrations()`
-//! is the authoritative list and that its own table "must not drift". A
-//! third hand-kept copy of a list that already has a stated single source
-//! would be the drift the ruling's own CI gate exists to catch, so the
-//! table is rendered from `alias.rs` and the curated file beside it carries
-//! only the prose around it (lane self-ruling, `runs/2026-09-11`).
+//! outright that `rust/core/src/math/alias.rs`'s `math_name_migrations()` is
+//! the authoritative list and that its own table "must not drift". A third
+//! hand-kept copy of a list that already has a stated single source would be
+//! the drift the ruling's own CI gate exists to catch, so the table is
+//! rendered from `alias.rs` and the curated file beside it carries only the
+//! prose around it (lane self-ruling).
 //!
 //! Pure and deterministic: same catalog in, byte-identical Markdown out.
 //! No I/O — the caller (`idl-rs docs workbook`) reads the curated files and
@@ -47,9 +47,9 @@ pub struct CuratedSection {
 /// slug rules as far as this document needs them: lowercased, spaces to
 /// hyphens, `-` and `_` kept, every other character dropped.
 ///
-/// Exposed because the app's help panel scrolls to `builtin_anchor(name)`
-/// when the editor asks for a function's entry (ruling R222 item 2), and
-/// that anchor has to be computed the same way on both sides.
+/// Exposed because the app's help panel scrolls to `builtin_anchor(name)` when
+/// the editor asks for a function's entry, and that anchor has to be computed
+/// the same way on both sides.
 pub fn slugify(heading: &str) -> String {
     let mut out = String::with_capacity(heading.len());
     for ch in heading.chars() {
@@ -193,11 +193,10 @@ fn render_retired_names(out: &mut String) {
     out.push('\n');
 }
 
-/// The builtin catalog as JSON (ruling R249): `idl-rs docs workbook --json`
-/// emits this, and `app/src/routes/pages/Notebook/model/functionCatalog.json`
-/// holds a checked-in copy — the same generated-and-diff-gated arrangement
-/// `idl-rs docs cli --json`/`app/src/shell/cliTable.json` already uses
-/// (ruling R230 item 2).
+/// The builtin catalog as JSON: `idl-rs docs workbook --json` emits this, and
+/// `app/src/routes/pages/Notebook/model/functionCatalog.json` holds a
+/// checked-in copy — the same generated-and-diff-gated arrangement `idl-rs
+/// docs cli --json`/`app/src/shell/cliTable.json` already uses.
 ///
 /// Sorted by name rather than the catalog's own first-appearance/category
 /// order [`render_builtins`] uses: this file has no headings to group
@@ -226,10 +225,10 @@ pub fn workbook_catalog_json() -> serde_json::Value {
 
 /// The literal unit a builtin's `unit_rule` names outright (`Fixed(x)` →
 /// `Some("x")`), or `None` when the rule instead describes a relationship to
-/// an argument's own unit (`SameAsArg`, `Product`, `Dimensionless`, …) —
-/// which is what "units if present" (ruling R249) means: most builtins have
-/// no unit of their own to report, only a rule for deriving one at eval
-/// time, and that rule is not a unit string.
+/// an argument's own unit (`SameAsArg`, `Product`, `Dimensionless`, …) — which
+/// is what "units if present" means: most builtins have no unit of their own
+/// to report, only a rule for deriving one at eval time, and that rule is not
+/// a unit string.
 fn builtin_units(unit_rule: &str) -> Option<String> {
     unit_rule.strip_prefix("Fixed(").and_then(|s| s.strip_suffix(')')).map(str::to_string)
 }

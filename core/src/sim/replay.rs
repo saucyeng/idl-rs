@@ -15,10 +15,9 @@ pub const DEFAULT_CUTOFF_HZ: f64 = 100.0;
 /// noise.
 pub const TRAVEL_CUTOFF_HZ: f64 = 40.0;
 
-/// How far outside 0..travel the estimator may stray before a sample is
-/// taken as unsolved, m. On a hard hit the pods can clip and the solve
-/// swings to impossible travel (-70 mm, then +80 mm 17 ms later, on a
-/// Beacon descent, 2026-11-21).
+/// How far outside 0..travel the estimator may stray before a sample is taken
+/// as unsolved, m. On a hard hit the pods can clip and the solve swings to
+/// impossible travel (-70 mm, then +80 mm 17 ms later, on a Beacon descent).
 pub const TRAVEL_SLACK_M: f64 = 0.01;
 
 /// How IMU0 sits in the bike: the calibration's directions, in IMU0's axes.

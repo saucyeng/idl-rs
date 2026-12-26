@@ -102,14 +102,14 @@ fn fit_timestamp(epoch_ms: i64) -> u32 {
     secs.max(0) as u32
 }
 
-/// Convert a physical `GPS_Latitude`/`GPS_Longitude` sample (decimal degrees,
-/// ruling R27) to FIT semicircles: `degrees × 2^31 / 180`.
+/// Convert a physical `GPS_Latitude`/`GPS_Longitude` sample (decimal degrees)
+/// to FIT semicircles: `degrees × 2^31 / 180`.
 fn to_semicircles(degrees: f64) -> i32 {
     (degrees * (2f64.powi(31) / 180.0)).round() as i32
 }
 
-/// Convert a physical `GPS_Altitude` sample (metres, ruling R27) to the FIT
-/// record altitude field: `(metres + 500) × 5`, clamped to the uint16 range.
+/// Convert a physical `GPS_Altitude` sample (metres) to the FIT record
+/// altitude field: `(metres + 500) × 5`, clamped to the uint16 range.
 fn altitude_stored(metres: f64) -> u16 {
     let v = ((metres + 500.0) * 5.0).round();
     v.clamp(0.0, u16::MAX as f64) as u16
@@ -146,9 +146,9 @@ fn speed_mps_stored(mps: Option<f64>) -> u16 {
 }
 
 /// A single GPS fix prepared for FIT export. Coordinates and altitude are the
-/// physical channel scale (decimal degrees / metres, ruling R27). `speed_kmh`
-/// is the engine-scaled physical speed in km/h (§5.7). Each optional field is
-/// `None` when its source channel is absent.
+/// physical channel scale (decimal degrees / metres). `speed_kmh` is the
+/// engine-scaled physical speed in km/h (§5.7). Each optional field is `None`
+/// when its source channel is absent.
 struct Fix {
     epoch_ms: i64,
     lat_deg: f64,

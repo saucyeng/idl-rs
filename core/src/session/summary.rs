@@ -1,6 +1,6 @@
-//! Whole-ride totals for the ride form's facts strip (ride-form mockup,
-//! 2026-10-16): heart rate and distance, worked out here so no number
-//! reaches the screen from JavaScript (CLAUDE.md §2).
+//! Whole-ride totals for the ride form's facts strip (ride-form mockup): heart
+//! rate and distance, worked out here so no number reaches the screen from
+//! JavaScript.
 
 use serde::Serialize;
 

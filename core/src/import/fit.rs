@@ -80,8 +80,8 @@ impl Importer for FitImporter {
                             // `fitparser`'s `.timestamp()` already folds in
                             // the FIT-epoch offset (1989-12-31 -> 1970-01-01,
                             // 631_065_600 s) internally — this is already
-                            // Unix-epoch seconds (Q3). Do not add the offset
-                            // again anywhere downstream.
+                            // Unix-epoch seconds. Do not add the offset again
+                            // anywhere downstream.
                             r.timestamp_utc_s = Some(dt.timestamp());
                         }
                     }
@@ -106,9 +106,8 @@ impl Importer for FitImporter {
         }
 
         // L2-R7(d): a record with no timestamp cannot be placed on the time
-        // axis — recover what's readable rather than failing the whole
-        // import (CLAUDE.md §5), but warn about every one dropped rather
-        // than dropping it silently.
+        // axis — recover what's readable rather than failing the whole import,
+        // but warn about every one dropped rather than dropping it silently.
         let mut warnings = Vec::new();
         for (i, r) in records.iter().enumerate() {
             if r.timestamp_utc_s.is_none() {
@@ -338,8 +337,7 @@ mod tests {
     }
 
     /// thing — condition — result: golden fixture — a duplicate timestamp
-    /// dropped, decimal-degree lat/lon (R27), and a no-double-offset
-    /// `GPS_EpochMs`.
+    /// dropped, decimal-degree lat/lon, and a no-double-offset `GPS_EpochMs`.
     /// The FIT importer's output history (see `import::output_gate`).
     const FIT_HISTORY: &[(&str, &str)] = &[("0.1.0", "17a384bf8d0d69dad94f1f7d50e68d6e07f20eda1d83f2befd5c23bda5964681")];
 
@@ -379,7 +377,7 @@ mod tests {
         assert_eq!(lon.materialize(), vec![-90.0, -45.0, 0.0]);
         assert_eq!(lon.unit, "deg");
 
-        // Assert — R27: no ×1e7 scaling, plain decimal degrees.
+        // Assert — no ×1e7 scaling, plain decimal degrees.
         assert!(lat.materialize().iter().all(|&v| v.abs() <= 180.0));
 
         // Assert — Q3: GPS_EpochMs = timestamp_utc_s * 1000 exactly, where
@@ -430,9 +428,9 @@ mod tests {
         assert!(matches!(result, Err(ImporterError::FitMalformed(_))));
     }
 
-    /// thing — condition — result: a quarter-circle of semicircles —
-    /// converts to exactly 45 degrees (R27: no further scaling applied
-    /// anywhere, in this function or at its call sites).
+    /// thing — condition — result: a quarter-circle of semicircles — converts
+    /// to exactly 45 degrees (no further scaling applied anywhere, in this
+    /// function or at its call sites).
     #[test]
     fn semicircles_to_deg_quarter_circle_is_45_degrees() {
         // Arrange / Act / Assert

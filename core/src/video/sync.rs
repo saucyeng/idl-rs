@@ -1,5 +1,5 @@
-//! Video↔session sync-offset estimation. Ported from idl0 unchanged in behaviour (Isaac, 2026-10-16: "just
-//! use the architecture from idl0 for now").
+//! Video↔session sync-offset estimation. Ported from idl0 unchanged in behaviour ("just use the
+//! architecture from idl0 for now").
 //!
 //! Contract (C1 §6): `session_time_s = video_time_s + offset_s`, where
 //! `session_time_s` is the session's `*_time_secs` clock (t = 0 at its first
@@ -49,14 +49,14 @@ impl SessionClock {
     /// is the session's effective start (UTC ms); `duration_s` its length
     /// (s).
     ///
-    /// Glitch filter (lead ruling, 2026-10-18): zero (pre-lock) and
-    /// non-finite epochs are dropped; then a pair is kept only if its
-    /// offset `epoch_ms − recorded_ms` is within [`GLITCH_TOLERANCE_MS`] of
-    /// the median offset, so one wild epoch removes only itself rather than
-    /// every fix after it; last, a pair whose epoch is not after the last
-    /// kept one is dropped (an exact duplicate keeps the first), so the
-    /// result increases by construction. A small backwards glitch inside
-    /// the tolerance costs at most about that many ms of fixes.
+    /// Glitch filter (lead ruling): zero (pre-lock) and non-finite epochs are
+    /// dropped; then a pair is kept only if its offset `epoch_ms −
+    /// recorded_ms` is within [`GLITCH_TOLERANCE_MS`] of the median offset, so
+    /// one wild epoch removes only itself rather than every fix after it;
+    /// last, a pair whose epoch is not after the last kept one is dropped (an
+    /// exact duplicate keeps the first), so the result increases by
+    /// construction. A small backwards glitch inside the tolerance costs at
+    /// most about that many ms of fixes.
     pub fn new(start_utc_ms: i64, duration_s: f64, gps_epoch_ms: &[f64], gps_t_s: &[f64]) -> Self {
         let candidates: Vec<(f64, f64)> = gps_epoch_ms
             .iter()

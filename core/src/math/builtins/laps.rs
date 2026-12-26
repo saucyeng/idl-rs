@@ -128,9 +128,8 @@ pub(super) fn sector_number(ctx: &Ctx) -> Result<Value, MathEvalError> {
     Ok(channel(out, rate, Arc::from(&[] as &[i64])))
 }
 
-// ---- C2 §3.6 lap-shaped builtins (R217 item 3, R233) ----
-// Each is a scalar in a table row bound to a lap and a `[lap]` value in a
-// `math` cell; `lap_shaped` holds that rule.
+// ---- C2 §3.6 lap-shaped builtins ---- Each is a scalar in a table row bound
+// to a lap and a `[lap]` value in a `math` cell; `lap_shaped` holds that rule.
 
 /// `lap_number()`: the 1-based lap number.
 pub(super) fn lap_number(ctx: &Ctx) -> Result<Value, MathEvalError> {
@@ -170,8 +169,8 @@ type VarianceFn = fn(&[f64], f64, &[i64], &str, &dyn ChannelLookup, &MathOverlay
 /// The shared body of `lap_delta_time`/`lap_delta_dist` (B2): with N overlay
 /// laps designated, each contributes its own delta series (main vs that one
 /// overlay) and the value is the elementwise mean across all N
-/// (`mean_across_overlays`, R73) — a rider comparing against several ghosts
-/// sees the average deviation, not just the first ghost's.
+/// (`mean_across_overlays`) — a rider comparing against several ghosts sees
+/// the average deviation, not just the first ghost's.
 fn lap_delta(ctx: &Ctx, x: &Value, variance: VarianceFn) -> Result<Value, MathEvalError> {
     let (name, lap_ctx) = (ctx.name(), ctx.lap());
     if lap_ctx.overlay.is_empty() || lap_ctx.main_lap_number.is_none() {

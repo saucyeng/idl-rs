@@ -272,9 +272,9 @@ pub fn mass_table(p: &Params) -> MassTable {
     let frame = number(p, "mass.frame_kg").unwrap_or(0.0);
     let fork = number(p, "mass.fork_kg").unwrap_or(0.0);
     let shock = number(p, "mass.shock_kg").unwrap_or(0.0);
-    // the parts that move with each wheel besides the wheel itself: axle, rotor and caliper
-    // (on the lowers, and on the member carrying the rear axle), the cassette, the derailleur on
-    // its hanger (Isaac, 2026-11-27: the unsprung side had none of them)
+    // the parts that move with each wheel besides the wheel itself: axle, rotor and caliper (on
+    // the lowers, and on the member carrying the rear axle), the cassette, the derailleur on its
+    // hanger (the unsprung side had none of them)
     let kg = |k: &str| number(p, k).unwrap_or(0.0);
     let front_parts = kg("wheels.front.axle_kg") + kg("mass.front_rotor_kg") + kg("mass.front_caliper_kg");
     let rear_parts = kg("wheels.rear.axle_kg") + kg("mass.rear_rotor_kg") + kg("mass.rear_caliper_kg") + kg("mass.cassette_kg") + kg("mass.derailleur_kg");

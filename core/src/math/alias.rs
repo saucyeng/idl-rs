@@ -1,17 +1,17 @@
-//! The retired-builtin-name migration table and its rewriter (R143/R146,
-//! `runs/2026-09-08/scipy-alignment-plan.md` §3, lead ruling R151). Decision
-//! 75: an update **migrates** workbooks, it does not break them — a name
-//! retired here keeps parsing for one revision (C2 §3.5's `version: 3`
-//! branch), is rewritten to its current spelling on save, and the change is
-//! reported rather than left silent.
+//! The retired-builtin-name migration table and its rewriter
+//! (`runs/2026-09-08/scipy-alignment-plan.md` §3). Decision 75: an update
+//! **migrates** workbooks, it does not break them — a name retired here keeps
+//! parsing for one revision (C2 §3.5's `version: 3` branch), is rewritten to
+//! its current spelling on save, and the change is reported rather than left
+//! silent.
 //!
-//! **Safety property (R151 item 1):** every entry in this table changes what
-//! a call is *called*, never what it computes. A rename whose new spelling
-//! would also need different arguments (e.g. `fft`'s eventual split into
-//! `periodogram`/`welch`, R146) is [`MigrationKind::Rewrite`] instead, and
-//! the migration pins the rewritten call to the option that reproduces
-//! today's numbers exactly — no existing workbook's numbers are allowed to
-//! move under cover of a naming change.
+//! **Safety property:** every entry in this table changes what a call is
+//! *called*, never what it computes. A rename whose new spelling would also
+//! need different arguments (e.g. `fft`'s eventual split into
+//! `periodogram`/`welch`) is [`MigrationKind::Rewrite`] instead, and the
+//! migration pins the rewritten call to the option that reproduces today's
+//! numbers exactly — no existing workbook's numbers are allowed to move under
+//! cover of a naming change.
 //!
 //! The rewriter is a byte splice, not a re-serialisation: it walks `src`
 //! looking for an identifier immediately followed (ignoring whitespace) by
@@ -23,8 +23,8 @@
 //! unrelated edit to L11's merge).
 
 /// Whether a table entry is a same-arguments rename, or a rewrite to a call
-/// with different arguments (reserved for a future entry like `fft`'s split
-/// — R146; no entry uses this today).
+/// with different arguments (reserved for a future entry like `fft`'s split;
+/// no entry uses this today).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MigrationKind {
     /// The call is re-spelled; its arguments are untouched.
@@ -61,16 +61,16 @@ pub fn math_name_migrations() -> &'static [NameMigration] {
         // statistics library a model has read).
         NameMigration { old: "variance_time", new: "lap_delta_time", kind: Rename },
         NameMigration { old: "variance_dist", new: "lap_delta_dist", kind: Rename },
-        // `fft(ch, window)` was one un-normalised windowed magnitude
-        // spectrum, no segmentation, no averaging — not the Welch spectrum
-        // the charts already compute under the same word (R146). Split into
-        // `periodogram` (this shape, scipy-named/scaled) and `welch`
-        // (segmented/averaged); `fft` itself is retired and reserved for a
-        // true complex DFT. `rewrite_call_args` pins every migrated call to
-        // `scaling="raw_magnitude"` so no existing workbook's spectrum
-        // moves (R151 item 1) — `new` here is the migration's primary
-        // target, not the only function `fft` retired in favour of;
-        // `unknown_function_error`'s message additionally names `welch`.
+        // `fft(ch, window)` was one un-normalised windowed magnitude spectrum,
+        // no segmentation, no averaging — not the Welch spectrum the charts
+        // already compute under the same word. Split into `periodogram` (this
+        // shape, scipy-named/scaled) and `welch` (segmented/averaged); `fft`
+        // itself is retired and reserved for a true complex DFT.
+        // `rewrite_call_args` pins every migrated call to
+        // `scaling="raw_magnitude"` so no existing workbook's spectrum moves —
+        // `new` here is the migration's primary target, not the only function
+        // `fft` retired in favour of; `unknown_function_error`'s message
+        // additionally names `welch`.
         NameMigration { old: "fft", new: "periodogram", kind: Rewrite },
         // `numpy.angle` is complex phase, not the angle between two vectors
         // — a false friend (R143/R151 item 4).
@@ -82,17 +82,16 @@ pub fn math_name_migrations() -> &'static [NameMigration] {
         NameMigration { old: "p", new: "percentile", kind: Rename },
         NameMigration { old: "clamp", new: "clip", kind: Rename },
         NameMigration { old: "if", new: "where", kind: Rename },
-        // `cumtrapz` is `cumulative_trapezoid`'s permanent second spelling
-        // (R151 item 6) — `integrate` migrates to the long form; a document
-        // already spelling it `cumtrapz` would need no migration in the
-        // first place, since that name didn't exist before this lane.
+        // `cumtrapz` is `cumulative_trapezoid`'s permanent second spelling —
+        // `integrate` migrates to the long form; a document already spelling
+        // it `cumtrapz` would need no migration in the first place, since that
+        // name didn't exist before this lane.
         NameMigration { old: "integrate", new: "cumulative_trapezoid", kind: Rename },
-        // With no complex type in the language, `hilbert` was never going
-        // to return scipy's analytic signal — it returns an envelope, so
-        // the scipy name was a false friend before a single line of it
-        // existed (R146). Both names are `NotImplemented`, so this rename
-        // costs zero migration (R151 item 8): rename what has no users
-        // before it has users.
+        // With no complex type in the language, `hilbert` was never going to
+        // return scipy's analytic signal — it returns an envelope, so the
+        // scipy name was a false friend before a single line of it existed.
+        // Both names are `NotImplemented`, so this rename costs zero
+        // migration: rename what has no users before it has users.
         NameMigration { old: "hilbert", new: "envelope", kind: Rename },
     ]
 }
@@ -154,18 +153,17 @@ pub fn migrate_expression(src: &str) -> (String, Vec<AppliedRename>) {
 
 /// [`MigrationKind::Rewrite`]'s whole-call reshaping, for the one entry that
 /// uses it today: `fft(ch, window)` → `periodogram(ch, window=window,
-/// detrend="none", scaling="raw_magnitude")` (R151 item 1) — pinning every
-/// existing call to the scaling *and* detrend that reproduce its old,
-/// un-normalised numbers exactly, so adopting scipy's name never moves a
-/// workbook's existing values. `detrend="none"` is load-bearing here: the
-/// legacy `fft()` never detrended, but `periodogram`'s own new-caller
-/// default is scipy's `detrend="constant"` — leaving it off the migrated
-/// call would silently subtract each segment's mean under cover of a
-/// rename, exactly the defect class this migration exists to prevent.
-/// `ident_end` is the byte offset right after `old`'s identifier (the `(`
-/// that must follow it, per [`call_site_idents`], may have whitespace
-/// before it). Returns `(byte offset right after the call's closing ')',
-/// replacement text)`, or `None` when the call's argument list isn't the
+/// detrend="none", scaling="raw_magnitude")` — pinning every existing call to
+/// the scaling *and* detrend that reproduce its old, un-normalised numbers
+/// exactly, so adopting scipy's name never moves a workbook's existing values.
+/// `detrend="none"` is load-bearing here: the legacy `fft()` never detrended,
+/// but `periodogram`'s own new-caller default is scipy's `detrend="constant"`
+/// — leaving it off the migrated call would silently subtract each segment's
+/// mean under cover of a rename, exactly the defect class this migration
+/// exists to prevent. `ident_end` is the byte offset right after `old`'s
+/// identifier (the `(` that must follow it, per [`call_site_idents`], may have
+/// whitespace before it). Returns `(byte offset right after the call's closing
+/// ')', replacement text)`, or `None` when the call's argument list isn't the
 /// shape this rewrite expects (see [`migrate_expression`]'s fallback).
 fn rewrite_call_args(src: &str, ident_end: usize, old: &str, new: &str) -> Option<(usize, String)> {
     // Only `fft`'s 2-positional-argument shape exists today; a future
@@ -411,8 +409,8 @@ fn bump_version_to_4(front_matter_block: &str) -> String {
 /// per-cell primitive, exposed standalone for the merge-time normalisation
 /// (plan §3.4), which already holds parsed [`crate::workbook::v3::CellDoc`]
 /// values (`kind_token`/`id`/`raw_fence_body`) rather than a raw markdown
-/// document to re-scan. `js` cells are returned unchanged (R145: textual
-/// rewriting of arbitrary JS is out of scope).
+/// document to re-scan. `js` cells are returned unchanged (textual rewriting
+/// of arbitrary JS is out of scope).
 pub fn migrate_cell_body(
     kind: crate::workbook::v3::CellKindToken,
     cell_id: &str,
@@ -687,9 +685,9 @@ mod tests {
 
     #[test]
     fn migrate_expression_rewrites_fft_to_periodogram_pinning_the_old_numbers() {
-        // Arrange / Act — R151 item 1: the migration must pin both the
-        // scaling *and* the detrend that reproduce `fft()`'s old numbers,
-        // not just rename the call.
+        // Arrange / Act: the migration must pin both the scaling *and* the
+        // detrend that reproduce `fft()`'s old numbers, not just rename the
+        // call.
         let (out, applied) = migrate_expression("fft([X], \"hann\")");
 
         // Assert
@@ -781,8 +779,8 @@ mod tests {
         // Act
         let (out, renames) = migrate_document(&src);
 
-        // Assert — a v4 document's old names are a typed error at eval time
-        // (R151 item 10), never silently migrated.
+        // Assert — a v4 document's old names are a typed error at eval time,
+        // never silently migrated.
         assert_eq!(out, src);
         assert!(renames.is_empty());
     }
@@ -850,9 +848,9 @@ mod tests {
 
     #[test]
     fn migrate_document_leaves_a_js_cell_untouched() {
-        // Arrange — R145: textual rewriting of arbitrary JS is out of scope;
-        // a `js` cell is never a migration surface even if it happens to
-        // spell a retired name.
+        // Arrange — textual rewriting of arbitrary JS is out of scope; a `js`
+        // cell is never a migration surface even if it happens to spell a
+        // retired name.
         let src = wb(
             "version: 3\n",
             "```math id=a1b2c3d4\nv = variance_time([LapTime])\n```\n\n```js id=e5f6a7b8\nvariance_time(1)\n```\n",

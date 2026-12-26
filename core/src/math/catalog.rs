@@ -1,9 +1,8 @@
-//! The math builtin catalog, for `list_math_builtins` (C3 §3.4, ruling
-//! R64.2) and the generated workbook reference: one row per builtin, read
-//! from [`crate::math::registry::Registry::builtins`] (spec
-//! `2026-11-13-idl-rs-builtin-registry-v2.md`), so the documented set is the
-//! dispatched set by construction — the second hand copy R64.2 warned about
-//! no longer exists.
+//! The math builtin catalog, for `list_math_builtins` (C3 §3.4) and the
+//! generated workbook reference: one row per builtin, read from
+//! [`crate::math::registry::Registry::builtins`], so the documented set is the
+//! dispatched set by construction — the second hand copy R64.2 warned about no
+//! longer exists.
 //!
 //! `arity` is derived from each function's parameter types, or declared at
 //! registration for a function with several call forms (`rms(ch)` /
@@ -30,12 +29,11 @@ pub enum MathBuiltinStatus {
     NotImplemented,
 }
 
-/// One math builtin's catalog metadata: its name, the set of argument
-/// counts C2 §3.3's signature documents as valid, whether it is
-/// implemented, and (added 2026-09-11, ruling R222 item 1) the
-/// documentation columns the generated workbook reference and the
-/// notebook editor's hover card are both rendered from. See the module
-/// doc for provenance and the R64.2 ruling this exists for.
+/// One math builtin's catalog metadata: its name, the set of argument counts
+/// C2 §3.3's signature documents as valid, whether it is implemented, and the
+/// documentation columns the generated workbook reference and the notebook
+/// editor's hover card are both rendered from. See the module doc for
+/// provenance and the R64.2 ruling this exists for.
 ///
 /// The six documentation fields are transcribed from the same C2 §3.3
 /// table row as `arity`/`status` — `signature` and `category` verbatim
