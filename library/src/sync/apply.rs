@@ -1,32 +1,13 @@
 //! Verified install of one received sync item (C4 §6, ruling R88; design
 //! §7's "a blob enters the local catalog only after its hash verifies").
-//! `bytes` are exactly what the wire delivered — nothing here trusts a
-//! manifest's claim about them; every content-addressed class re-derives
-//! its own identity from the bytes themselves, and `session.json`/workbook
-//! merges compute their result from full documents, never from a manifest
-//! summary alone (design §7, C4 §6's transfer section). No network, no
-//! catalog write (`catalog::index_session` runs after install, at
-//! the command layer — CLAUDE.md §2) and no lap recomputation (the L2b
-//! cache is never merged, see [`super::session_merge`]).
-//!
-//! **Deviation from this task's interface sketch, flagged for review.**
-//! [`SyncItem`] (landed by Task 3, `super::diff`) carries only `class` /
-//! `key` / `session_id` / `size_bytes` — none of the per-class manifest
-//! detail this task's own "Key logic" section requires knowing at install
-//! time: `session.json`'s peer file mtime for the per-field LWW tiebreak,
-//! `data.parquet`'s claimed `(importer_version, seam_correction_version)`
-//! to verify the received bytes against, and a workbook's peer `file_name`
-//! (needed both to name a brand-new local file and to detect the rename
-//! case). Extending `SyncItem`/`diff.rs` is outside this task's file list
-//! (`apply.rs`/`session_merge.rs`/`sync/mod.rs`/`CHANGELOG.md`), so
-//! [`InstallContext`] carries exactly this extra, manifest-sourced detail
-//! instead — populated by a future caller (Task 10/12) from the same
-//! manifest it already fetched to plan the sync. `install`'s own five
-//! "core" parameters otherwise match the brief's sketch unchanged.
+//! Nothing trusts a manifest's claim about a received file: a
+//! content-addressed class is hashed, a `data.parquet` is checked against its
+//! own metadata, and `session.json`/workbook merges work from full documents.
+//! No network, and no catalog write: the command layer indexes afterwards.
 
 use std::path::{Path, PathBuf};
 
-use idl_rs::store::atomic::{install_finished_file, sha256_hex, write_atomic, write_atomic_with_retry, AtomicWriteError};
+use idl_rs::store::atomic::{install_finished_file, sha256_hex, write_atomic_with_retry, AtomicWriteError};
 use crate::profile::{BikeProfile, ProfileError};
 use idl_rs::store::session_json::{
     empty_session_json, parse_session_json, read_session_json, SessionJson, SessionJsonError,
@@ -53,10 +34,8 @@ pub enum InstallOutcome {
     Merged { conflicts: u32 },
 }
 
-/// Manifest-sourced detail [`install`] needs beyond [`SyncItem`]'s bare
-/// identity, for the three classes that need it (see this module's doc
-/// comment) — absent (`None`) for every other class, and simply unused by
-/// them. Every field names, verbatim, the manifest entry it comes from.
+/// What the sender said about a file beyond its identity, for the classes
+/// that need it.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct InstallContext {
     /// `SyncClass::DataParquet`: the peer manifest's claimed
@@ -147,154 +126,80 @@ fn fire_sync_race_hook() {
     });
 }
 
-/// Installs one received file. `bytes` are exactly what the wire delivered;
-/// nothing is trusted until this function verifies it. `now_ms` is used
-/// only where a class needs "the moment of receipt" (none of the classes
-/// implemented so far do — kept for interface symmetry with the wire
-/// layer's other timestamps and for a future class). `ctx` supplies the
-/// manifest detail `item` itself does not carry (see this module's doc
-/// comment).
-pub fn install(data_root: &Path, item: &SyncItem, bytes: &[u8], peer_name: &str, _now_ms: i64, ctx: &InstallContext) -> Result<InstallOutcome, SyncError> {
+/// Installs one received file from `part`, a finished transfer under
+/// `<data>/tmp/`. The large classes are checked and renamed into place without
+/// being read into memory. `part` may be left behind, installed or not: the
+/// caller discards it.
+pub fn install(data_root: &Path, item: &SyncItem, part: &Path, peer_name: &str, ctx: &InstallContext) -> Result<InstallOutcome, SyncError> {
+    let document = || std::fs::read(part).map_err(|e| SyncError { kind: SyncErrorKind::Io, message: format!("reading {}: {e}", part.display()) });
     match item.class {
-        SyncClass::Blob => install_blob(data_root, item, bytes),
-        SyncClass::Derived => install_derived(data_root, item, bytes),
-        SyncClass::DataParquet => install_data_parquet(data_root, item, bytes, ctx),
-        SyncClass::SessionJson => install_session_json(data_root, item, bytes, ctx),
-        SyncClass::Workbook => install_workbook(data_root, item, bytes, peer_name, ctx),
-        SyncClass::Track => install_track(data_root, bytes),
-        SyncClass::Profile => install_profile(data_root, bytes),
-        SyncClass::Bike => install_bike(data_root, item, bytes),
+        SyncClass::Blob => {
+            let sha256 = validated_id(&item.key, IdClass::Session, "blob")?;
+            install_content_addressed(part, sha256, &crate::blob::blob_path(data_root, sha256))
+        }
+        SyncClass::Derived => {
+            let sha256 = validated_id(&item.key, IdClass::Session, "derived")?;
+            install_content_addressed(part, sha256, &session_file(data_root, item, &["derived", &format!("{sha256}.parquet")])?)
+        }
+        SyncClass::DataParquet => install_data_parquet(data_root, item, part, ctx),
+        SyncClass::SessionJson => install_session_json(data_root, item, &document()?, ctx),
+        SyncClass::Workbook => install_workbook(data_root, item, &document()?, peer_name, ctx),
+        SyncClass::Track => install_track(data_root, &document()?),
+        SyncClass::Profile => install_profile(data_root, &document()?),
+        SyncClass::Bike => install_bike(data_root, item, &document()?),
     }
 }
 
-/// Content-addressed: `item.key` is the requested sha256. A mismatch
-/// against the bytes actually received is refused before anything is
-/// written — the wrong hash simply names the wrong path, so this also
-/// guards against ever corrupting an existing entry (C4 §6, design §7).
-fn install_blob(data_root: &Path, item: &SyncItem, bytes: &[u8]) -> Result<InstallOutcome, SyncError> {
-    let digest = sha256_hex(bytes);
-    if digest != item.key {
-        return Err(malformed(format!("blob: requested {}, received bytes hash to {digest}", item.key)));
-    }
-    let path = crate::blob::blob_path(data_root, &digest);
-    if path.is_file() {
-        return Ok(InstallOutcome::Installed); // verified no-op (C4 §4)
-    }
-    write_atomic(data_root, &path, bytes, None)?;
-    Ok(InstallOutcome::Installed)
+/// `sessions/<id>/<rest>` for a session-scoped item, its id checked.
+fn session_file(data_root: &Path, item: &SyncItem, rest: &[&str]) -> Result<PathBuf, SyncError> {
+    let what = format!("{:?}", item.class);
+    let session_id = item.session_id.as_deref().ok_or_else(|| malformed(format!("{what}: item has no session_id")))?;
+    let mut segments = vec!["sessions", validated_id(session_id, IdClass::Session, &what)?];
+    segments.extend(rest);
+    joined_or_err(data_root, &segments)
 }
 
-/// Installs a blob from a file already on disk (`part`, a finished download
-/// or upload under `tmp/`) without reading it into memory (lead ruling E1,
-/// 2026-10-18: a video blob can be gigabytes). The file is hashed in a
-/// stream and must hash to `sha256`, else `Malformed` and nothing is
-/// written. On success it is renamed into `blobs/sha256/…`; when that blob
-/// already exists the rename is skipped (a verified no-op, C4 §4) and
-/// `part` is left for the caller to discard, as it is on any error.
-pub fn install_blob_file(data_root: &Path, sha256: &str, part: &Path) -> Result<InstallOutcome, SyncError> {
-    let sha256 = validated_id(sha256, IdClass::Session, "blob")?;
+/// Moves `part` to `target` if it hashes to `sha256`. A `target` already there
+/// is the same content, so nothing is written.
+fn install_content_addressed(part: &Path, sha256: &str, target: &Path) -> Result<InstallOutcome, SyncError> {
     let digest = crate::blob::sha256_file(part)
         .map_err(|e| SyncError { kind: SyncErrorKind::Io, message: format!("hashing {}: {e}", part.display()) })?;
     if digest != sha256 {
-        return Err(malformed(format!("blob: requested {sha256}, received bytes hash to {digest}")));
+        return Err(malformed(format!("requested {sha256}, received bytes hash to {digest}")));
     }
-    let path = crate::blob::blob_path(data_root, &digest);
-    if path.is_file() {
-        return Ok(InstallOutcome::Installed);
-    }
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| SyncError { kind: SyncErrorKind::Io, message: format!("create {}: {e}", parent.display()) })?;
-    }
-    if let Err(e) = std::fs::rename(part, &path) {
-        if path.is_file() {
-            return Ok(InstallOutcome::Installed); // another writer won the race
-        }
-        return Err(SyncError { kind: SyncErrorKind::Io, message: format!("rename into {}: {e}", path.display()) });
+    if !target.is_file() {
+        install_finished_file(part, target)?;
     }
     Ok(InstallOutcome::Installed)
 }
 
-/// Content-addressed like a blob, but session-scoped and never overwritten
-/// once present (C4 §6: "name is content").
-fn install_derived(data_root: &Path, item: &SyncItem, bytes: &[u8]) -> Result<InstallOutcome, SyncError> {
-    let digest = sha256_hex(bytes);
-    if digest != item.key {
-        return Err(malformed(format!("derived: requested {}, received bytes hash to {digest}", item.key)));
-    }
-    let session_id = item.session_id.as_deref().ok_or_else(|| malformed("derived: item has no session_id"))?;
-    let session_id = validated_id(session_id, IdClass::Session, "derived")?;
-    let path = joined_or_err(data_root, &["sessions", session_id, "derived", &format!("{digest}.parquet")])?;
-    if path.is_file() {
-        return Ok(InstallOutcome::Installed);
-    }
-    write_atomic(data_root, &path, bytes, None)?;
-    Ok(InstallOutcome::Installed)
-}
-
-/// The `(importer_version, seam_correction_version)` a `data.parquet` file
-/// carries in its own metadata. Reads the footer only.
-fn read_data_parquet_versions(path: &Path) -> Option<(String, String)> {
-    let file = std::fs::File::open(path).ok()?;
-    let builder = parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder::try_new(file).ok()?;
-    let kv = builder.metadata().file_metadata().key_value_metadata()?;
-    let get = |k: &str| kv.iter().find(|e| e.key == k).and_then(|e| e.value.clone());
-    Some((get("importer_version")?, get("seam_correction_version")?))
-}
-
-/// Refuses a received `data.parquet` whose own versions (`actual`) are not
-/// the pair the manifest claimed (C4 §6).
-fn check_data_parquet_versions(actual: Option<(String, String)>, ctx: &InstallContext) -> Result<(), SyncError> {
+/// Installs a `data.parquet` whose own `(importer_version,
+/// seam_correction_version)` is the pair the sender claimed; with no claim, or
+/// another pair, it is refused. Reads the footer only: a 3 h ride's file is
+/// over 700 MB. No optimistic-concurrency check: the file is a function of its
+/// blob and version pair, never of the copy it replaces.
+fn install_data_parquet(data_root: &Path, item: &SyncItem, part: &Path, ctx: &InstallContext) -> Result<InstallOutcome, SyncError> {
+    let target = session_file(data_root, item, &["data.parquet"])?;
     let Some(claimed) = &ctx.claimed_data_parquet_versions else {
-        return Err(malformed("data.parquet: install called with no claimed version pair in InstallContext"));
+        return Err(malformed("data.parquet: the sender did not say which importer version wrote it; update idl1 on the sending device"));
     };
-    let actual = actual.ok_or_else(|| malformed("data.parquet: received bytes have no readable importer/seam-correction metadata"))?;
+    let metadata = std::fs::File::open(part)
+        .ok()
+        .and_then(|f| parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder::try_new(f).ok())
+        .and_then(|b| b.metadata().file_metadata().key_value_metadata().cloned())
+        .unwrap_or_default();
+    let get = |k: &str| metadata.iter().find(|e| e.key == k).and_then(|e| e.value.clone());
+    let (Some(importer), Some(seam)) = (get("importer_version"), get("seam_correction_version")) else {
+        return Err(malformed("data.parquet: received bytes have no readable importer/seam-correction metadata"));
+    };
+    let actual = (importer, seam);
     if actual != *claimed {
-        return Err(malformed(format!("data.parquet: manifest claimed {claimed:?}, received bytes carry {actual:?}")));
+        return Err(malformed(format!("data.parquet: the sender claimed {claimed:?}, received bytes carry {actual:?}")));
     }
-    Ok(())
-}
-
-/// Installs a session's `data.parquet` from a file already on disk (`part`,
-/// a finished download under `tmp/`) without reading it into memory: a 3 h
-/// ride's is over 700 MB (2026-12-20). Same version check as the in-memory
-/// install; on success `part` is renamed into place, on any error it is left
-/// for the caller to discard. No optimistic-concurrency check: the file is a
-/// function of its blob and version pair, never of the copy it replaces.
-pub fn install_data_parquet_file(data_root: &Path, session_id: &str, part: &Path, ctx: &InstallContext) -> Result<InstallOutcome, SyncError> {
-    let session_id = validated_id(session_id, IdClass::Session, "data.parquet")?;
-    check_data_parquet_versions(read_data_parquet_versions(part), ctx)?;
-    let target = joined_or_err(data_root, &["sessions", session_id, "data.parquet"])?;
+    if let Some(other) = get("session_id").filter(|id| Some(id) != item.session_id.as_ref()) {
+        return Err(malformed(format!("data.parquet: sent for session {:?}, but it holds session {other}", item.session_id)));
+    }
     install_finished_file(part, &target)?;
-    Ok(InstallOutcome::Installed)
-}
-
-/// [`read_data_parquet_versions`] for bytes in memory, by writing them to a
-/// scratch file under `tmp/` (the `parquet` reader needs a `File`, not an
-/// in-memory slice) and removing it again immediately — never left behind,
-/// satisfying "nothing left in tmp/" regardless of whether the read succeeds.
-fn read_data_parquet_versions_from_bytes(data_root: &Path, bytes: &[u8]) -> Option<(String, String)> {
-    let tmp_dir = data_root.join("tmp");
-    std::fs::create_dir_all(&tmp_dir).ok()?;
-    let scratch = tmp_dir.join(format!("sync-verify-{}", uuid::Uuid::new_v4()));
-    std::fs::write(&scratch, bytes).ok()?;
-    let result = read_data_parquet_versions(&scratch);
-    let _ = std::fs::remove_file(&scratch);
-    result
-}
-
-/// `data.parquet`: re-derives the received bytes' own version metadata and
-/// refuses unless it matches `ctx`'s claimed pair exactly (C4 §6's transfer
-/// rule — "the wrong pair is refused" is this task's own reading of "if it
-/// does not match what the manifest claimed"). Otherwise written through
-/// the atomic primitive, bytes as-is (never regenerated, C4 §6/C1 §4.3).
-fn install_data_parquet(data_root: &Path, item: &SyncItem, bytes: &[u8], ctx: &InstallContext) -> Result<InstallOutcome, SyncError> {
-    let session_id = item.session_id.as_deref().ok_or_else(|| malformed("data.parquet: item has no session_id"))?;
-    let session_id = validated_id(session_id, IdClass::Session, "data.parquet")?;
-    check_data_parquet_versions(read_data_parquet_versions_from_bytes(data_root, bytes), ctx)?;
-    let target = joined_or_err(data_root, &["sessions", session_id, "data.parquet"])?;
-    let based_on = std::fs::read(&target).ok().map(|b| sha256_hex(&b));
-    write_atomic_with_retry(data_root, &target, bytes, based_on.as_deref(), |_current| bytes.to_vec())?;
     Ok(InstallOutcome::Installed)
 }
 
@@ -307,9 +212,8 @@ fn install_data_parquet(data_root: &Path, item: &SyncItem, bytes: &[u8], ctx: &I
 /// between this function's initial read and its write is re-read and
 /// re-merged, not silently lost to a bare conflict error.
 fn install_session_json(data_root: &Path, item: &SyncItem, bytes: &[u8], ctx: &InstallContext) -> Result<InstallOutcome, SyncError> {
-    let session_id = item.session_id.as_deref().ok_or_else(|| malformed("session.json: item has no session_id"))?;
-    let session_id = validated_id(session_id, IdClass::Session, "session.json")?;
-    let target = joined_or_err(data_root, &["sessions", session_id, "session.json"])?;
+    let target = session_file(data_root, item, &["session.json"])?;
+    let session_id = item.session_id.as_deref().unwrap_or_default();
 
     let (local_doc, local_updated_at_ms, based_on_hash) = match std::fs::metadata(&target) {
         Ok(meta) => {
@@ -348,8 +252,8 @@ fn install_session_json(data_root: &Path, item: &SyncItem, bytes: &[u8], ctx: &I
 /// local side, `peer_doc`/`peer_updated_at_ms` unchanged. `current`'s own
 /// last-modified time cannot be read from `current`'s bytes alone (no
 /// `updated_at_ms` field in the schema, see this module's doc comment), so
-/// this treats the moment of the retry as "now" for the tiebreak — the same
-/// approximation `install`'s own `_now_ms` parameter exists for. Malformed
+/// this treats the moment of the retry as "now" for the tiebreak — the best
+/// available. Malformed
 /// `current` bytes (should not happen for a file this module itself last
 /// wrote) fall back to leaving `current` untouched, reporting `KeptLocal`
 /// rather than the caller's default `Installed` (L11 Task 6 fix re-review
@@ -376,7 +280,7 @@ fn file_mtime_ms(meta: &std::fs::Metadata) -> i64 {
 /// Finds the local `workbooks/*.idl1wb` file whose front matter `id`
 /// matches `workbook_id`, if any. `None` when no local copy exists yet
 /// (first-ever sync of this workbook).
-fn find_local_workbook(data_root: &Path, workbook_id: &str) -> Option<(PathBuf, Vec<u8>)> {
+pub fn find_local_workbook(data_root: &Path, workbook_id: &str) -> Option<(PathBuf, Vec<u8>)> {
     let dir = data_root.join("workbooks");
     let entries = std::fs::read_dir(&dir).ok()?;
     for entry in entries.flatten() {
@@ -617,6 +521,21 @@ mod tests {
         dir
     }
 
+    /// [`install`] of a finished `tmp/*.part` holding `bytes`, discarded after
+    /// as every caller does.
+    fn install_bytes(root: &Path, item: &SyncItem, bytes: &[u8], peer_name: &str, ctx: &InstallContext) -> Result<InstallOutcome, SyncError> {
+        let part = root.join("tmp").join(format!("{}.part", Uuid::new_v4()));
+        std::fs::create_dir_all(part.parent().unwrap()).unwrap();
+        std::fs::write(&part, bytes).unwrap();
+        let outcome = install(root, item, &part, peer_name, ctx);
+        let _ = std::fs::remove_file(&part);
+        outcome
+    }
+
+    fn data_parquet_item(session_id: &str) -> SyncItem {
+        SyncItem { class: SyncClass::DataParquet, key: session_id.to_string(), session_id: Some(session_id.to_string()), size_bytes: 0 }
+    }
+
     fn blob_item(key: &str, size_bytes: u64) -> SyncItem {
         SyncItem { class: SyncClass::Blob, key: key.to_string(), session_id: None, size_bytes }
     }
@@ -630,7 +549,7 @@ mod tests {
         let item = blob_item(&digest, bytes.len() as u64);
 
         // Act
-        let outcome = install(&root, &item, bytes, "peer-laptop", 1000, &InstallContext::default()).unwrap();
+        let outcome = install_bytes(&root, &item, bytes, "peer-laptop", &InstallContext::default()).unwrap();
 
         // Assert
         assert_eq!(outcome, InstallOutcome::Installed);
@@ -640,7 +559,7 @@ mod tests {
     }
 
     #[test]
-    fn install_blob_file_a_part_larger_than_a_hash_chunk_lands_by_rename() {
+    fn install_blob_a_part_larger_than_a_hash_chunk_lands_by_rename() {
         // Arrange — 3 MiB + 5 bytes, over the 1 MiB hashing chunk.
         let root = temp_root();
         let bytes: Vec<u8> = (0..(3 * 1024 * 1024 + 5)).map(|i| (i % 253) as u8).collect();
@@ -650,7 +569,7 @@ mod tests {
         std::fs::write(&part, &bytes).unwrap();
 
         // Act
-        let outcome = install_blob_file(&root, &digest, &part).unwrap();
+        let outcome = install(&root, &blob_item(&digest, 0), &part, "peer", &InstallContext::default()).unwrap();
 
         // Assert
         assert_eq!(outcome, InstallOutcome::Installed);
@@ -661,7 +580,7 @@ mod tests {
     }
 
     #[test]
-    fn install_blob_file_a_wrong_hash_is_malformed_and_writes_nothing() {
+    fn install_blob_a_wrong_hash_is_malformed_and_writes_nothing() {
         // Arrange
         let root = temp_root();
         std::fs::create_dir_all(root.join("tmp")).unwrap();
@@ -669,7 +588,7 @@ mod tests {
         std::fs::write(&part, b"bytes").unwrap();
 
         // Act
-        let err = install_blob_file(&root, &"f".repeat(64), &part).unwrap_err();
+        let err = install(&root, &blob_item(&"f".repeat(64), 0), &part, "peer", &InstallContext::default()).unwrap_err();
 
         // Assert
         assert_eq!(err.kind, SyncErrorKind::Malformed);
@@ -688,7 +607,7 @@ mod tests {
         let item = blob_item(&wrong_hash, bytes.len() as u64);
 
         // Act
-        let err = install(&root, &item, bytes, "peer-laptop", 1000, &InstallContext::default()).unwrap_err();
+        let err = install_bytes(&root, &item, bytes, "peer-laptop", &InstallContext::default()).unwrap_err();
 
         // Assert
         assert_eq!(err.kind, SyncErrorKind::Malformed);
@@ -706,7 +625,7 @@ mod tests {
         let item = SyncItem { class: SyncClass::Derived, key: digest.clone(), session_id: Some("0123456789abcdef".to_string()), size_bytes: bytes.len() as u64 };
 
         // Act
-        let outcome = install(&root, &item, bytes, "peer-laptop", 1000, &InstallContext::default()).unwrap();
+        let outcome = install_bytes(&root, &item, bytes, "peer-laptop", &InstallContext::default()).unwrap();
 
         // Assert
         assert_eq!(outcome, InstallOutcome::Installed);
@@ -715,7 +634,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    fn write_test_parquet(path: &Path, importer_version: &str, seam_correction_version: &str) -> Vec<u8> {
+    fn write_test_parquet(path: &Path, importer_version: &str, seam_correction_version: &str, session_id: Option<&str>) -> Vec<u8> {
         use arrow::array::Float64Array;
         use arrow::datatypes::{DataType, Field, Schema};
         use arrow::record_batch::RecordBatch;
@@ -727,11 +646,12 @@ mod tests {
 
         let schema = Arc::new(Schema::new(vec![Field::new("t_us", DataType::Float64, false)]));
         let batch = RecordBatch::try_new(schema.clone(), vec![Arc::new(Float64Array::from(vec![0.0, 1.0]))]).unwrap();
-        let metadata = vec![
+        let mut metadata = vec![
             KeyValue::new("importer_version".to_string(), importer_version.to_string()),
             KeyValue::new("seam_correction_version".to_string(), seam_correction_version.to_string()),
             KeyValue::new("engine_version".to_string(), "9.9.9".to_string()),
         ];
+        metadata.extend(session_id.map(|id| KeyValue::new("session_id".to_string(), id.to_string())));
         let props = WriterProperties::builder().set_key_value_metadata(Some(metadata)).build();
         let file = std::fs::File::create(path).unwrap();
         let mut writer = ArrowWriter::try_new(file, schema, Some(props)).unwrap();
@@ -746,12 +666,12 @@ mod tests {
         let root = temp_root();
         let scratch = root.join("scratch.parquet");
         std::fs::create_dir_all(&root).unwrap();
-        let bytes = write_test_parquet(&scratch, "0.2.0", "v1");
+        let bytes = write_test_parquet(&scratch, "0.2.0", "v1", None);
         let item = SyncItem { class: SyncClass::DataParquet, key: "0123456789abcdef".to_string(), session_id: Some("0123456789abcdef".to_string()), size_bytes: bytes.len() as u64 };
         let ctx = InstallContext { claimed_data_parquet_versions: Some(("0.9.0".to_string(), "v9".to_string())), ..Default::default() };
 
         // Act
-        let err = install(&root, &item, &bytes, "peer-laptop", 1000, &ctx).unwrap_err();
+        let err = install_bytes(&root, &item, &bytes, "peer-laptop", &ctx).unwrap_err();
 
         // Assert
         assert_eq!(err.kind, SyncErrorKind::Malformed);
@@ -766,12 +686,12 @@ mod tests {
         let root = temp_root();
         std::fs::create_dir_all(&root).unwrap();
         let scratch = root.join("scratch.parquet");
-        let bytes = write_test_parquet(&scratch, "0.2.0", "v1");
+        let bytes = write_test_parquet(&scratch, "0.2.0", "v1", None);
         let item = SyncItem { class: SyncClass::DataParquet, key: "0123456789abcdef".to_string(), session_id: Some("0123456789abcdef".to_string()), size_bytes: bytes.len() as u64 };
         let ctx = InstallContext { claimed_data_parquet_versions: Some(("0.2.0".to_string(), "v1".to_string())), ..Default::default() };
 
         // Act
-        let outcome = install(&root, &item, &bytes, "peer-laptop", 1000, &ctx).unwrap();
+        let outcome = install_bytes(&root, &item, &bytes, "peer-laptop", &ctx).unwrap();
 
         // Assert
         assert_eq!(outcome, InstallOutcome::Installed);
@@ -781,7 +701,7 @@ mod tests {
     }
 
     #[test]
-    fn install_data_parquet_file_versions_match_replaces_the_old_file_and_consumes_the_part() {
+    fn install_data_parquet_versions_match_replaces_the_old_file_and_consumes_the_part() {
         // Arrange
         let root = temp_root();
         let id = "0123456789abcdef";
@@ -790,11 +710,11 @@ mod tests {
         std::fs::create_dir_all(root.join("tmp")).unwrap();
         std::fs::write(&target, b"older decode").unwrap();
         let part = root.join("tmp").join("x.part");
-        let bytes = write_test_parquet(&part, "0.2.0", "v1");
+        let bytes = write_test_parquet(&part, "0.2.0", "v1", None);
         let ctx = InstallContext { claimed_data_parquet_versions: Some(("0.2.0".to_string(), "v1".to_string())), ..Default::default() };
 
         // Act
-        let outcome = install_data_parquet_file(&root, id, &part, &ctx).unwrap();
+        let outcome = install(&root, &data_parquet_item(id), &part, "peer", &ctx).unwrap();
 
         // Assert
         assert_eq!(outcome, InstallOutcome::Installed);
@@ -805,22 +725,54 @@ mod tests {
     }
 
     #[test]
-    fn install_data_parquet_file_a_cut_short_file_refused_and_nothing_installed() {
+    fn install_data_parquet_a_cut_short_file_refused_and_nothing_installed() {
         // Arrange
         let root = temp_root();
         let id = "0123456789abcdef";
         std::fs::create_dir_all(root.join("tmp")).unwrap();
         let part = root.join("tmp").join("x.part");
-        let bytes = write_test_parquet(&part, "0.2.0", "v1");
+        let bytes = write_test_parquet(&part, "0.2.0", "v1", None);
         std::fs::write(&part, &bytes[..bytes.len() / 2]).unwrap();
         let ctx = InstallContext { claimed_data_parquet_versions: Some(("0.2.0".to_string(), "v1".to_string())), ..Default::default() };
 
         // Act
-        let err = install_data_parquet_file(&root, id, &part, &ctx).unwrap_err();
+        let err = install(&root, &data_parquet_item(id), &part, "peer", &ctx).unwrap_err();
 
         // Assert
         assert_eq!(err.kind, SyncErrorKind::Malformed);
         assert!(!root.join("sessions").join(id).join("data.parquet").exists());
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn install_data_parquet_with_no_claimed_versions_is_refused() {
+        // Arrange — what an older sender's push looks like here.
+        let root = temp_root();
+        let bytes = write_test_parquet(&root.join("scratch.parquet"), "0.2.0", "v1", None);
+
+        // Act
+        let err = install_bytes(&root, &data_parquet_item("0123456789abcdef"), &bytes, "peer", &InstallContext::default()).unwrap_err();
+
+        // Assert
+        assert_eq!(err.kind, SyncErrorKind::Malformed);
+        assert!(!root.join("sessions").exists());
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn install_data_parquet_of_another_session_is_refused() {
+        // Arrange
+        let root = temp_root();
+        let bytes = write_test_parquet(&root.join("scratch.parquet"), "0.2.0", "v1", Some("fedcba9876543210"));
+        let ctx = InstallContext { claimed_data_parquet_versions: Some(("0.2.0".to_string(), "v1".to_string())), ..Default::default() };
+
+        // Act
+        let err = install_bytes(&root, &data_parquet_item("0123456789abcdef"), &bytes, "peer", &ctx).unwrap_err();
+
+        // Assert
+        assert!(err.message.contains("fedcba9876543210"), "{}", err.message);
 
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -846,7 +798,7 @@ mod tests {
         let ctx = InstallContext { peer_workbook_file_name: Some("fork-tuning".to_string()), ..Default::default() };
 
         // Act
-        let outcome = install(&root, &item, peer_src.as_bytes(), "peer-laptop", 1000, &ctx).unwrap();
+        let outcome = install_bytes(&root, &item, peer_src.as_bytes(), "peer-laptop", &ctx).unwrap();
 
         // Assert
         assert_eq!(outcome, InstallOutcome::Merged { conflicts: 0 });
@@ -875,7 +827,7 @@ mod tests {
         let ctx = InstallContext { peer_workbook_file_name: Some("new-name".to_string()), ..Default::default() };
 
         // Act
-        let outcome = install(&root, &item, peer_src.as_bytes(), "peer-laptop", 1000, &ctx).unwrap();
+        let outcome = install_bytes(&root, &item, peer_src.as_bytes(), "peer-laptop", &ctx).unwrap();
 
         // Assert
         assert_eq!(outcome, InstallOutcome::Merged { conflicts: 1 });
@@ -926,7 +878,7 @@ mod tests {
         });
 
         // Act
-        let outcome = install(&root, &item, peer_src.as_bytes(), "peer-laptop", 1000, &ctx);
+        let outcome = install_bytes(&root, &item, peer_src.as_bytes(), "peer-laptop", &ctx);
         clear_race_hook();
         let outcome = outcome.unwrap();
 
@@ -968,7 +920,7 @@ mod tests {
         });
 
         // Act
-        let err = install(&root, &item, peer_src.as_bytes(), "peer-laptop", 1000, &ctx);
+        let err = install_bytes(&root, &item, peer_src.as_bytes(), "peer-laptop", &ctx);
         clear_race_hook();
         let err = err.unwrap_err();
 
@@ -1013,7 +965,7 @@ mod tests {
         let ctx = InstallContext { peer_session_json_updated_at_ms: Some(1000), ..Default::default() };
 
         // Act
-        let outcome = install(&root, &item, &peer_bytes, "peer-laptop", 1000, &ctx);
+        let outcome = install_bytes(&root, &item, &peer_bytes, "peer-laptop", &ctx);
         clear_race_hook();
         let outcome = outcome.unwrap();
 
@@ -1060,7 +1012,7 @@ mod tests {
         let ctx = InstallContext { peer_session_json_updated_at_ms: Some(1000), ..Default::default() };
 
         // Act
-        let outcome = install(&root, &item, &peer_bytes, "peer-laptop", 1000, &ctx);
+        let outcome = install_bytes(&root, &item, &peer_bytes, "peer-laptop", &ctx);
         clear_race_hook();
 
         // Assert — the corrupt bytes are left untouched, and the outcome
@@ -1097,7 +1049,7 @@ mod tests {
         let ctx = InstallContext { peer_session_json_updated_at_ms: Some(1000), ..Default::default() };
 
         // Act
-        let err = install(&root, &item, &peer_bytes, "peer-laptop", 1000, &ctx);
+        let err = install_bytes(&root, &item, &peer_bytes, "peer-laptop", &ctx);
         clear_race_hook();
         let err = err.unwrap_err();
 
@@ -1118,7 +1070,7 @@ mod tests {
         let item = SyncItem { class: SyncClass::Track, key: "t-1".to_string(), session_id: None, size_bytes: bytes.len() as u64 };
 
         // Act
-        let err = install(&root, &item, bytes, "peer-laptop", 1000, &InstallContext::default()).unwrap_err();
+        let err = install_bytes(&root, &item, bytes, "peer-laptop", &InstallContext::default()).unwrap_err();
 
         // Assert
         assert_eq!(err.kind, SyncErrorKind::Malformed);
@@ -1135,7 +1087,7 @@ mod tests {
         let item = SyncItem { class: SyncClass::Profile, key: "p-1".to_string(), session_id: None, size_bytes: bytes.len() as u64 };
 
         // Act
-        let err = install(&root, &item, bytes, "peer-laptop", 1000, &InstallContext::default()).unwrap_err();
+        let err = install_bytes(&root, &item, bytes, "peer-laptop", &InstallContext::default()).unwrap_err();
 
         // Assert — parsing fails before `peer.profile_id` is even known, so
         // nothing under `profiles/` is created at all.
@@ -1180,7 +1132,7 @@ mod tests {
         let item = SyncItem { class: SyncClass::Track, key: "t-1".to_string(), session_id: None, size_bytes: bytes.len() as u64 };
 
         // Act
-        let outcome = install(&root, &item, &bytes, "peer-laptop", 1000, &InstallContext::default()).unwrap();
+        let outcome = install_bytes(&root, &item, &bytes, "peer-laptop", &InstallContext::default()).unwrap();
 
         // Assert
         assert_eq!(outcome, InstallOutcome::KeptLocal);
@@ -1201,7 +1153,7 @@ mod tests {
         let item = SyncItem { class: SyncClass::Track, key: "t-1".to_string(), session_id: None, size_bytes: bytes.len() as u64 };
 
         // Act
-        let outcome = install(&root, &item, &bytes, "peer-laptop", 1000, &InstallContext::default()).unwrap();
+        let outcome = install_bytes(&root, &item, &bytes, "peer-laptop", &InstallContext::default()).unwrap();
 
         // Assert
         assert_eq!(outcome, InstallOutcome::Installed);
@@ -1221,7 +1173,7 @@ mod tests {
 
         let scratch = root.join("scratch.parquet");
         std::fs::create_dir_all(&root).unwrap();
-        let dp_bytes = write_test_parquet(&scratch, "0.1.0", "v1");
+        let dp_bytes = write_test_parquet(&scratch, "0.1.0", "v1", None);
         let dp_item = SyncItem { class: SyncClass::DataParquet, key: "0123456789abcdef".to_string(), session_id: Some("0123456789abcdef".to_string()), size_bytes: dp_bytes.len() as u64 };
         let dp_ctx = InstallContext { claimed_data_parquet_versions: Some(("0.1.0".to_string(), "v1".to_string())), ..Default::default() };
 
@@ -1230,9 +1182,9 @@ mod tests {
         let track_item = SyncItem { class: SyncClass::Track, key: "t-1".to_string(), session_id: None, size_bytes: track_bytes_v.len() as u64 };
 
         // Act
-        install(&root, &blob_item, blob_bytes, "peer-laptop", 1000, &InstallContext::default()).unwrap();
-        install(&root, &dp_item, &dp_bytes, "peer-laptop", 1000, &dp_ctx).unwrap();
-        install(&root, &track_item, &track_bytes_v, "peer-laptop", 1000, &InstallContext::default()).unwrap();
+        install_bytes(&root, &blob_item, blob_bytes, "peer-laptop", &InstallContext::default()).unwrap();
+        install_bytes(&root, &dp_item, &dp_bytes, "peer-laptop", &dp_ctx).unwrap();
+        install_bytes(&root, &track_item, &track_bytes_v, "peer-laptop", &InstallContext::default()).unwrap();
 
         // Assert — `tmp/` exists (write_atomic creates it) but is empty.
         let tmp_dir = root.join("tmp");
@@ -1254,8 +1206,8 @@ mod tests {
         let item = SyncItem { class: SyncClass::Bike, key: "gt".into(), session_id: None, size_bytes: bytes.len() as u64 };
 
         // Act: it arrives twice
-        install(&root, &item, &bytes, "peer", 1, &InstallContext::default()).unwrap();
-        install(&root, &item, &bytes, "peer", 2, &InstallContext::default()).unwrap();
+        install_bytes(&root, &item, &bytes, "peer", &InstallContext::default()).unwrap();
+        install_bytes(&root, &item, &bytes, "peer", &InstallContext::default()).unwrap();
 
         // Assert
         assert_eq!(crate::bikelog::read_bike_file(&root, "gt").unwrap().bike.name, "Mine");
