@@ -21,6 +21,7 @@ pub mod import;
 pub mod index_job;
 pub mod lap_index;
 pub mod physics;
+pub mod prediction;
 /// The read-only library summary served to paired peers (library tiers Phase 1).
 pub mod library_summary;
 pub mod profile;

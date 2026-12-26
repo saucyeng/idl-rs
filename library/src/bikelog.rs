@@ -20,6 +20,7 @@ use idl_rs::calibration::bike::{calibration_for, merge_calibrations, BikeCalibra
 use idl_rs::calibration::drivetrain::Drivetrain;
 use idl_rs::calibration::linkage::Linkage;
 use idl_rs::calibration::params::{self, Params};
+use crate::prediction::{merge_predictions, Prediction};
 use idl_rs::store::atomic::{sha256_hex, write_atomic_with_retry, AtomicWriteError};
 
 // The session.json schema owns these two; re-exported so the bike log's own
@@ -242,6 +243,10 @@ pub struct BikeFile {
     pub parameters: Params,
     /// When `parameters` last changed, UTC ms.
     pub parameters_updated_at_ms: i64,
+    /// What setup changes in the log were expected to do, oldest first.
+    /// Beside the log rather than in an entry's versions, so editing the
+    /// note keeps the prediction.
+    pub predictions: Vec<Prediction>,
 }
 
 /// An entry as written in the file: the current version's fields at the
@@ -273,12 +278,14 @@ struct StoredBikeFile {
     parameters: Params,
     #[serde(default, skip_serializing_if = "is_zero")]
     parameters_updated_at_ms: i64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    predictions: Vec<Prediction>,
 }
 
 impl BikeFile {
     /// A new bike with an empty log.
     pub fn new(bike: Bike) -> BikeFile {
-        BikeFile { bike, entries: Vec::new(), calibrations: Vec::new(), linkage: None, drivetrain: None, parameters: Params::new(), parameters_updated_at_ms: 0 }
+        BikeFile { bike, entries: Vec::new(), calibrations: Vec::new(), linkage: None, drivetrain: None, parameters: Params::new(), parameters_updated_at_ms: 0, predictions: Vec::new() }
     }
 
     /// Parses a bike file.
@@ -295,6 +302,7 @@ impl BikeFile {
             drivetrain: stored.drivetrain,
             parameters: stored.parameters,
             parameters_updated_at_ms: stored.parameters_updated_at_ms,
+            predictions: merge_predictions(&stored.predictions, &[]),
         };
         for s in stored.entries {
             let mut versions = s.history;
@@ -325,6 +333,7 @@ impl BikeFile {
             drivetrain: self.drivetrain.clone(),
             parameters: self.parameters.clone(),
             parameters_updated_at_ms: self.parameters_updated_at_ms,
+            predictions: self.predictions.clone(),
         })
             .map_err(|e| BikeLogError { kind: BikeLogErrorKind::Encode, message: e.to_string() })
     }
@@ -341,8 +350,8 @@ impl BikeFile {
     }
 
     /// Merges two copies of the same bike's file: the bike part by part,
-    /// the log as a union of entries and versions, the calibrations as a
-    /// union with the copy changed last winning. Symmetric, so two devices
+    /// the log as a union of entries and versions, the predictions as a
+    /// union, the calibrations as a union with the copy changed last winning. Symmetric, so two devices
     /// converge once each has merged the other's copy.
     pub fn merge(&self, other: &BikeFile) -> BikeFile {
         let mut out = BikeFile {
@@ -362,6 +371,7 @@ impl BikeFile {
             // the copy changed last wins, as the linkage
             parameters: if other.parameters_updated_at_ms > self.parameters_updated_at_ms { other.parameters.clone() } else { self.parameters.clone() },
             parameters_updated_at_ms: self.parameters_updated_at_ms.max(other.parameters_updated_at_ms),
+            predictions: merge_predictions(&self.predictions, &other.predictions),
         };
         for e in &other.entries {
             out.upsert(e);
@@ -824,6 +834,15 @@ pub fn save_entry(data_root: &Path, entry: &Entry) -> Result<Entry, BikeLogError
     file.upsert(entry);
     let merged = save_bike_file(data_root, &file)?;
     Ok(merged.entries.into_iter().find(|e| e.entry_id == entry.entry_id).expect("just saved"))
+}
+
+/// Adds `prediction` to `bike_id`'s file, which must exist. A prediction is
+/// never changed once written.
+pub fn save_prediction(data_root: &Path, bike_id: &str, prediction: &Prediction) -> Result<(), BikeLogError> {
+    let mut file = read_bike_file(data_root, bike_id)?;
+    file.predictions = vec![prediction.clone()];
+    save_bike_file(data_root, &file)?;
+    Ok(())
 }
 
 /// Saves `calibration` (new, or a changed copy of one) into `bike_id`'s file,

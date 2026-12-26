@@ -281,10 +281,11 @@ pub const VERBS_RULED: &[(&str, &str)] = &[
     // or a new bike from another's numbers, with a fresh uid, so an agent
     // making test setups never hand-copies a bike file.
     ("copy", "R253"),
-    // Simulating a saved bike.
+    // The feedback loop: simulate a setup change and write down what it should do.
     ("kinematics", "R254"),
     ("run", "R254"),
     ("sag", "R254"),
+    ("predict", "R254"),
 ];
 
 /// Whether `verb` is in either vocabulary (the table's own vocabulary tests).
@@ -988,6 +989,76 @@ pub const COMMANDS: &[CommandRow] = &[
         data_dir: true,
         writer: true,
     },
+    CommandRow {
+        noun: "bike",
+        verb: "predict",
+        args: &[
+            BIKE_ID_ARG,
+            Arg {
+                name: "entry_id",
+                kind: ValueKind::Text,
+                required: true,
+                repeatable: false,
+                choices: &[],
+                help: "The log entry that makes the change, as `bike note` prints it",
+            },
+        ],
+        flags: &[
+            Flag::value("metric", ValueKind::Text, "A maths expression that gives one number for a lap, e.g. `max([Rear travel (mm)])`"),
+            Flag::value("unit", ValueKind::Text, "The metric's unit; needed only when the engine doesn't know it"),
+            Flag::value("expect-change", ValueKind::Text, "The change expected, after less before"),
+            Flag::value("expect-value", ValueKind::Text, "Or the value expected after"),
+            Flag::value("plus-minus", ValueKind::Text, "Half-width of the range expected with about 95 % confidence, in the metric's unit"),
+            Flag::value("baseline", ValueKind::Text, "Session id of the ride before the change to measure against"),
+            Flag {
+                long: "baseline-lap",
+                kind: Some(ValueKind::Integer),
+                repeatable: true,
+                choices: &[],
+                default: None,
+                help: "Only this lap of it; repeat for several. Default every counted lap before the change",
+            },
+            Flag::value("model", ValueKind::Text, "What made the prediction: the command run, or a few words for a judgement"),
+            Flag::value("conversation", ValueKind::Text, "Id of the conversation holding the reasoning"),
+        ],
+        core_fn: "idl_library::prediction::predict",
+        json_shape: Some("Predicted"),
+        help: "Write down what a setup change in a bike's log should do, before riding it",
+        tier: Tier::Occasional,
+        status: Status::Current,
+        data_dir: true,
+        writer: true,
+    },
+    CommandRow {
+        noun: "bike",
+        verb: "check",
+        args: &[
+            BIKE_ID_ARG,
+            Arg {
+                name: "prediction_id",
+                kind: ValueKind::Text,
+                required: true,
+                repeatable: false,
+                choices: &[],
+                help: "The prediction, as `bike predict` and `bike show` print it",
+            },
+        ],
+        flags: &[Flag {
+            long: "session",
+            kind: Some(ValueKind::Text),
+            repeatable: true,
+            choices: &[],
+            default: None,
+            help: "Only this ride after the change; repeat for several. Default every ride up to the bike's next setup change",
+        }],
+        core_fn: "idl_library::prediction::check",
+        json_shape: Some("Check"),
+        help: "Measure a prediction against the laps ridden since: matched, missed, or not distinguishable from normal variation",
+        tier: Tier::Occasional,
+        status: Status::Current,
+        data_dir: true,
+        writer: false,
+    },
     // --- sim --------------------------------------------------------------
     CommandRow {
         noun: "sim",
@@ -1244,6 +1315,7 @@ mod tests {
         let expected = [
             "set-start", "set-meta", "cells", "data", "detect", "laps", "stale", "workbook", "cli",
             "synth", "calibrate", "note", "estimate-physics", "copy", "kinematics", "run", "sag",
+            "predict",
         ];
 
         // Act

@@ -1,4 +1,4 @@
-//! The `bike` verbs.
+//! The `bike` verbs, but for the predictions in [`super::prediction`].
 //!
 //! `bike note` is how the analysis agent keeps a bike's setup sheet current
 //! from the rider's notes: each entry goes through `store::bikelog`'s merge,
@@ -77,6 +77,9 @@ pub fn show(ctx: &Ctx, m: &ArgMatches) -> Result<VerbOutput, CliError> {
     for c in file.calibrations.iter().filter(|c| !c.deleted) {
         lines.push(format!("{}  calibration {}  {}", c.captured_at_ms, c.calibration_id, calibration_line(c)));
     }
+    for p in &file.predictions {
+        lines.push(format!("{}  prediction {} for entry {}  {}", p.created_at_ms, p.prediction_id, p.entry_id, super::prediction::expectation(p)));
+    }
     lines.push("setup sheet:".to_string());
     lines.extend(sheet.values.iter().map(|(k, v)| format!("  {k} = {v}")));
 
@@ -86,6 +89,7 @@ pub fn show(ctx: &Ctx, m: &ArgMatches) -> Result<VerbOutput, CliError> {
             "bike": file.bike,
             "entries": file.entries.iter().map(entry_json).collect::<Vec<_>>(),
             "calibrations": file.calibrations,
+            "predictions": file.predictions,
             "at_ms": at_ms,
             "running_sheet": sheet,
         }),

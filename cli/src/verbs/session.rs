@@ -406,7 +406,7 @@ pub fn set_meta(ctx: &Ctx, m: &ArgMatches) -> Result<VerbOutput, CliError> {
 
 /// Every value of the repeatable lap-number flag `name`; a usage error for a
 /// value below 1 (lap numbers are 1-based).
-fn lap_numbers(m: &ArgMatches, name: &str) -> Result<Vec<u32>, CliError> {
+pub fn lap_numbers(m: &ArgMatches, name: &str) -> Result<Vec<u32>, CliError> {
     m.get_many::<i64>(name)
         .into_iter()
         .flatten()

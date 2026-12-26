@@ -26,6 +26,7 @@
 
 mod bike;
 mod catalog;
+mod prediction;
 mod session;
 mod sim;
 mod store;
@@ -141,7 +142,7 @@ fn noun_about(noun: &str) -> &'static str {
         "session" => "Recorded sessions: list, inspect, import, and edit their metadata",
         "workbook" => "Workbooks: create, validate, evaluate, and export",
         "track" => "Tracks and the lap detection that binds them to sessions",
-        "bike" => "Bikes: their logs and setup sheets",
+        "bike" => "Bikes: their logs and setup sheets, and what setup changes were predicted to do",
         "sim" => "Simulate a saved bike: sag, kinematics, and its rear end and chain over bumps or a ride",
         "catalog" => "The catalog index: verify it, rebuild it",
         "library" => "Bulk library management for a whole data directory",
@@ -236,6 +237,8 @@ pub fn dispatch(noun: &str, matches: &ArgMatches) -> Option<ExitCode> {
         ("bike", "copy") => bike::copy(&ctx, m),
         ("bike", "calibrate") => bike::calibrate(&ctx, m),
         ("bike", "set") => bike::set(&ctx, m),
+        ("bike", "predict") => prediction::predict(&ctx, m),
+        ("bike", "check") => prediction::check(&ctx, m),
         ("sim", "sag") => sim::sag(&ctx, m),
         ("sim", "kinematics") => sim::kinematics(&ctx, m),
         ("sim", "run") => sim::run(&ctx, m),
@@ -356,6 +359,13 @@ pub fn opt_integer(m: &ArgMatches, name: &str) -> Option<i64> {
 /// A repeatable positional or flag; empty when absent.
 pub fn many(m: &ArgMatches, name: &str) -> Vec<String> {
     m.get_many::<String>(name).map(|v| v.cloned().collect()).unwrap_or_default()
+}
+
+/// An optional number given as a `Text` flag: the table has no fractional kind.
+pub fn opt_number(m: &ArgMatches, name: &str) -> Result<Option<f64>, CliError> {
+    opt_text(m, name)
+        .map(|t| t.parse::<f64>().ok().filter(|v| v.is_finite()).ok_or_else(|| CliError::usage(format!("--{name} {t:?} is not a number"))))
+        .transpose()
 }
 
 /// Every `key=value` given to the repeatable flag `name`.

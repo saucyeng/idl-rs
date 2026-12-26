@@ -153,6 +153,9 @@ idl-rs track list                                       # known tracks
 idl-rs bike list                                        # bikes
 idl-rs bike show <bike_id> [--at MS]                    # a bike's log and setup sheet then
 idl-rs bike note <bike_id> --text T --change k=v        # add a setup change to its log
+idl-rs sim run <bike_id> --set shock.psi=205            # simulate a setup change; also sim sag, sim kinematics
+idl-rs bike predict <bike_id> <entry_id> ...            # store what a change should do
+idl-rs bike check <bike_id> <prediction_id>             # was it right, against lap-to-lap spread
 idl-rs session import <file>                            # import one log into this library
 idl-rs library scan <folder>                            # find logs not yet imported
 idl-rs library fold-in <folder>                         # import a whole folder of logs
@@ -241,6 +244,23 @@ is 9); `--at` is when it happened (the start of the lap the note names, or
 the ride's start); `--device agent` marks it as yours. Use `--dry-run`
 first if unsure. Never delete or rewrite an existing entry. The rider sees
 and can undo everything you add.
+
+**Predict, then check.** Before the rider tries a change, simulate it and
+store what you expect in a number a ride can measure:
+
+```
+idl-rs sim run gt-force --set shock.psi=205                       # now against the change, and what the model leaves out
+idl-rs bike note gt-force --text "+15 psi shock" --change shock.psi=205 --device agent --json   # gives entry_id
+idl-rs bike predict gt-force <entry_id> --metric "max([Rear travel (mm)])" --expect-change -5 --plus-minus 3 \
+  --baseline <session_id> --model "sim run gt-force --set shock.psi=205"
+idl-rs bike check gt-force <prediction_id>                        # after the next ride
+```
+
+The metric is any workbook expression that gives one number per lap. `sim`
+models the rear end and the chain, not the fork or the rider: read its
+"assumed" and "not used" lines and make `--plus-minus` wide enough for them.
+"Not distinguishable" means the laps can't tell; ask for more laps, not a
+kinder reading.
 
 ## Writing a workbook
 

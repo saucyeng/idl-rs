@@ -13,7 +13,7 @@ idl-rs <noun> <verb> [args] [--flags]
 
 **Verbs.** `list`, `show`, `new`, `check`, `eval`, `set`, `import`, `export`, `scan`, `fold-in`, `index`, `rebuild`, `verify`, `delete`
 
-Verbs added by a later ruling: `set-start` (R229), `set-meta` (R229), `cells` (R229), `data` (R229), `detect` (R229), `laps` (R229), `stale` (R197), `workbook` (R222), `cli` (R230 item 2), `synth` (R187), `calibrate` (R238), `note` (R251), `estimate-physics` (R252), `copy` (R253), `kinematics` (R254), `run` (R254), `sag` (R254).
+Verbs added by a later ruling: `set-start` (R229), `set-meta` (R229), `cells` (R229), `data` (R229), `detect` (R229), `laps` (R229), `stale` (R197), `workbook` (R222), `cli` (R230 item 2), `synth` (R187), `calibrate` (R238), `note` (R251), `estimate-physics` (R252), `copy` (R253), `kinematics` (R254), `run` (R254), `sag` (R254), `predict` (R254).
 
 ## Uniform behaviour
 
@@ -455,6 +455,49 @@ Set a bike's suspension geometry for the physics estimator: its rear linkage (fr
 | `--json` | switch | Emit the result as JSON on stdout (schema_version 1); errors become typed JSON on stderr |
 
 Calls `idl_library::bikelog::save_linkage`; `--json` emits `Linkage`.
+
+### `idl-rs bike predict <bike_id> <entry_id>`
+
+Write down what a setup change in a bike's log should do, before riding it.
+
+| Argument | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `bike_id` | text | yes | Bike id, as `bike list` prints it |
+| `entry_id` | text | yes | The log entry that makes the change, as `bike note` prints it |
+
+| Flag | Value | Meaning |
+| --- | --- | --- |
+| `--metric` | text | A maths expression that gives one number for a lap, e.g. `max([Rear travel (mm)])` |
+| `--unit` | text | The metric's unit; needed only when the engine doesn't know it |
+| `--expect-change` | text | The change expected, after less before |
+| `--expect-value` | text | Or the value expected after |
+| `--plus-minus` | text | Half-width of the range expected with about 95 % confidence, in the metric's unit |
+| `--baseline` | text | Session id of the ride before the change to measure against |
+| `--baseline-lap` | integer | Only this lap of it; repeat for several. Default every counted lap before the change |
+| `--model` | text | What made the prediction: the command run, or a few words for a judgement |
+| `--conversation` | text | Id of the conversation holding the reasoning |
+| `--data-dir` | path | Data directory root (contract C4 §1's <data>); defaults to $IDL1_DATA_DIR |
+| `--dry-run` | switch | Report what would change and write nothing |
+| `--json` | switch | Emit the result as JSON on stdout (schema_version 1); errors become typed JSON on stderr |
+
+Calls `idl_library::prediction::predict`; `--json` emits `Predicted`.
+
+### `idl-rs bike check <bike_id> <prediction_id>`
+
+Measure a prediction against the laps ridden since: matched, missed, or not distinguishable from normal variation.
+
+| Argument | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `bike_id` | text | yes | Bike id, as `bike list` prints it |
+| `prediction_id` | text | yes | The prediction, as `bike predict` and `bike show` print it |
+
+| Flag | Value | Meaning |
+| --- | --- | --- |
+| `--session` | text | Only this ride after the change; repeat for several. Default every ride up to the bike's next setup change |
+| `--data-dir` | path | Data directory root (contract C4 §1's <data>); defaults to $IDL1_DATA_DIR |
+| `--json` | switch | Emit the result as JSON on stdout (schema_version 1); errors become typed JSON on stderr |
+
+Calls `idl_library::prediction::check`; `--json` emits `Check`.
 
 ## `sim`
 
