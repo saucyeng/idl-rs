@@ -13,7 +13,6 @@ pub mod samples;
 pub mod seam_correction;
 pub mod summary;
 pub mod synthesis;
-pub mod time_map;
 
 pub use column::RawColumn;
 pub use samples::ChannelSamples;
@@ -249,7 +248,7 @@ impl Channel {
     ///
     /// **Scoped, documented exception to C1 §3.5 invariant 4:** this
     /// constructor is for the interior-mutable derived-channel store
-    /// (`SessionHandle`'s math-output and lap-slice entries) and test
+    /// (`SessionHandle`'s derived entries) and test
     /// fixtures — ephemeral, in-process channels that are never written to
     /// `data.parquet` and are not subject to the *imported/canonical-file*
     /// time invariant, which governs what a session's *persisted* channels

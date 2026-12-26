@@ -170,10 +170,8 @@ struct Lazy {
 }
 
 /// Owned parsed session. Synthesis runs in every constructor. The `derived`
-/// store is interior-mutable so the math evaluator's resolver can write
-/// resolved dependency outputs back without re-marshalling samples across FFI
-/// (Phase 3a, spec §6). Keyed by [`DerivedKey`] so a lap slice can never
-/// overwrite a math output or shadow a base channel. Parsed+synthesized
+/// store holds channels added after parsing (a solve's outputs), by name; it is
+/// interior-mutable so they can join a shared handle. Parsed+synthesized
 /// `session.channels` stay immutable so the exporter's `channel_data()` borrow
 /// is unaffected.
 ///
@@ -190,7 +188,7 @@ pub struct SessionHandle {
     synthesized_ids: Vec<String>,
     truncation_warning: Option<String>,
     import_warnings: Vec<String>,
-    derived: RwLock<HashMap<DerivedKey, Channel>>,
+    derived: RwLock<HashMap<String, Channel>>,
     lazy: Option<Lazy>,
 }
 
@@ -214,91 +212,6 @@ impl Clone for SessionHandle {
                 decoded: Arc::clone(&l.decoded),
             }),
         }
-    }
-}
-
-/// Lap-comparison role of a lap-windowed slice. Half of a
-/// [`DerivedKey::LapSlice`] identity: `Main` is the focused lap, `Overlay` the
-/// comparison lap.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum SliceRole {
-    Main,
-    Overlay,
-}
-
-/// Identity of a derived (runtime-written) channel in a handle's overlay store.
-/// The enum variant is the channel's *kind* — a math-channel output keyed by its
-/// workbook name, or a lap-windowed slice keyed by its `(source, role, lap)`
-/// triple. Because the two are different variants, a lap slice can never occupy
-/// a math output's key (or vice-versa): the cross-kind collision the old flat
-/// string store allowed is impossible by construction.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-enum DerivedKey {
-    /// A math-channel output, addressed by its workbook name.
-    Math(String),
-    /// A lap-windowed, sample-0-rebased slice of `source` (a base or math
-    /// channel name).
-    LapSlice { source: String, role: SliceRole, lap: u32 },
-}
-
-/// Reserved control character prefixing every lap-slice storage token. A
-/// channel name can never contain it, so slice tokens and math/base names form
-/// disjoint string namespaces; the decimation path (`with_channel`) routes on it.
-///
-/// This is a **reserved-character invariant** assumed of every channel name —
-/// firmware base ids, synthesized `Time`/`Distance`, and user math-channel names
-/// are all `U+0001`-free (it is a non-printable SOH control char). The invariant
-/// is not separately enforced: a pathological name that both contained the
-/// sentinel *and* matched the `\u{1}<src>\u{1}<m|o><digits>` token grammar would
-/// be written under `Math(name)` but read back via `from_token` as a `LapSlice`
-/// key, so that one channel would render empty. That is graceful degradation
-/// (one channel blank, no crash, no effect on others — CLAUDE.md §5), reachable
-/// only by deliberately malformed input (e.g. a hand-edited workbook), never by
-/// any typed name.
-const SLICE_TOKEN_SENTINEL: char = '\u{1}';
-
-impl DerivedKey {
-    /// The opaque storage token: the `channel_id` string this entry is addressed
-    /// by on the decimation path. A `Math` token is the plain name; a `LapSlice`
-    /// token is `\u{1}<source>\u{1}<m|o><lap>`, so the namespaces never collide.
-    fn token(&self) -> String {
-        match self {
-            DerivedKey::Math(name) => name.clone(),
-            DerivedKey::LapSlice { source, role, lap } => {
-                let r = match role {
-                    SliceRole::Main => 'm',
-                    SliceRole::Overlay => 'o',
-                };
-                format!("{SLICE_TOKEN_SENTINEL}{source}{SLICE_TOKEN_SENTINEL}{r}{lap}")
-            }
-        }
-    }
-
-    /// Parse a storage token back into its key. A token without the sentinel
-    /// prefix is a [`DerivedKey::Math`] name (the base/math addressing path); a
-    /// sentinel-prefixed token parses to its [`DerivedKey::LapSlice`]. A
-    /// malformed sentinel token falls back to `Math` (it simply matches nothing).
-    fn from_token(token: &str) -> DerivedKey {
-        if let Some(rest) = token.strip_prefix(SLICE_TOKEN_SENTINEL) {
-            if let Some((source, role_lap)) = rest.rsplit_once(SLICE_TOKEN_SENTINEL) {
-                let mut chars = role_lap.chars();
-                if let Some(role_char) = chars.next() {
-                    let role = if role_char == 'o' {
-                        SliceRole::Overlay
-                    } else {
-                        SliceRole::Main
-                    };
-                    if let Ok(lap) = chars.as_str().parse::<u32>() {
-                        return DerivedKey::LapSlice {
-                            source: source.to_string(),
-                            role,
-                            lap,
-                        };
-                    }
-                }
-            }
-        }
-        DerivedKey::Math(token.to_string())
     }
 }
 
@@ -412,7 +325,7 @@ impl SessionHandle {
     /// `blob_sha256`) with `channels` **empty**; `index` is every channel the
     /// session has, including the engine-synthesized `Time`/`Distance` —
     /// [`Self::with_channel`] only asks `source` for names that appear in it,
-    /// so a math-store or lap-slice name never costs a source lookup.
+    /// so a derived name never costs a source lookup.
     ///
     /// [`synthesize_base_channels`] is deliberately *not* run here: it needs
     /// every channel's samples, which is the decode this constructor exists
@@ -421,7 +334,7 @@ impl SessionHandle {
     /// comment states that guarantee and its tests pin it.
     ///
     /// Everything reached through [`Self::with_channel`] — `lookup`,
-    /// `channel_samples`, the lap slicers, the estimator —
+    /// `channel_samples`, the estimator —
     /// behaves exactly as on an eager handle. [`Self::channel_data`] does
     /// not: it borrows `session.channels`, which is empty here.
     pub fn lazy(session: Session, index: Vec<LazyChannelInfo>, source: Arc<dyn ChannelSource>) -> Self {
@@ -462,10 +375,7 @@ impl SessionHandle {
         };
         SessionMeta {
             session_id: self.session.session_id.clone(),
-            // `SessionMeta`'s FFI-facing shape predates C1's `Option<String>`
-            // widening (contract C1 §1 — only the parser's *output* model
-            // changed) — `None` (FIT/GPX/CSV, no device) still reads as the
-            // empty-string "no device" convention this summary already used.
+            // An import with no device (FIT, GPX, CSV) reads as an empty string.
             device_id: self.session.device_id.clone().unwrap_or_default(),
             timestamp_utc_ms: self.session.timestamp_utc_ms,
             config_checksum: self.session.config_checksum.clone().unwrap_or_default(),
@@ -513,7 +423,7 @@ impl SessionHandle {
     }
 
     /// Samples for `channel_id`, or empty when absent. Resolves derived
-    /// (math / lap-slice) channels from the store as well as parsed ones.
+    /// channels from the store as well as parsed ones.
     pub fn channel_samples(&self, channel_id: &str) -> Vec<f64> {
         self.with_channel(channel_id, |c| c.materialize())
             .unwrap_or_default()
@@ -538,8 +448,8 @@ impl SessionHandle {
         .flatten()
     }
 
-    /// Metadata for one channel by id, **including** derived (math /
-    /// lap-slice) channels held in the store.
+    /// Metadata for one channel by id, **including** derived
+    /// channels held in the store.
     ///
     /// [`Self::channels`] deliberately lists only the parsed + synthesized
     /// set the session was built from — that is the app's channel *library*.
@@ -592,41 +502,6 @@ impl SessionHandle {
         }
     }
 
-    /// Like [`Self::epoch_ms_to_time_secs`], but **extrapolates** linearly
-    /// beyond the `GPS_EpochMs` span instead of clamping to `0.0` /
-    /// `(len - 1) / rate`.
-    ///
-    /// Clamping is right when the epoch is known to belong to this session
-    /// (a lap crossing must not map outside it). It is wrong when the epoch
-    /// comes from *outside* the session — a video's UTC anchor — because the
-    /// saturated value is indistinguishable from a real edge match: footage
-    /// shot hours later silently maps to the session's last second. Callers
-    /// deciding whether two clocks overlap at all need the true (possibly
-    /// negative, possibly past-the-end) mapping. See SPEC §33.3.
-    ///
-    /// Returns seconds, one per input, input order preserved.
-    pub fn epoch_ms_to_time_secs_extrapolated(&self, epochs_ms: &[f64]) -> Vec<f64> {
-        let gps = self
-            .session
-            .channels
-            .iter()
-            .find(|c| c.channel_id == "GPS_EpochMs")
-            .filter(|c| c.nominal_rate_hz > 0.0 && !c.is_empty());
-        match gps {
-            Some(c) => {
-                let samples = c.materialize();
-                epochs_ms
-                    .iter()
-                    .map(|&e| epoch_to_time_one_extrapolated(&samples, c.nominal_rate_hz, e))
-                    .collect()
-            }
-            None => {
-                let origin = self.session.timestamp_utc_ms as f64;
-                epochs_ms.iter().map(|&e| (e - origin) / 1000.0).collect()
-            }
-        }
-    }
-
     /// One value per GPS fix, in the exact order [`crate::gps::build_gps_track`]
     /// returns fixes: `channel_id` resampled (nearest-sample, no interpolation)
     /// to each fix's recording-time instant. `NaN` where the fix falls outside
@@ -643,7 +518,7 @@ impl SessionHandle {
     /// only thing that crosses FFI — the channel's full sample column stays in
     /// the handle. Used to colour a GPS polyline by an arbitrary channel.
     ///
-    /// Reaches base, synthesized, and derived (math / lap-slice) channels via
+    /// Reaches base, synthesized, and derived channels via
     /// [`Self::with_channel`].
     pub fn gps_channel_values(&self, channel_id: &str) -> Vec<f64> {
         let fixes = crate::gps::build_gps_track(self);
@@ -750,7 +625,7 @@ impl SessionHandle {
         self.derived
             .write()
             .unwrap()
-            .insert(DerivedKey::Math(channel_id.to_string()), ch);
+            .insert(channel_id.to_string(), ch);
     }
 
     /// Insert or replace a derived channel by name. `t_us` is each sample's
@@ -767,7 +642,7 @@ impl SessionHandle {
         self.derived
             .write()
             .unwrap()
-            .insert(DerivedKey::Math(channel_id.to_string()), ch);
+            .insert(channel_id.to_string(), ch);
     }
 
     /// Run `f` against the [`Channel`] for `channel_id`, wherever it lives —
@@ -783,7 +658,7 @@ impl SessionHandle {
         }
         if let Some(lazy) = &self.lazy {
             // Only names the index knows are ever put to the source: a
-            // math-store output or a lap-slice token is not a column of the
+            // derived channel is not a column of the
             // file, and asking for one would cost a footer read per
             // expression that mentions it.
             if lazy.index.iter().any(|i| i.channel_id == channel_id) {
@@ -805,7 +680,7 @@ impl SessionHandle {
             }
         }
         let store = self.derived.read().unwrap();
-        store.get(&DerivedKey::from_token(channel_id)).map(|c| f(c))
+        store.get(channel_id).map(|c| f(c))
     }
 
     /// The shared samples of lazy-handle channel `channel_id`, asked of the
@@ -819,7 +694,7 @@ impl SessionHandle {
             return None;
         }
         // Only names the index knows are ever put to the source: a math-store
-        // output or a lap-slice token is not a column of the file, and asking
+        // output is not a column of the file, and asking
         // for one would cost a footer read per expression that mentions it.
         if !lazy.index.iter().any(|i| i.channel_id == channel_id) {
             return None;
@@ -862,67 +737,6 @@ impl SessionHandle {
     pub fn slice_by_time(&self, channel_id: &str, t0_secs: f64, t1_secs: f64) -> Vec<f64> {
         self.with_channel(channel_id, |c| slice_channel_by_time(c, t0_secs, t1_secs))
             .unwrap_or_default()
-    }
-
-    /// Slice `channel_id` to `[t0_secs, t1_secs]`, sample-0-rebase it, and upsert
-    /// it into the derived store under a typed [`DerivedKey::LapSlice`]
-    /// (`source = channel_id`). Returns `(token, length)`: the opaque storage
-    /// token the chart decimates by, and the slice length (0 = no sample in the
-    /// window — nothing stored, but the token is still returned). The slice never
-    /// crosses FFI (spec §15.3 seam). The token is stable across edits, so
-    /// re-slicing the same identity *replaces* the entry — no per-edit leak.
-    pub fn slice_lap_into_store(
-        &self,
-        channel_id: &str,
-        role: SliceRole,
-        lap: u32,
-        t0_secs: f64,
-        t1_secs: f64,
-    ) -> (String, usize) {
-        let key = DerivedKey::LapSlice {
-            source: channel_id.to_string(),
-            role,
-            lap,
-        };
-        let token = key.token();
-        // Slice inside with_channel, store after it returns: with_channel holds
-        // the derived-store READ lock when the source lives there, and the insert
-        // below takes the WRITE lock — nesting them deadlocks.
-        let sliced = self.with_channel(channel_id, |c| {
-            (slice_channel_by_time(c, t0_secs, t1_secs), c.nominal_rate_hz)
-        });
-        match sliced {
-            Some((slice, rate)) if !slice.is_empty() => {
-                let n = slice.len();
-                let ch = Channel::from_f64(&token, rate, slice);
-                self.derived.write().unwrap().insert(key, ch);
-                (token, n)
-            }
-            _ => (token, 0),
-        }
-    }
-
-    /// Drop every derived entry not backed by reality: a [`DerivedKey::Math`]
-    /// survives only when its name is in `live_sources` (the current
-    /// math-channel names); a [`DerivedKey::LapSlice`] survives only when its
-    /// `source` is a live math name **or** a base channel. Called on the eval
-    /// path with the live channel-name list, so a deleted/renamed math channel's
-    /// output and slices are reclaimed with no per-name delete wiring (spec §4).
-    pub fn retain_derived(&self, live_sources: &[String]) {
-        use std::collections::HashSet;
-        let live: HashSet<&str> = live_sources.iter().map(String::as_str).collect();
-        let base: HashSet<&str> = self
-            .session
-            .channels
-            .iter()
-            .map(|c| c.channel_id.as_str())
-            .collect();
-        self.derived.write().unwrap().retain(|k, _| match k {
-            DerivedKey::Math(name) => live.contains(name.as_str()),
-            DerivedKey::LapSlice { source, .. } => {
-                live.contains(source.as_str()) || base.contains(source.as_str())
-            }
-        });
     }
 
     /// Welch PSD/spectrum for `channel_id`, computed entirely in the engine from
@@ -1102,44 +916,6 @@ fn epoch_to_time_one(samples: &[f64], rate: f64, target: f64) -> f64 {
     let span = samples[hi] - samples[lo];
     let frac = if span == 0.0 { 0.0 } else { (target - samples[lo]) / span };
     (lo as f64 + frac) / rate
-}
-
-/// Like [`epoch_to_time_one`] but extrapolates past both ends using the
-/// slope of the nearest sample interval, so an epoch outside the GPS span
-/// maps to a negative time (before the session) or one beyond its end
-/// rather than saturating at the edge.
-///
-/// Slope is seconds-of-session per ms-of-epoch: one sample interval spans
-/// `1 / rate` seconds and `samples[i+1] - samples[i]` ms. A degenerate
-/// (zero or non-finite) edge interval falls back to wall-clock 1:1
-/// (1000 ms = 1 s), which is what `GPS_EpochMs` means anyway.
-fn epoch_to_time_one_extrapolated(samples: &[f64], rate: f64, target: f64) -> f64 {
-    let last = samples.len() - 1;
-    let edge_slope = |a: f64, b: f64| {
-        let span_ms = b - a;
-        if span_ms.is_finite() && span_ms != 0.0 {
-            (1.0 / rate) / span_ms
-        } else {
-            0.001
-        }
-    };
-    if target < samples[0] {
-        let slope = if last == 0 {
-            0.001
-        } else {
-            edge_slope(samples[0], samples[1])
-        };
-        return (target - samples[0]) * slope;
-    }
-    if target > samples[last] {
-        let slope = if last == 0 {
-            0.001
-        } else {
-            edge_slope(samples[last - 1], samples[last])
-        };
-        return last as f64 / rate + (target - samples[last]) * slope;
-    }
-    epoch_to_time_one(samples, rate, target)
 }
 
 impl crate::math::eval::ChannelLookup for SessionHandle {
@@ -1341,42 +1117,6 @@ mod tests {
     }
 
     #[test]
-    fn derived_key_token_round_trips_for_math_and_slice() {
-        // Arrange
-        let math = DerivedKey::Math("Fork velocity".to_string());
-        let main = DerivedKey::LapSlice {
-            source: "Fork velocity".to_string(),
-            role: SliceRole::Main,
-            lap: 7,
-        };
-        let overlay = DerivedKey::LapSlice {
-            source: "IMU0_AccelZ".to_string(),
-            role: SliceRole::Overlay,
-            lap: 12,
-        };
-
-        // Act + Assert — token() then from_token() is the identity.
-        assert_eq!(DerivedKey::from_token(&math.token()), math);
-        assert_eq!(DerivedKey::from_token(&main.token()), main);
-        assert_eq!(DerivedKey::from_token(&overlay.token()), overlay);
-    }
-
-    #[test]
-    fn math_token_is_plain_name_slice_token_is_sentinel_prefixed_and_distinct() {
-        // Arrange / Act / Assert
-        assert_eq!(DerivedKey::Math("Speed".to_string()).token(), "Speed");
-        let slice = DerivedKey::LapSlice {
-            source: "Speed".to_string(),
-            role: SliceRole::Main,
-            lap: 3,
-        };
-        assert!(slice.token().starts_with('\u{1}'));
-        // A math output named "Speed" and a lap slice of "Speed" produce
-        // different tokens — they can never collide in the store.
-        assert_ne!(DerivedKey::Math("Speed".to_string()).token(), slice.token());
-    }
-
-    #[test]
     fn from_channels_runs_synthesis_and_reports_metadata() {
         // Arrange — one 10 Hz channel of 20 samples: t_us spans sample 0 to
         // sample 19 (0 to 1_900_000 µs) — duration_ms is that real span
@@ -1505,93 +1245,6 @@ mod tests {
     }
 
     #[test]
-    fn slice_lap_into_store_stores_under_typed_key_addressable_by_token() {
-        // Arrange — source in the derived store; the slice read and the store
-        // write must not hold the RwLock simultaneously (deadlock regression).
-        let h = SessionHandle::from_channels(test_meta(), vec![]);
-        h.store_math("M", 10.0, (0..100).map(|i| i as f64).collect());
-
-        // Act — slice [1,2] s = indices 10..=20 → 11 samples.
-        let (token, len) = h.slice_lap_into_store("M", SliceRole::Main, 7, 1.0, 2.0);
-
-        // Assert — stored at the source rate, addressable by the returned token.
-        use crate::math::eval::ChannelLookup;
-        assert_eq!(len, 11);
-        assert!(token.starts_with('\u{1}'));
-        let stored = h.lookup(&token).unwrap();
-        assert_eq!(stored.samples, (10..=20).map(|i| i as f64).collect::<Vec<_>>().into());
-        assert_eq!(stored.sample_rate_hz, 10.0);
-    }
-
-    #[test]
-    fn slice_lap_into_store_does_not_collide_with_same_named_math_output() {
-        // Arrange
-        let h = SessionHandle::from_channels(test_meta(), vec![]);
-        h.store_math("M", 10.0, (0..100).map(|i| i as f64).collect());
-
-        // Act — slice M into a lap slice whose source is also "M".
-        let (token, _) = h.slice_lap_into_store("M", SliceRole::Main, 1, 1.0, 2.0);
-
-        // Assert — the math output "M" survives intact; the slice has its own id.
-        assert_eq!(h.channel_min_max("M"), Some((0.0, 99.0)));
-        assert_ne!(token, "M");
-    }
-
-    #[test]
-    fn slice_lap_into_store_replaces_same_identity_in_place() {
-        // Arrange
-        let h = SessionHandle::from_channels(test_meta(), vec![]);
-        h.store_math("M", 10.0, (0..100).map(|i| i as f64).collect());
-
-        // Act — same (source, role, lap), two different windows.
-        let (t1, _) = h.slice_lap_into_store("M", SliceRole::Main, 5, 1.0, 2.0);
-        let b1 = h.channel_min_max(&t1);
-        let (t2, _) = h.slice_lap_into_store("M", SliceRole::Main, 5, 3.0, 4.0);
-        let b2 = h.channel_min_max(&t2);
-
-        // Assert — stable token, content replaced in place (not appended).
-        assert_eq!(t1, t2);
-        assert_ne!(b1, b2);
-    }
-
-    #[test]
-    fn slice_lap_into_store_empty_window_stores_nothing() {
-        // Arrange
-        let h = SessionHandle::from_channels(test_meta(), vec![input_channel("X", 10.0, vec![0.0; 10])]);
-
-        // Act + Assert — window past the data, and an absent channel: length 0,
-        // nothing addressable under the token.
-        let (token, len) = h.slice_lap_into_store("X", SliceRole::Main, 1, 5.0, 6.0);
-        assert_eq!(len, 0);
-        assert!(h.channel_min_max(&token).is_none());
-        let (_, absent) = h.slice_lap_into_store("nope", SliceRole::Main, 1, 0.0, 1.0);
-        assert_eq!(absent, 0);
-    }
-
-    #[test]
-    fn retain_derived_keeps_live_and_base_sources_drops_orphans() {
-        // Arrange — base channel "B"; math outputs "Keep" and "Gone"; a lap
-        // slice of each math output and one of the base channel.
-        let h = SessionHandle::from_channels(test_meta(), vec![input_channel("B", 10.0, vec![1.0; 20])]);
-        h.store_math("Keep", 10.0, vec![3.0; 20]);
-        h.store_math("Gone", 10.0, vec![4.0; 20]);
-        let (keep_slice, _) = h.slice_lap_into_store("Keep", SliceRole::Main, 1, 0.0, 0.5);
-        let (gone_slice, _) = h.slice_lap_into_store("Gone", SliceRole::Main, 1, 0.0, 0.5);
-        let (base_slice, _) = h.slice_lap_into_store("B", SliceRole::Overlay, 2, 0.0, 0.5);
-
-        // Act — only "Keep" remains a live math channel.
-        h.retain_derived(&["Keep".to_string()]);
-
-        // Assert — live output + its slice + the base-sourced slice survive;
-        // the orphaned output and its slice are dropped.
-        assert!(h.channel_min_max("Keep").is_some());
-        assert!(h.channel_min_max(&keep_slice).is_some());
-        assert!(h.channel_min_max(&base_slice).is_some());
-        assert!(h.channel_min_max("Gone").is_none());
-        assert!(h.channel_min_max(&gone_slice).is_none());
-    }
-
-    #[test]
     fn from_path_missing_file_is_io_error() {
         // Act
         let r = SessionHandle::from_path("definitely/not/a/real/file.idl0");
@@ -1666,7 +1319,7 @@ mod tests {
         // And the stored channel is marked "synthesized" so store/parquet.rs
         // excludes it from data.parquet (C1 §4.1) — not optional.
         let store = h.derived.read().unwrap();
-        let stored = store.get(&DerivedKey::Math("Derived".to_string())).unwrap();
+        let stored = store.get("Derived").unwrap();
         assert_eq!(stored.source_kind, "synthesized");
     }
 
@@ -1809,68 +1462,6 @@ mod tests {
         // Assert
         assert!((out[0] - 3.0).abs() < 1e-9);
         assert!((out[1] - 0.0).abs() < 1e-9);
-    }
-
-    #[test]
-    fn epoch_ms_to_time_secs_extrapolated_maps_below_span_to_negative_seconds() {
-        // Arrange — 1 Hz GPS starting at epoch 10_000 ms.
-        let meta = SessionMetaInput {
-            session_id: String::new(),
-            device_id: None,
-            timestamp_utc_ms: 10_000,
-            config_checksum: None,
-        };
-        let epochs: Vec<f64> = (0..5).map(|i| 10_000.0 + i as f64 * 1000.0).collect();
-        let h = SessionHandle::from_channels(meta, vec![input_channel("GPS_EpochMs", 1.0, epochs)]);
-
-        // Act — 3 s before the first fix.
-        let out = h.epoch_ms_to_time_secs_extrapolated(&[7_000.0]);
-
-        // Assert — clamping would give 0.0; the true mapping is -3 s.
-        assert!((out[0] - -3.0).abs() < 1e-9, "got {}", out[0]);
-    }
-
-    #[test]
-    fn epoch_ms_to_time_secs_extrapolated_maps_above_span_past_the_end() {
-        // Arrange — 1 Hz GPS, 5 fixes → span ends at t = 4 s.
-        let meta = SessionMetaInput {
-            session_id: String::new(),
-            device_id: None,
-            timestamp_utc_ms: 10_000,
-            config_checksum: None,
-        };
-        let epochs: Vec<f64> = (0..5).map(|i| 10_000.0 + i as f64 * 1000.0).collect();
-        let h = SessionHandle::from_channels(meta, vec![input_channel("GPS_EpochMs", 1.0, epochs)]);
-
-        // Act — 6 s past the last fix (last fix epoch 14_000 → t = 4).
-        let out = h.epoch_ms_to_time_secs_extrapolated(&[20_000.0]);
-
-        // Assert — clamping would give 4.0; the true mapping is 10 s.
-        assert!((out[0] - 10.0).abs() < 1e-9, "got {}", out[0]);
-    }
-
-    #[test]
-    fn epoch_ms_to_time_secs_extrapolated_matches_clamped_inside_the_span() {
-        // Arrange
-        let meta = SessionMetaInput {
-            session_id: String::new(),
-            device_id: None,
-            timestamp_utc_ms: 1000,
-            config_checksum: None,
-        };
-        let epochs: Vec<f64> = (0..10).map(|i| 1000.0 + i as f64 * 100.0).collect();
-        let h =
-            SessionHandle::from_channels(meta, vec![input_channel("GPS_EpochMs", 10.0, epochs)]);
-
-        // Act — in-range values must be untouched by the extrapolation path.
-        let probes = [1000.0, 1250.0, 1900.0];
-        let clamped = h.epoch_ms_to_time_secs(&probes);
-        let extrapolated = h.epoch_ms_to_time_secs_extrapolated(&probes);
-
-        // Assert
-        for (a, b) in clamped.iter().zip(extrapolated.iter()) {
-            assert!((a - b).abs() < 1e-12, "clamped {a} vs extrapolated {b}");
-        }
     }
 
     #[test]

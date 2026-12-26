@@ -31,6 +31,8 @@ pub use resolve::channel_refs;
 pub use value::{ChannelValue, Value, ValueAxis, Vec3Value};
 
 #[cfg(test)]
+pub(crate) mod test_lookup;
+#[cfg(test)]
 mod tests_ahrs;
 #[cfg(test)]
 mod tests_parity;

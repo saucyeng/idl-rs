@@ -1,7 +1,7 @@
 //! Attitude-from-expressions gate: proves the workbook-level AHRS recovers true
 //! lean, pitch, and gravity-removed body acceleration from IMU0 + GPS-derived
-//! speed, using only functions the math evaluator already exposes (no engine
-//! change, no estimator run).
+//! speed, using only workbook functions: what a ride without a solve (an
+//! uncalibrated bike) has for attitude.
 //!
 //! **Why this exists.** Neither accelerometer axis can see attitude on its own.
 //! In a coordinated turn the specific-force resultant runs down the bike's own
@@ -14,18 +14,15 @@
 //!
 //! **Frames.** IMU0 is mounted X-rear/Y-right (a 180° yaw from the ISO 8855
 //! chassis frame X-forward/Y-left/Z-up), so chassis = sensor with X and Y
-//! negated — see `estimate::geometry::BikeGeometry::reference_bike`. Roll is
-//! positive leaning right; pitch is positive nose-up, matching
-//! `estimate::attitude::roll_pitch_deg`.
+//! negated. Roll is positive leaning right; pitch is positive nose-up.
 //!
-//! **Shape.** [`AHRS_CHANNELS`] holds the shipped channel definitions verbatim;
-//! `resolved_ride` evaluates them in dependency order against a synthetic ride
-//! the same way the engine's resolver does against a real session. So these
-//! tests exercise the exact expression text the app ships, not a paraphrase.
+//! **Shape.** [`AHRS_CHANNELS`] holds the channel definitions;
+//! `resolved_ride` evaluates them in dependency order against a synthetic ride.
 
-use crate::math::eval::{evaluate, ChannelLookup, LookupChannel, MathLapContext};
+use crate::math::eval::{evaluate, MathLapContext};
+use crate::math::test_lookup::{ctx, Ctx};
 
-/// Standard gravity, m/s². Matches `estimate::attitude::G_MPS2`.
+/// Standard gravity, m/s².
 const G: f64 = 9.80665;
 const D2R: f64 = std::f64::consts::PI / 180.0;
 const R2D: f64 = 180.0 / std::f64::consts::PI;
@@ -42,7 +39,7 @@ const BRAKE_MPS2: f64 = -0.8;
 /// 30°-over-60 s ramp — the complementary highpass must reject it.
 const GYRO_BIAS_DPS: f64 = 0.5;
 
-// ---- The shipped channel graph ----
+// ---- The channel graph ----
 
 /// Chassis longitudinal specific force, g (positive ⇒ forward).
 const AX: &str = "(-[IMU0_AccelX])";
@@ -51,16 +48,12 @@ const AY: &str = "(-[IMU0_AccelY])";
 
 /// The AHRS channel definitions, in dependency order.
 ///
-/// **These strings are load-bearing.** They are mirrored verbatim by
-/// `kBuiltinMathChannels` in `app/lib/data/math_channel.dart`; this array is
-/// what proves they are physically correct. Change one, change both.
-///
-/// Named intermediates rather than one inlined expression: the resolver stores
-/// each by name, so `butter` over the speed channel runs once instead of once
+/// Named intermediates rather than one inlined expression: each is stored by
+/// name, so `butter` over the speed channel runs once instead of once
 /// per reference, and every stage is independently chartable when a result
 /// looks wrong.
 ///
-/// `pi` and `g` are the language's universal constants (SPEC §19) — bare
+/// `pi` and `g` are the language's universal constants — bare
 /// identifiers resolved to literals at parse time, so no magic numbers appear
 /// in the expressions.
 const AHRS_CHANNELS: &[(&str, &str)] = &[
@@ -266,46 +259,8 @@ fn ride_ctx() -> Ctx {
 
 // ---- Harness ----
 
-/// Synthetic uniform `t_us` for a test double with no real recorded time
-/// (matches [`crate::session::Channel::from_f64`]'s formula).
-fn synthetic_t_us(len: usize, rate: f64) -> std::sync::Arc<[i64]> {
-    if rate > 0.0 {
-        (0..len).map(|i| (i as f64 * 1_000_000.0 / rate) as i64).collect()
-    } else {
-        vec![0i64; len].into()
-    }
-}
-
-struct Ctx(Vec<(String, Vec<f64>, f64)>);
-impl ChannelLookup for Ctx {
-    fn lookup(&self, name: &str) -> Option<LookupChannel> {
-        self.0.iter().find(|(n, _, _)| n == name).map(|(_, s, r)| LookupChannel {
-            samples: s.clone().into(),
-            sample_rate_hz: *r,
-            t_us: synthetic_t_us(s.len(), *r),
-        })
-    }
-    fn best_time_base_dims(&self) -> Option<(usize, f64)> {
-        self.0
-            .iter()
-            .filter(|(_, _, r)| *r > 0.0)
-            .map(|(_, s, r)| (s.len(), *r))
-            .fold(None, |best, (len, rate)| match best {
-                Some((bl, _)) if bl >= len => best,
-                _ => Some((len, rate)),
-            })
-    }
-}
-
-fn ctx(pairs: &[(&str, Vec<f64>, f64)]) -> Ctx {
-    Ctx(pairs.iter().cloned().map(|(n, s, r)| (n.to_string(), s, r)).collect())
-}
-
 /// Evaluates [`AHRS_CHANNELS`] in order, appending each result to the context
-/// under its own name — the same store-by-name the engine's
-/// `math::resolve::resolve_dependencies` performs against a real
-/// `SessionHandle`, without needing to build one. Because the array is already
-/// in dependency order, one pass suffices.
+/// under its own name. The array is in dependency order, so one pass suffices.
 fn resolved_ride() -> Ctx {
     let mut c = ride_ctx();
     for (name, expression) in AHRS_CHANNELS {

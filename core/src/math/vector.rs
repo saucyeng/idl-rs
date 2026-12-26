@@ -186,8 +186,7 @@ fn apply_const_matrix(v: &Vec3Value, m: &Matrix3<f64>, ctx: &str) -> Result<Valu
 }
 
 /// Applies a constant 3×3 row-major matrix to `v`. `m = [r00, r01, r02, r10,
-/// …, r22]`, the same row-major layout as `rotation::apply_rotation` /
-/// `rotation_from_gravity` output (SPEC §19 "Rust API notes").
+/// …, r22]`.
 pub fn rotate_mat(v: &Value, m: &[f64; 9], ctx: &str) -> Result<Value, MathEvalError> {
     let v = require_vec3(v, ctx)?;
     // nalgebra Matrix3::new takes arguments in row-major order.

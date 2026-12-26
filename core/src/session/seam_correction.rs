@@ -8,8 +8,10 @@
 //! locally non-monotonic time. This module fits the effective (true) period
 //! from consecutive burst read-instant spacing and re-spaces every burst
 //! backward from its own (trustworthy) read instant at that period.
-//!
-//! Algorithm version: `"v1"` — the whole of this module, per C1 §3.3.
+
+use crate::statistics::median;
+
+/// The version of this module's algorithm.
 pub const SEAM_CORRECTION_VERSION: &str = "v1";
 
 /// Result of correcting one source's (one IMU's) recorded stamp sequence.
@@ -89,18 +91,6 @@ fn detect_bursts(stamps: &[i64], nominal_period_us: i64) -> Vec<Burst> {
     runs
 }
 
-/// Median of `values`, even-count = mean of the two middle values (C1 §3.3).
-/// `values` must be non-empty.
-fn median(mut values: Vec<f64>) -> f64 {
-    values.sort_by(|a, b| a.partial_cmp(b).expect("burst period estimates are always finite"));
-    let n = values.len();
-    if n % 2 == 1 {
-        values[n / 2]
-    } else {
-        (values[n / 2 - 1] + values[n / 2]) / 2.0
-    }
-}
-
 /// Round-half-away-from-zero, matching C1 §3.3's specified tie-breaking rule
 /// (distinct from Rust's `f64::round`, which is also half-away-from-zero for
 /// positive values but this makes the intent explicit at each call site).
@@ -153,11 +143,7 @@ pub fn correct_burst_seams(stamps: &[i64], nominal_period_us: i64) -> SeamCorrec
         })
         .collect();
 
-    let mut effective_period_us = if estimates.is_empty() {
-        nominal_period_us
-    } else {
-        round_half_away_from_zero(median(estimates))
-    };
+    let mut effective_period_us = median(&estimates).map_or(nominal_period_us, round_half_away_from_zero);
     if effective_period_us <= 0 {
         warnings.push(ImportWarning::new(
             ImportWarningKind::NonPositiveEffectivePeriod,

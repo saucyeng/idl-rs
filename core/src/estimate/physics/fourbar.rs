@@ -4,13 +4,7 @@
 //! `ml/idlml/bike/fourbar.py`.
 
 use super::bike::FourBar;
-use crate::calibration::linkage::LinkagePoints;
-
-use crate::calibration::linkage::{branch_sign, pose_at_angle, P2};
-
-fn sub(a: P2, b: P2) -> P2 {
-    [a[0] - b[0], a[1] - b[1]]
-}
+use crate::calibration::linkage::{branch_sign, pose_at_angle, sub, LinkagePoints, P2};
 
 /// Chainstay angle `theta` -> rear axle position (side plane, m).
 fn axle(p: &LinkagePoints, theta: f64, sign: f64) -> P2 {

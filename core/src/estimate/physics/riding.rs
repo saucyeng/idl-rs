@@ -13,6 +13,7 @@ use super::bike::Bike;
 use super::la::{M3, V3};
 use super::pipeline::bike_axes;
 use crate::calibration::rigid::GRAVITY_M_S2;
+use crate::statistics::median;
 
 /// Below this speed at the rear wheel, course, slip and steer needed are blank, m/s.
 pub const COURSE_MIN_SPEED_MPS: f64 = 3.0;
@@ -163,15 +164,14 @@ pub fn straight_line_trims(r: &SolvedRiding) -> StraightLineTrims {
             (turned / (2.0 * half as f64 * r.dt)).abs() <= STRAIGHT_MAX_TURN_RATE && r.speed_mps[i] >= STRAIGHT_MIN_SPEED_MPS
         })
         .collect();
-    let median = |values: &[f64]| {
-        let mut v: Vec<f64> = straight.iter().map(|&i| values[i]).filter(|x| x.is_finite()).collect();
+    let straight_median = |values: &[f64]| {
+        let v: Vec<f64> = straight.iter().map(|&i| values[i]).filter(|x| x.is_finite()).collect();
         if (v.len() * stride) as f64 * r.dt < STRAIGHT_MIN_S {
             return None;
         }
-        v.sort_by(f64::total_cmp);
-        Some(v[v.len() / 2])
+        median(&v)
     };
-    StraightLineTrims { forward_deg: median(r.slip_deg).filter(|d| d.abs() <= FORWARD_MAX_DEG), steer_zero_deg: median(r.steer_deg) }
+    StraightLineTrims { forward_deg: straight_median(r.slip_deg).filter(|d| d.abs() <= FORWARD_MAX_DEG), steer_zero_deg: straight_median(r.steer_deg) }
 }
 
 #[cfg(test)]

@@ -1685,19 +1685,8 @@ fn unknown_function_error(name: &str) -> MathEvalError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::math::test_lookup::synthetic_t_us;
     use approx::assert_relative_eq;
-
-    /// Synthetic uniform `t_us` for a test double with no real recorded time
-    /// (matches `Channel::from_f64`'s formula) — an explicit synthetic rate
-    /// consistent with the declared `sample_rate_hz`, never a raw index
-    /// relabeled as µs.
-    fn synthetic_t_us(len: usize, rate: f64) -> Arc<[i64]> {
-        if rate > 0.0 {
-            (0..len).map(|i| (i as f64 * 1_000_000.0 / rate) as i64).collect()
-        } else {
-            vec![0i64; len].into()
-        }
-    }
 
     // A minimal in-memory lookup for tests.
     struct MapLookup(std::collections::HashMap<String, (Vec<f64>, f64)>);

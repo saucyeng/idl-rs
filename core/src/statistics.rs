@@ -1,12 +1,23 @@
 //! Time-domain transforms over channel samples — numerical differentiation,
 //! rolling RMS / mean / standard deviation, and whole-series detrending.
 //!
-//! The rolling helpers are ported verbatim from the Dart evaluator
-//! (`app/lib/data/math_channel_evaluator.dart` `_differentiate`,
-//! `_rollingRms`, `_rollingMean`, `_rollingStd`). Their windows are causal and
+//! The rolling helpers' windows are causal and
 //! shortened at the left edge (for `i < w` the window is `0..=i`); standard
 //! deviation is the population σ. `detrend` is a *global* (non-causal)
 //! least-squares operation over the whole series. Pure: data in, data out.
+
+/// The median of `values`, the mean of the middle two when their count is even.
+/// `None` when empty. NaNs sort last.
+pub fn median(values: &[f64]) -> Option<f64> {
+    let mut v = values.to_vec();
+    v.sort_by(f64::total_cmp);
+    let n = v.len();
+    match n {
+        0 => None,
+        _ if n % 2 == 1 => Some(v[n / 2]),
+        _ => Some((v[n / 2 - 1] + v[n / 2]) / 2.0),
+    }
+}
 
 /// Backward finite-difference derivative.
 ///
@@ -545,31 +556,6 @@ pub fn detrend(data: &[f64], mode: DetrendMode) -> Vec<f64> {
     data.iter()
         .enumerate()
         .map(|(i, &v)| if v.is_finite() { v - (a + b * i as f64) } else { v })
-        .collect()
-}
-
-/// Zero-velocity (ZUPT) stationary detector — a per-sample boolean flag marking
-/// where the device is (quasi-)stationary, for gating the ZUPT/ZARU/gravity
-/// pseudo-measurements. Dual indicator over a causal window of `window` samples:
-/// a sample is stationary when the **rolling σ of accel magnitude** is below
-/// `accel_std_thresh` (no vibration/motion) AND the **rolling mean of gyro
-/// magnitude** is below `gyro_thresh` (not rotating).
-///
-/// `accel_mag`: per-sample accelerometer magnitude (m/s²). `gyro_mag`: per-sample
-/// gyro magnitude (rad/s). Output length is `min(accel_mag.len(), gyro_mag.len())`.
-/// Reuses [`rolling_std`] / [`rolling_mean`] (causal, left-edge-shortened windows).
-pub fn zupt_flags(
-    accel_mag: &[f64],
-    gyro_mag: &[f64],
-    window: usize,
-    accel_std_thresh: f64,
-    gyro_thresh: f64,
-) -> Vec<bool> {
-    let n = accel_mag.len().min(gyro_mag.len());
-    let accel_std = rolling_std(&accel_mag[..n], window);
-    let gyro_avg = rolling_mean(&gyro_mag[..n], window);
-    (0..n)
-        .map(|i| accel_std[i] < accel_std_thresh && gyro_avg[i] < gyro_thresh)
         .collect()
 }
 
@@ -1124,44 +1110,4 @@ mod tests {
         assert!(out[2].is_nan());
     }
 
-    #[test]
-    fn zupt_flags_true_when_accel_steady_and_gyro_near_zero() {
-        // Arrange — accel magnitude steady at g, gyro magnitude ~0 (stationary).
-        let accel_mag = vec![9.81; 6];
-        let gyro_mag = vec![0.001, 0.0, 0.002, 0.001, 0.0, 0.001];
-
-        // Act — window 3; thresholds 0.05 m/s² (accel σ), 0.05 rad/s (gyro mean).
-        let flags = zupt_flags(&accel_mag, &gyro_mag, 3, 0.05, 0.05);
-
-        // Assert — steady accel + tiny gyro ⇒ every sample flagged stationary.
-        assert_eq!(flags.len(), 6);
-        assert!(flags.iter().all(|&f| f));
-    }
-
-    #[test]
-    fn zupt_flags_false_when_gyro_exceeds_threshold() {
-        // Arrange — accel steady but the device is rotating.
-        let accel_mag = vec![9.81; 5];
-        let gyro_mag = vec![1.0; 5];
-
-        // Act
-        let flags = zupt_flags(&accel_mag, &gyro_mag, 3, 0.05, 0.05);
-
-        // Assert — rotating ⇒ not stationary anywhere.
-        assert!(flags.iter().all(|&f| !f));
-    }
-
-    #[test]
-    fn zupt_flags_false_when_accel_varies() {
-        // Arrange — gyro quiet, but accel magnitude swings (vibration / impacts).
-        let accel_mag = vec![9.81, 12.0, 7.0, 11.0, 8.0, 10.5];
-        let gyro_mag = vec![0.0; 6];
-
-        // Act
-        let flags = zupt_flags(&accel_mag, &gyro_mag, 3, 0.05, 0.05);
-
-        // Assert — clearly-moving samples are not flagged stationary.
-        assert!(!flags[3]);
-        assert!(!flags[5]);
-    }
 }

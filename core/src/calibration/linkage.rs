@@ -89,7 +89,7 @@ impl Linkage {
 /// Bike side-plane point, metres: x toward the front axle, y up.
 pub type P2 = [f64; 2];
 
-fn sub(a: P2, b: P2) -> P2 {
+pub(crate) fn sub(a: P2, b: P2) -> P2 {
     [a[0] - b[0], a[1] - b[1]]
 }
 fn norm(a: P2) -> f64 {
