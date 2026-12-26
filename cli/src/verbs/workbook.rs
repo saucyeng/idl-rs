@@ -358,7 +358,7 @@ pub fn data(ctx: &Ctx, m: &ArgMatches) -> Result<VerbOutput, CliError> {
     }
 
     // `--def` narrows the definitions printed, `--from-ms`/`--to-ms` the
-    // samples of a time-axis series (one 10 s question used to print 2 GB).
+    // samples of a time-axis series (a whole session can print 2 GB).
     let wanted = many(m, "def");
     if let Some(missing) = wanted.iter().find(|w| !cell.defs.iter().any(|d| &d.name == *w)) {
         return Err(CliError::with_details(

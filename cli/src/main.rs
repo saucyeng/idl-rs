@@ -910,8 +910,8 @@ fn cmd_fit(
 
 /// Lists (or, with `confirm`, deletes) `derived/*.parquet` files older than
 /// `older_than_days`. Age-based only — not orphan-verified (a candidate may
-/// still be the live derived file for its column set; see C4 §7 check #6,
-/// deferred). Dry-run by default.
+/// still be the live derived file for its column set; see C4 §7 check #6, not
+/// implemented). Dry-run by default.
 fn cmd_prune(data_dir: &Path, older_than_days: u32, confirm: bool) -> ExitCode {
     let cutoff_ms = idl_rs::time::now_ms() - i64::from(older_than_days) * 86_400_000;
     let sessions_dir = data_dir.join("sessions");
