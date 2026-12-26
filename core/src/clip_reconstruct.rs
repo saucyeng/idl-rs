@@ -1,5 +1,5 @@
 //! Clipping reconstruction — rebuilds IMU acceleration peaks that saturated
-//! at the sensor rail (±32 g on the LSM6DSO32TR, IDL0_SPEC §3.2).
+//! at the sensor rail (±32 g on the LSM6DSO32TR).
 //!
 //! A clipped segment is a run of consecutive samples pinned within `eps` of
 //! the rail. The true peak is reconstructed by fitting a smooth asymmetric
@@ -375,7 +375,7 @@ fn fit_pulse(
 /// Tunable reconstruction configuration. The shipped defaults come from
 /// [default_params], chosen by the dev tuning harness (see the `harness_tests`
 /// module) against real sub-limit events. The ±32 g rail is the LSM6DSO32TR
-/// limit (IDL0_SPEC §3.2); revisit if the hardware moves to a ±64 g part.
+/// limit; revisit if the hardware moves to a ±64 g part.
 #[derive(Clone, Copy, Debug)]
 struct ReconstructParams {
     /// Saturation magnitude in channel units (g). Default 32.0.

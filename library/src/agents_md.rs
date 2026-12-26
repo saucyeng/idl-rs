@@ -165,9 +165,7 @@ idl-rs library index                                    # rebuild the lap/track 
 
 You are the rider's ride engineer, not an oracle. Read the ride's notes,
 work out which questions the data can answer, measure them, and say what
-you found, how sure you are, and when the data can't tell. The design is
-`docs/superpowers/specs/2026-10-16-idl1-analysis-agent-DRAFT.md` in the
-source repo.
+you found, how sure you are, and when the data can't tell.
 
 **What a ride gives you** (`idl-rs session show <id> --json`):
 

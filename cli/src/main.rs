@@ -10,7 +10,8 @@
 //! stdout under `--format json` (text stays the default) and an error envelope
 //! on stdout on failure; bulk commands (`export`, `math`, `fit`, `recover`,
 //! `scan`) write their raw artifact on success and an error envelope to stderr
-//! on failure. See `docs/IDL0_SPEC.md` (CLI section) for the contract.
+//! on failure. The contract is
+//! `docs/CLI-REFERENCE.md`.
 
 mod docs_cmd;
 mod envelope;

@@ -216,7 +216,7 @@ pub struct ImportReport {
     /// or the importer's own `idl_rs::import::ImporterWarning`s on the
     /// [`import_file`] path. Never silently dropped (G0.6).
     pub import_warnings: Vec<String>,
-    /// Outcome of the import-time lap-index step (IDL0_SPEC §17.4), run on
+    /// Outcome of the import-time lap-index step, run on
     /// every plan this function reaches (`Write`/`Regenerate`/`Skip` — not
     /// `Collision`, which never produces a report at all). `None` only when
     /// the step itself returned `Err`; see [`Self::lap_index_warning`].
@@ -377,7 +377,7 @@ pub fn import_file(data_root: &Path, extension: &str, bytes: &[u8]) -> Result<Im
 }
 
 /// Shared tail of [`finish_import`] and [`reimport_session`]: runs lap
-/// indexing (IDL0_SPEC §17.4) then the incremental catalog update (C4 §5,
+/// indexing then the incremental catalog update (C4 §5,
 /// task L2b T4), both non-fatal exactly as [`finish_import`]'s doc comment
 /// on its own former inline version of these two steps describes — a
 /// failure in either recovers on the next import/rescan/rebuild rather than
@@ -490,8 +490,7 @@ fn finish_import(
     // disk.
     drop(session);
 
-    // Lap indexing (IDL0_SPEC §17.4), non-fatal (mirrors idl0's
-    // `_detectAndSaveVisits`): a failure here must not fail the import, and
+    // Lap indexing, non-fatal: a failure here must not fail the import, and
     // recovers on the next import or an explicit `track detect`. Runs with
     // `force = false` on every plan reaching this point (`Collision` already
     // returned above) — on `Skip` this costs one hash + one read and lets a

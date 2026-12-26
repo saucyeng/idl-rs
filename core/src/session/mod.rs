@@ -49,7 +49,7 @@ impl fmt::Display for ParseError {
 
 impl std::error::Error for ParseError {}
 
-/// A channel declared in the file header registry. See IDL0_SPEC §5.2.
+/// A channel declared in the file header registry.
 ///
 /// v2 files (32-byte entries) have `scale` `1.0` and `offset` `0.0` by
 /// convention — those fields are not on the wire and are filled in by the v2

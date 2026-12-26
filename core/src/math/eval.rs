@@ -592,8 +592,7 @@ fn no_zero_divisor(divisors: &[f64]) -> Result<(), MathEvalError> {
 /// requires equal rate AND length.
 ///
 /// `op` cannot fail, and the loops run over slices with no index, so the
-/// compiler vectorises them for any `op` it can (idl1-app's
-/// `docs/superpowers/specs/2026-12-20-idl1-engine-benchmarks-DRAFT.md` §5). An
+/// compiler vectorises them for any `op` it can. An
 /// operation that rejects some operands checks them first: [`elemwise_checked`].
 pub(crate) fn elemwise(
     left: Value,
@@ -677,8 +676,7 @@ fn elemwise_checked(
 /// Every builtin that pairs two channels positionally goes through here, so
 /// the author reads one wording for one mistake — arithmetic and `where`
 /// answer a mixed-rate pair with the same typed error, rather than one of
-/// them indexing the shorter operand out of bounds (P0-3,
-/// `docs/superpowers/specs/2026-09-19-idl1-first-real-workbook-gaps-DRAFT.md`).
+/// them indexing the shorter operand out of bounds.
 pub(super) fn require_same_shape(
     op_name: &str,
     a: &ChannelValue,

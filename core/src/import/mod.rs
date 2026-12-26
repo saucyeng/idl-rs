@@ -2,13 +2,9 @@
 //! [`Session`] model (contract C1 §2). Pure: no I/O beyond bytes the caller
 //! already read, no Tauri, no network (CLAUDE.md §2 — this is `core`).
 //!
-//! Format-specific code runs once, at import (design doc principle
-//! "canonicalise on ingest", `docs/superpowers/specs/2026-09-02-idl1-rewrite-design.md`
-//! §3) — everything downstream of [`Importer::import`] reads the same
+//! Format-specific code runs once, at import — everything downstream of [`Importer::import`] reads the same
 //! [`Session`]/[`Channel`](crate::session::Channel) shape regardless of
-//! source. `.idl0` import (`crate::parse` plus L1's burst-seam correction,
-//! C1 §3.3) does not implement this trait in this module — see
-//! `docs/IDL0_SPEC.md` §15a.1.
+//! source. `.idl0` import is `crate::parse`, not this trait.
 
 pub mod csv;
 pub mod fit;
@@ -23,8 +19,7 @@ pub use error::ImporterError;
 use crate::session::{Session, SourceFormat};
 
 /// Converts one immutable source blob into the canonical [`Session`] model.
-/// One implementation per non-device [`SourceFormat`] (C1 §2,
-/// `docs/superpowers/specs/2026-09-03-idl1-c1-session-schema.md`). L1's
+/// One implementation per non-device [`SourceFormat`]. The
 /// store writes whatever a conforming implementation returns straight to
 /// `data.parquet` (C1 §4) — no format-specific code runs downstream of this.
 pub trait Importer {
