@@ -8,10 +8,12 @@
 //! uses, so two writers racing the same `session.json` still lose one write
 //! loudly rather than silently.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use idl_rs::store::atomic::sha256_hex;
-use crate::catalog_read::{SessionDetail, SessionSummary};
+use crate::bikelog::{attach_session, read_bike_file, BikeLogError, BikeLogErrorKind};
+use crate::catalog_read::{list_sessions, SessionDetail, SessionSummary};
 use idl_rs::store::session_json::{
     parse_session_json, write_session_json, SessionJson, SessionJsonError, SessionJsonErrorKind,
 };
@@ -214,6 +216,69 @@ pub fn set_session_meta(
     }
 
     Ok(SessionMetaReport { doc, changed, unchanged })
+}
+
+/// What [`set_session_bikes`] did, or would do, with one session.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BikeOutcome {
+    /// Its bike was set.
+    Set,
+    /// It already had this bike.
+    AlreadySet,
+    /// It has a different bike and was left alone: the bike's id, or the
+    /// name typed on a session never linked to one.
+    KeptOther(String),
+}
+
+/// One session of a [`set_session_bikes`] run.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct SessionBike {
+    /// The session.
+    pub session_id: String,
+    /// The bike asked for.
+    pub bike_id: String,
+    /// What happened to it.
+    pub outcome: BikeOutcome,
+}
+
+/// Records the bike each session was ridden on (`session id -> bike id`),
+/// oldest ride first, since what a ride takes from its bike's log starts
+/// where the bike's previous ride ended. A session that has a different bike
+/// is left alone unless `replace`. An unknown session or bike is an error
+/// before anything is written; `dry_run` writes nothing.
+pub fn set_session_bikes(data_root: &Path, bikes: &BTreeMap<String, String>, replace: bool, dry_run: bool) -> Result<Vec<SessionBike>, BikeLogError> {
+    let not_found = |message: String| BikeLogError { kind: BikeLogErrorKind::InvalidId, message };
+    let io = |message: String| BikeLogError { kind: BikeLogErrorKind::Io, message };
+    let mut names: BTreeMap<&str, String> = BTreeMap::new();
+    for bike_id in bikes.values() {
+        if !names.contains_key(bike_id.as_str()) {
+            names.insert(bike_id, read_bike_file(data_root, bike_id)?.bike.name);
+        }
+    }
+    let known: BTreeMap<String, SessionSummary> = list_sessions(data_root).map_err(|e| io(e.message))?.into_iter().map(|s| (s.session_id.clone(), s)).collect();
+    let mut rides = Vec::with_capacity(bikes.len());
+    for (session_id, bike_id) in bikes {
+        let summary = known.get(session_id).ok_or_else(|| not_found(format!("no session {session_id:?}")))?;
+        let raw = std::fs::read(data_root.join("sessions").join(session_id).join("session.json")).map_err(|e| io(format!("session {session_id}: {e}")))?;
+        let doc = parse_session_json(&raw).map_err(|e| io(format!("session {session_id}: {}", e.message)))?;
+        let typed = doc.bike.trim();
+        let outcome = if doc.bike_id == *bike_id {
+            BikeOutcome::AlreadySet
+        } else if !replace && !doc.bike_id.is_empty() {
+            BikeOutcome::KeptOther(doc.bike_id)
+        } else if !replace && !typed.is_empty() && !typed.eq_ignore_ascii_case(names[bike_id.as_str()].trim()) {
+            BikeOutcome::KeptOther(typed.to_string())
+        } else {
+            BikeOutcome::Set
+        };
+        rides.push((summary, SessionBike { session_id: session_id.clone(), bike_id: bike_id.clone(), outcome }));
+    }
+    rides.sort_by_key(|(s, _)| s.timestamp_utc_ms);
+    for (s, r) in rides.iter().filter(|(_, r)| !dry_run && r.outcome == BikeOutcome::Set) {
+        attach_session(data_root, &r.session_id, &r.bike_id, s.timestamp_utc_ms, s.timestamp_utc_ms + s.duration_ms.unwrap_or(0))?;
+    }
+    Ok(rides.into_iter().map(|(_, r)| r).collect())
 }
 
 #[cfg(test)]
@@ -484,5 +549,76 @@ mod tests {
 
         // Assert
         assert_eq!(err.kind, SessionJsonErrorKind::InvalidArgument);
+    }
+
+    /// Three catalogued rides (the newest named first) and two bikes, `gt` with a logged change.
+    fn bikes_library() -> std::path::PathBuf {
+        use crate::bikelog::{new_note, save_bike, save_entry, Bike};
+        use idl_rs::session::{Channel, RawColumn, Session, SourceFormat, TimestampSource};
+        let root = std::env::temp_dir().join(format!("idl-set-bikes-{}", uuid::Uuid::new_v4()));
+        for (id, name) in [("gt", "GT Force"), ("spur", "Spur")] {
+            save_bike(&root, &Bike { bike_id: id.into(), name: name.into(), name_updated_at_ms: 1, ..Default::default() }).unwrap();
+        }
+        save_entry(&root, &new_note("gt", "", [("fork.psi".to_string(), serde_json::json!(75))].into(), 500, "test", 500)).unwrap();
+        for (id, start, typed) in [("a", 3_000_000, ""), ("b", 2_000_000, "gt force"), ("c", 1_000_000, "Spur")] {
+            let t = vec![0, 1_000_000];
+            let channel = Channel { channel_id: "X".into(), t_us: t, t_recorded_us: None, nominal_rate_hz: 1.0, column: RawColumn::F64(vec![0.0, 1.0]), source_kind: "test".into(), unit: String::new(), gaps: Vec::new() };
+            let session = Session { session_id: id.into(), device_id: None, timestamp_utc_ms: start, timestamp_source: TimestampSource::Header, config_checksum: None, source_format: SourceFormat::Idl0, blob_sha256: crate::blob::write_blob(&root, id.as_bytes()).unwrap(), channels: vec![channel] };
+            idl_rs::store::parquet::write_session_parquet(&root, &session, "0.1.0").unwrap();
+            let mut doc = empty_session_json(id);
+            doc.bike = typed.into();
+            std::fs::write(root.join("sessions").join(id).join("session.json"), serde_json::to_vec(&doc).unwrap()).unwrap();
+        }
+        crate::catalog::rebuild_catalog(&root).unwrap();
+        root
+    }
+
+    fn bike_of(root: &Path, id: &str) -> SessionJson {
+        parse_session_json(&std::fs::read(root.join("sessions").join(id).join("session.json")).unwrap()).unwrap()
+    }
+
+    fn asked(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+        pairs.iter().map(|(s, b)| (s.to_string(), b.to_string())).collect()
+    }
+
+    #[test]
+    fn set_session_bikes_sets_oldest_first_and_keeps_a_different_bike() {
+        // Arrange
+        let root = bikes_library();
+        let ask = asked(&[("a", "gt"), ("b", "gt"), ("c", "gt")]);
+
+        // Act
+        let planned = set_session_bikes(&root, &ask, false, true).unwrap();
+        let untouched = bike_of(&root, "a").bike_id;
+        let done = set_session_bikes(&root, &ask, false, false).unwrap();
+        let again = set_session_bikes(&root, &ask, false, false).unwrap();
+
+        // Assert
+        assert_eq!((planned, untouched), (done.clone(), String::new()));
+        assert_eq!(done.iter().map(|r| r.session_id.as_str()).collect::<Vec<_>>(), ["c", "b", "a"]);
+        assert_eq!(done.iter().map(|r| r.outcome.clone()).collect::<Vec<_>>(), [BikeOutcome::KeptOther("Spur".into()), BikeOutcome::Set, BikeOutcome::Set]);
+        assert_eq!(again[1].outcome, BikeOutcome::AlreadySet);
+        let (a, b) = (bike_of(&root, "a"), bike_of(&root, "b"));
+        // the older ride took the change; the newer one starts where it ended
+        assert_eq!((b.bike_log.as_ref().unwrap().entry_ids.len(), a.bike_log.unwrap().entry_ids.len()), (1, 0));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn set_session_bikes_replace_overwrites_and_an_unknown_id_writes_nothing() {
+        // Arrange
+        let root = bikes_library();
+
+        // Act
+        let bad_bike = set_session_bikes(&root, &asked(&[("a", "gt"), ("b", "nope")]), false, false);
+        let bad_session = set_session_bikes(&root, &asked(&[("a", "gt"), ("nope", "gt")]), false, false);
+        let untouched = bike_of(&root, "a").bike_id;
+        set_session_bikes(&root, &asked(&[("c", "gt")]), true, false).unwrap();
+
+        // Assert
+        assert!(bad_bike.is_err() && bad_session.is_err());
+        assert_eq!(untouched, "");
+        assert_eq!(bike_of(&root, "c").bike_id, "gt");
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }

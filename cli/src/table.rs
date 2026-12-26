@@ -281,11 +281,13 @@ pub const VERBS_RULED: &[(&str, &str)] = &[
     // or a new bike from another's numbers, with a fresh uid, so an agent
     // making test setups never hand-copies a bike file.
     ("copy", "R253"),
-    // The feedback loop: simulate a setup change and write down what it should do.
+    // The feedback loop: simulate a setup change, write down what it should
+    // do, and assign bikes to old rides in bulk.
     ("kinematics", "R254"),
     ("run", "R254"),
     ("sag", "R254"),
     ("predict", "R254"),
+    ("set-bikes", "R254"),
 ];
 
 /// Whether `verb` is in either vocabulary (the table's own vocabulary tests).
@@ -541,6 +543,22 @@ pub const COMMANDS: &[CommandRow] = &[
         core_fn: "idl_library::session_ops::apply_session_meta",
         json_shape: Some("SessionJson"),
         help: "Set a session's descriptive metadata; omitted fields are left alone",
+        tier: Tier::Occasional,
+        status: Status::Current,
+        data_dir: true,
+        writer: true,
+    },
+    CommandRow {
+        noun: "session",
+        verb: "set-bikes",
+        args: &[],
+        flags: &[
+            Flag::value("from", ValueKind::Path, "JSON file of `{\"<session id>\": \"<bike id>\", ...}`"),
+            Flag::switch("replace", "Also overwrite a session's bike when it has a different one"),
+        ],
+        core_fn: "idl_library::session_ops::set_session_bikes",
+        json_shape: Some("SessionBike[]"),
+        help: "Set the bike many sessions were ridden on, from a file; one that has a different bike is left alone",
         tier: Tier::Occasional,
         status: Status::Current,
         data_dir: true,
@@ -1315,7 +1333,7 @@ mod tests {
         let expected = [
             "set-start", "set-meta", "cells", "data", "detect", "laps", "stale", "workbook", "cli",
             "synth", "calibrate", "note", "estimate-physics", "copy", "kinematics", "run", "sag",
-            "predict",
+            "predict", "set-bikes",
         ];
 
         // Act

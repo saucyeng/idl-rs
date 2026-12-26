@@ -13,7 +13,7 @@ use clap::ArgMatches;
 use serde_json::{json, Value};
 
 use idl_library::session_ops::{
-    filter_sessions, set_session_meta, visited_track, SessionFilter, SessionMetaPatch,
+    filter_sessions, set_session_bikes, set_session_meta, visited_track, BikeOutcome, SessionFilter, SessionMetaPatch,
 };
 use idl_library::catalog_read::{
     get_session, get_track, list_laps, list_sessions, ChannelSummary, LapDetail, SessionDetail, SessionSummary,
@@ -402,6 +402,31 @@ pub fn set_meta(ctx: &Ctx, m: &ArgMatches) -> Result<VerbOutput, CliError> {
             "session": session_json(&doc),
         }),
     ))
+}
+
+/// `session set-bikes` — the bike of many sessions, from a file.
+pub fn set_bikes(ctx: &Ctx, m: &ArgMatches) -> Result<VerbOutput, CliError> {
+    let root = ctx.data_dir()?;
+    let file = opt_path(m, "from").ok_or_else(|| CliError::usage("missing --from: a JSON file of session ids and their bike ids"))?;
+    let bytes = std::fs::read(&file).map_err(|e| CliError::io(format!("reading {}: {e}", file.display())))?;
+    let bikes: BTreeMap<String, String> = serde_json::from_slice(&bytes)
+        .map_err(|e| CliError::new(ErrorKind::InvalidInput, format!("{} is not {{\"<session id>\": \"<bike id>\", ...}}: {e}", file.display())))?;
+    let rows = set_session_bikes(root, &bikes, crate::verbs::switch(m, "replace"), ctx.dry_run)?;
+
+    let count = |f: fn(&BikeOutcome) -> bool| rows.iter().filter(|r| f(&r.outcome)).count();
+    let set = count(|o| *o == BikeOutcome::Set);
+    let kept = count(|o| matches!(o, BikeOutcome::KeptOther(_)));
+    let mut lines: Vec<String> = rows
+        .iter()
+        .map(|r| match &r.outcome {
+            BikeOutcome::Set if ctx.dry_run => format!("{}  would set to {}", r.session_id, r.bike_id),
+            BikeOutcome::Set => format!("{}  set to {}", r.session_id, r.bike_id),
+            BikeOutcome::AlreadySet => format!("{}  already {}", r.session_id, r.bike_id),
+            BikeOutcome::KeptOther(now) => format!("{}  left as {now:?}, not {} (--replace overwrites it)", r.session_id, r.bike_id),
+        })
+        .collect();
+    lines.push(format!("({} {set}, already set {}, left on another bike {kept})", if ctx.dry_run { "would set" } else { "set" }, rows.len() - set - kept));
+    Ok(VerbOutput::new(lines.join("\n"), json!({ "sessions": rows, "set": set, "kept_other": kept, "written": set > 0 && !ctx.dry_run })))
 }
 
 /// Every value of the repeatable lap-number flag `name`; a usage error for a

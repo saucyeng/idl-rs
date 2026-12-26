@@ -13,7 +13,7 @@ idl-rs <noun> <verb> [args] [--flags]
 
 **Verbs.** `list`, `show`, `new`, `check`, `eval`, `set`, `import`, `export`, `scan`, `fold-in`, `index`, `rebuild`, `verify`, `delete`
 
-Verbs added by a later ruling: `set-start` (R229), `set-meta` (R229), `cells` (R229), `data` (R229), `detect` (R229), `laps` (R229), `stale` (R197), `workbook` (R222), `cli` (R230 item 2), `synth` (R187), `calibrate` (R238), `note` (R251), `estimate-physics` (R252), `copy` (R253), `kinematics` (R254), `run` (R254), `sag` (R254), `predict` (R254).
+Verbs added by a later ruling: `set-start` (R229), `set-meta` (R229), `cells` (R229), `data` (R229), `detect` (R229), `laps` (R229), `stale` (R197), `workbook` (R222), `cli` (R230 item 2), `synth` (R187), `calibrate` (R238), `note` (R251), `estimate-physics` (R252), `copy` (R253), `kinematics` (R254), `run` (R254), `sag` (R254), `predict` (R254), `set-bikes` (R254).
 
 ## Uniform behaviour
 
@@ -112,6 +112,20 @@ Set a session's descriptive metadata; omitted fields are left alone.
 | `--json` | switch | Emit the result as JSON on stdout (schema_version 1); errors become typed JSON on stderr |
 
 Calls `idl_library::session_ops::apply_session_meta`; `--json` emits `SessionJson`.
+
+### `idl-rs session set-bikes`
+
+Set the bike many sessions were ridden on, from a file; one that has a different bike is left alone.
+
+| Flag | Value | Meaning |
+| --- | --- | --- |
+| `--from` | path | JSON file of `{"<session id>": "<bike id>", ...}` |
+| `--replace` | switch | Also overwrite a session's bike when it has a different one |
+| `--data-dir` | path | Data directory root (contract C4 §1's <data>); defaults to $IDL1_DATA_DIR |
+| `--dry-run` | switch | Report what would change and write nothing |
+| `--json` | switch | Emit the result as JSON on stdout (schema_version 1); errors become typed JSON on stderr |
+
+Calls `idl_library::session_ops::set_session_bikes`; `--json` emits `SessionBike[]`.
 
 ### `idl-rs session import <file>`
 

@@ -242,6 +242,7 @@ pub fn dispatch(noun: &str, matches: &ArgMatches) -> Option<ExitCode> {
         ("sim", "sag") => sim::sag(&ctx, m),
         ("sim", "kinematics") => sim::kinematics(&ctx, m),
         ("sim", "run") => sim::run(&ctx, m),
+        ("session", "set-bikes") => session::set_bikes(&ctx, m),
         ("session", "estimate-physics") => session::estimate_physics(&ctx, m),
         ("catalog", "verify") => catalog::verify(&ctx, m),
         ("catalog", "rebuild") => catalog::rebuild(&ctx, m),
