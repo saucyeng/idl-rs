@@ -1,11 +1,10 @@
-//! The `session` verbs (ruling R229): `list`, `show`, `laps`, `set-start`,
-//! `set-meta`, `import`, `synth` (ruling R187) and `calibrate` (ruling
-//! "M6.3 brief").
+//! The `session` verbs: `list`, `show`, `laps`, `set-start`, `set-meta`,
+//! `import`, `synth` and `calibrate` (ruling "M6.3 brief").
 //!
 //! Every function here is a wrapper: read the arguments the table declared,
 //! make one `idl_rs` call, project the result into the two renderings
 //! [`VerbOutput`] carries. The filtering and the metadata patch live in
-//! `idl_library::session_ops`, not here (R230: no CLI-only logic).
+//! `idl_library::session_ops`, not here (no CLI-only logic).
 
 use std::collections::BTreeMap;
 
@@ -598,8 +597,8 @@ fn session_json(doc: &SessionJson) -> Value {
     })
 }
 
-/// `session synth` — a generated `.idl0` log plus its ground truth
-/// (contract C1 §9, ruling R187).
+/// `session synth` — a generated `.idl0` log plus its ground truth (contract
+/// C1 §9).
 ///
 /// The engine does the generating; this reads the flags, writes the two files
 /// and reports them. The truth file's path is `--out` with its extension

@@ -116,9 +116,9 @@ pub fn docs(row: &CommandRow, ctx: &Ctx, m: &ArgMatches) -> Result<VerbOutput, C
                     json!({ "out": out.display().to_string(), "written": false }),
                 ));
             }
-            // `--json` (ruling R249): the builtin catalog as sorted JSON,
-            // rather than the Markdown reference — the same amended-flag
-            // shape `docs cli`'s own `--json` already uses, no new verb.
+            // `--json`: the builtin catalog as sorted JSON, rather than the
+            // Markdown reference — the same amended-flag shape `docs cli`'s
+            // own `--json` already uses, no new verb.
             if ctx.json {
                 return docs_workbook_json(&out);
             }
@@ -140,8 +140,8 @@ pub fn docs(row: &CommandRow, ctx: &Ctx, m: &ArgMatches) -> Result<VerbOutput, C
     }
 }
 
-/// `docs workbook --json` — the builtin catalog as sorted, stable JSON
-/// (ruling R249), written wholesale to `out`.
+/// `docs workbook --json` — the builtin catalog as sorted, stable JSON,
+/// written wholesale to `out`.
 ///
 /// Byte-stable with `\n` line endings only, the same CI-diff-gate
 /// contract `docs_cmd::workbook`'s Markdown half and `cli`'s JSON half
@@ -297,7 +297,7 @@ mod tests {
         // Arrange / Act
         let code = crate::verbs::USAGE_EXIT;
 
-        // Assert — R230 item 3: exit 0/1/2.
+        // Assert — exit 0/1/2.
         assert_eq!(code, 2);
     }
 }

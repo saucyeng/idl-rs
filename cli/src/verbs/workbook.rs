@@ -1,5 +1,4 @@
-//! The `workbook` verbs (ruling R229): `new`, `check`, `cells`, `eval`,
-//! `data`, `export`.
+//! The `workbook` verbs: `new`, `check`, `cells`, `eval`, `data`, `export`.
 //!
 //! # What `eval` covers
 //!
@@ -637,9 +636,9 @@ fn run_set(
 /// `main_lap` is the 1-based lap a lap-scoped expression means. There is no
 /// default: a `.idl0` file carries no designation, and an absent main lap
 /// means lap-scoped aggregates read the whole session (`main_lap_window`
-/// treats `None` as "no window", R128). That is a wrong answer to a
-/// lap-scoped question, so it is said out loud on stderr rather than left
-/// for the reader to notice in the numbers.
+/// treats `None` as "no window"). That is a wrong answer to a lap-scoped
+/// question, so it is said out loud on stderr rather than left for the reader
+/// to notice in the numbers.
 fn lap_context(
     handle: &SessionHandle,
     track: &Path,

@@ -1,5 +1,5 @@
-//! The `track` and `catalog` verbs (ruling R229): `track list`,
-//! `track detect`, `catalog verify`, `catalog rebuild`.
+//! The `track` and `catalog` verbs: `track list`, `track detect`, `catalog
+//! verify`, `catalog rebuild`.
 //!
 //! `track detect` re-runs lap indexing through `lap_index::reindex_laps`.
 
@@ -18,7 +18,7 @@ use crate::verbs::{text, Ctx, VerbOutput};
 
 /// `track list` — the tracks in the library, read from the track files in
 /// `<data>/tracks/` (`.idl1t`, else legacy `.idl0t`) rather than the catalog,
-/// which is only an index and may not have seen a new file yet (CLAUDE.md §3).
+/// which is only an index and may not have seen a new file yet.
 pub fn track_list(ctx: &Ctx, _m: &ArgMatches) -> Result<VerbOutput, CliError> {
     let root = ctx.data_dir()?;
 

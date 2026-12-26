@@ -121,8 +121,8 @@ impl From<idl_library::catalog::CatalogError> for CliError {
     fn from(e: idl_library::catalog::CatalogError) -> Self {
         use idl_library::catalog::CatalogErrorKind;
         // `Sql` is a driver/schema/corruption failure, never "you asked for
-        // something that isn't there" (ruling R46) — it points at
-        // `catalog rebuild`, which is an internal fault, not bad input.
+        // something that isn't there" — it points at `catalog rebuild`, which
+        // is an internal fault, not bad input.
         let kind = match e.kind {
             CatalogErrorKind::Io => ErrorKind::Io,
             CatalogErrorKind::NotFound => ErrorKind::NotFound,

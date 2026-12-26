@@ -1,5 +1,5 @@
-//! The command table itself (ruling R230), the CLI's own contract: the row shape, the closed noun
-//! and verb vocabularies, and [`COMMANDS`].
+//! The command table itself, the CLI's own contract: the row shape, the closed noun and verb
+//! vocabularies, and [`COMMANDS`].
 //!
 //! # Why the vocabularies are two lists, not one
 //!
@@ -130,7 +130,7 @@ impl Tier {
 }
 
 /// Whether a row is the current spelling or a superseded one kept for one
-/// release (R230: breaking changes only at a major version).
+/// release (breaking changes only at a major version).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
     Current,
@@ -171,9 +171,9 @@ pub struct CommandRow {
     pub tier: Tier,
     pub status: Status,
     /// The command works against a data directory, so it takes `--data-dir`
-    /// and honours `IDL1_DATA_DIR` (R230 item 3).
+    /// and honours `IDL1_DATA_DIR`.
     pub data_dir: bool,
-    /// The command writes. Every writer takes `--dry-run` (R230 item 3).
+    /// The command writes. Every writer takes `--dry-run`.
     pub writer: bool,
 }
 
@@ -221,21 +221,21 @@ impl fmt::Display for CommandRow {
     }
 }
 
-/// `--json`, on every command (R230 item 3).
+/// `--json`, on every command.
 pub const JSON_FLAG: Flag = Flag::switch(
     "json",
     "Emit the result as JSON on stdout (schema_version 1); errors become typed JSON on stderr",
 );
 
 /// `--data-dir`, on every command that works against a data directory. Falls
-/// back to `IDL1_DATA_DIR` (R230 item 3).
+/// back to `IDL1_DATA_DIR`.
 pub const DATA_DIR_FLAG: Flag = Flag::value(
     "data-dir",
     ValueKind::Path,
     "Data directory root (contract C4 §1's <data>); defaults to $IDL1_DATA_DIR",
 );
 
-/// `--dry-run`, on every writer (R230 item 3).
+/// `--dry-run`, on every writer.
 pub const DRY_RUN_FLAG: Flag =
     Flag::switch("dry-run", "Report what would change and write nothing");
 
@@ -270,16 +270,16 @@ pub const VERBS_RULED: &[(&str, &str)] = &[
     // task brief and numbered R238 after the fact, so that the app's copy of
     // this table (which accepts only numbered rulings) agrees with core.
     ("calibrate", "R238"),
-    // The bike log's `bike note` (Isaac, 2026-10-16): the analysis agent
-    // adds setup changes through the engine's merge, not by hand-editing
-    // `bikes/<id>.json`. The same ruling added the noun `bike`.
+    // The bike log's `bike note`: the analysis agent adds setup changes
+    // through the engine's merge, not by hand-editing `bikes/<id>.json`. The
+    // same ruling added the noun `bike`.
     ("note", "R251"),
-    // The physics estimator's run over a session (Isaac, 2026-11-18, in the
-    // `ml/` port; numbered here as the next after R251).
+    // The physics estimator's run over a session (in the `ml/` port; numbered
+    // here as the next after R251).
     ("estimate-physics", "R252"),
-    // `bike copy` (Isaac, 2026-11-20, whole-bike sim spec §12): a variant
-    // or a new bike from another's numbers, with a fresh uid, so an agent
-    // making test setups never hand-copies a bike file.
+    // `bike copy` (whole-bike sim spec §12): a variant or a new bike from
+    // another's numbers, with a fresh uid, so an agent making test setups
+    // never hand-copies a bike file.
     ("copy", "R253"),
     // The feedback loop: simulate a setup change, write down what it should
     // do, and assign bikes to old rides in bulk.
@@ -892,7 +892,7 @@ pub const COMMANDS: &[CommandRow] = &[
         data_dir: true,
         writer: true,
     },
-    // --- bike (R251) -------------------------------------------------------
+    // --- bike -------------------------------------------------------
     CommandRow {
         noun: "bike",
         verb: "list",
@@ -1158,7 +1158,7 @@ pub const COMMANDS: &[CommandRow] = &[
         data_dir: true,
         writer: true,
     },
-    // --- library (R197; these verbs keep the names they shipped with) -----
+    // --- library (these verbs keep the names they shipped with) -----
     CommandRow {
         noun: "library",
         verb: "fold-in",
@@ -1500,7 +1500,7 @@ mod tests {
         // Arrange
         let rows = COMMANDS;
 
-        // Act / Assert — R230: no CLI-only logic, and the help is one line.
+        // Act / Assert: no CLI-only logic, and the help is one line.
         for row in rows {
             assert!(!row.core_fn.is_empty(), "{row} names no core function");
             assert!(!row.help.is_empty(), "{row} has no help");

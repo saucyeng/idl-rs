@@ -116,8 +116,8 @@ fn joined_code(items: &[&str]) -> String {
 }
 
 /// The whole table as JSON — the shape `idl-rs docs cli --json` emits and
-/// `app/src/shell/cliTable.json` holds, so the app's own command table can
-/// be tested against it (R230 item 2).
+/// `app/src/shell/cliTable.json` holds, so the app's own command table can be
+/// tested against it.
 pub fn command_table_json() -> Value {
     json!({
         "schema_version": JSON_SCHEMA_VERSION,

@@ -1,20 +1,17 @@
-//! The `library` command group (ruling R197 item 1): bulk folder management
-//! for a C4 §2 data directory from the shell — `fold-in`, `scan`, `stale`,
-//! `rebuild`.
+//! The `library` command group: bulk folder management for a C4 §2 data
+//! directory from the shell — `fold-in`, `scan`, `stale`, `rebuild`.
 //!
 //! Every action is a wrapper over the same `idl-rs` core functions the app's
-//! C3 commands call (`store::scan::scan_folder_with_blob_check` — the
-//! hashing scan, which a CLI with no UI to freeze can afford where C3's
-//! `scan_folder` no longer can, ruling R201 item 2;
-//! `store::import::{import_idl0, import_file, reimport_session}`,
-//! `store::catalog_read::list_stale_sessions`),
-//! so the CLI and the app can never drift. No import, hashing or staleness
-//! logic lives here: this module walks directories, formats tables, and
-//! counts outcomes.
+//! C3 commands call (`store::scan::scan_folder_with_blob_check` — the hashing
+//! scan, which a CLI with no UI to freeze can afford where C3's `scan_folder`
+//! no longer can; `store::import::{import_idl0, import_file,
+//! reimport_session}`, `store::catalog_read::list_stale_sessions`), so the CLI
+//! and the app can never drift. No import, hashing or staleness logic lives
+//! here: this module walks directories, formats tables, and counts outcomes.
 //!
-//! `--move` deletes a source file only after its blob's sha256 has verified
-//! in the store (R197) — never a rename, so it behaves identically within a
-//! volume and across volumes.
+//! `--move` deletes a source file only after its blob's sha256 has verified in
+//! the store — never a rename, so it behaves identically within a volume and
+//! across volumes.
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -129,8 +126,8 @@ pub enum LibraryAction {
     },
 }
 
-/// Everything that can go wrong in this module, typed (CLAUDE.md §5) —
-/// the wrapped core errors plus this module's own filesystem walk.
+/// Everything that can go wrong in this module, typed — the wrapped core
+/// errors plus this module's own filesystem walk.
 #[derive(Debug)]
 pub enum LibraryError {
     /// [`scan_folder_with_blob_check`] failed for the folder named.
@@ -260,16 +257,14 @@ pub fn run(action: LibraryAction) -> ExitCode {
                 }
             });
             // One catalog rebuild for the whole run, not one per file: the
-            // catalog is an index, deletable and rebuildable (CLAUDE.md §3).
-            // Incremental by default (C4 §5 step 1 as amended, ruling R219):
-            // a fold-in that added two files re-hashes two blobs, not the
-            // whole library.
+            // catalog is an index, deletable and rebuildable. Incremental by
+            // default (C4 §5 step 1 as amended): a fold-in that added two
+            // files re-hashes two blobs, not the whole library.
             let catalog_result = catalog::rebuild_catalog(&data_dir);
             let catalog_counts = catalog_result.as_ref().ok().map(|r| (r.blobs_carried, r.blobs_hashed));
             let catalog_error = catalog_result.err().map(|e| e.to_string());
-            // …then index what was folded in, so the library opens ready
-            // (ruling R208.1 item 5). A rebuilt catalog has no laps until
-            // this has run.
+            // …then index what was folded in, so the library opens ready. A
+            // rebuilt catalog has no laps until this has run.
             let index_report = run_index(&data_dir, &[], true, false, None, !json);
             if json {
                 let mut object = fold_summary_json(&summary);
@@ -345,10 +340,10 @@ pub fn run(action: LibraryAction) -> ExitCode {
                     println!("{}", rebuild_line(result));
                 }
             });
-            // A re-imported session's `data.parquet` is new, so its laps
-            // must be detected again before the library opens ready
-            // (ruling R208.1 item 5). `force`, because a reimport does not
-            // itself change the track library hash the stamps compare.
+            // A re-imported session's `data.parquet` is new, so its laps must
+            // be detected again before the library opens ready. `force`,
+            // because a reimport does not itself change the track library hash
+            // the stamps compare.
             let rebuilt_ids: Vec<String> =
                 results.iter().filter(|r| r.error.is_none()).map(|r| r.session_id.clone()).collect();
             let index_report = run_index(&data_dir, &rebuilt_ids, false, true, None, !json);
@@ -485,9 +480,9 @@ fn entries_json(entries: &[ScanEntry]) -> Value {
 ///
 /// With `move_sources`, a source file is deleted only once (a) its import
 /// returned a report, (b) `sha256(source bytes)` equals the report's
-/// `blob_sha256`, and (c) that blob is present under `<data>/blobs` — never
-/// a rename, so the behaviour is identical within a volume and across one
-/// (R197). A file that fails to import is never deleted.
+/// `blob_sha256`, and (c) that blob is present under `<data>/blobs` — never a
+/// rename, so the behaviour is identical within a volume and across one. A
+/// file that fails to import is never deleted.
 ///
 /// `on_file` is called once per attempted file, in scan order, for progress
 /// output. The catalog is not touched here — the caller rebuilds it once.
@@ -711,9 +706,8 @@ fn stale_json(rows: &[StaleSession]) -> Value {
 /// Memory the CLI's indexing pool may hold in flight at once, bytes: 2 GiB,
 /// the same ceiling `idl1-bridge`'s `memory::MAX_BUDGET_BYTES` puts on the
 /// app. Fixed rather than a fraction of RAM because `idl-rs` is pure and has
-/// no physical-memory query (CLAUDE.md §2), and because a shell tool with no
-/// webview alongside it can afford the ceiling on any machine that can run
-/// an import.
+/// no physical-memory query, and because a shell tool with no webview
+/// alongside it can afford the ceiling on any machine that can run an import.
 pub(crate) const CLI_INDEX_BUDGET_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
 /// Runs the lap/track index job, printing one line per session when
@@ -726,9 +720,8 @@ pub(crate) const CLI_INDEX_BUDGET_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 /// considered, 159 already current" and "nothing to do".
 ///
 /// Shared by `library index`, the tail of `library fold-in` and the tail of
-/// `library rebuild`, so all three run the *same* core job on the same pool
-/// (ruling R208.1 item 5) — there is no second indexing implementation to
-/// drift.
+/// `library rebuild`, so all three run the *same* core job on the same pool —
+/// there is no second indexing implementation to drift.
 fn run_index(
     data_root: &Path,
     session_ids: &[String],

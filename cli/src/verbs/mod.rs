@@ -1,4 +1,4 @@
-//! The noun-rooted command surface (ruling R230): `idl-rs <noun> <verb>`.
+//! The noun-rooted command surface: `idl-rs <noun> <verb>`.
 //!
 //! Nothing here declares a subcommand by hand. [`augment`] walks
 //! [`crate::table::COMMANDS`] and builds one clap subcommand per row, so
@@ -6,13 +6,13 @@
 //! reference all come from the same table — a row is the only place a
 //! command is declared.
 //!
-//! [`dispatch`] routes a parsed `(noun, verb)` back to the function that
-//! does the work. That function is always a thin wrapper over one `idl_rs`
-//! call (R230: no CLI-only logic); the wrapper's job is turning clap's
-//! `ArgMatches` into the core call's arguments and the core result into the
-//! two renderings [`VerbOutput`] carries.
+//! [`dispatch`] routes a parsed `(noun, verb)` back to the function that does
+//! the work. That function is always a thin wrapper over one `idl_rs` call (no
+//! CLI-only logic); the wrapper's job is turning clap's `ArgMatches` into the
+//! core call's arguments and the core result into the two renderings
+//! [`VerbOutput`] carries.
 //!
-//! # Uniform behaviour (R230 item 3)
+//! # Uniform behaviour
 //!
 //! - `--json` on every command. Success is one envelope on **stdout**;
 //!   failure is a typed error envelope on **stderr**, so a consumer reading
@@ -47,7 +47,7 @@ use crate::table::{
 
 use crate::envelope::{CliError, ErrorKind};
 
-/// The exit code a usage error returns (R230 item 3).
+/// The exit code a usage error returns.
 pub const USAGE_EXIT: u8 = 2;
 
 /// One verb's result, in both the renderings the CLI can be asked for.
@@ -394,7 +394,7 @@ mod tests {
         // Arrange
         let tree = tree();
 
-        // Act / Assert — R230: the clap tree is generated from the rows.
+        // Act / Assert: the clap tree is generated from the rows.
         for row in COMMANDS {
             let group = tree
                 .get_subcommands()

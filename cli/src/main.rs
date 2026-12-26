@@ -382,8 +382,8 @@ impl ScalingArg {
 /// everything past parse goes through the JSON envelope.
 
 fn main() -> ExitCode {
-    // The noun-rooted surface is generated from the one command table
-    // (ruling R230); the legacy noun-less verbs are still the derive's.
+    // The noun-rooted surface is generated from the one command table; the
+    // legacy noun-less verbs are still the derive's.
     let matches = verbs::augment(Cli::command()).get_matches();
     if let Some((noun, noun_matches)) = matches.subcommand() {
         if let Some(code) = verbs::dispatch(noun, noun_matches) {
