@@ -30,13 +30,12 @@ pub struct AppSettings {
     pub rider_name: String,
     #[serde(default = "default_unit_system")]
     pub unit_system: UnitSystem,
-    /// The command "Ask an agent" spawns in the user's terminal (ruling
-    /// R222 item 3). A bare program name is resolved on `PATH`; the
-    /// default is `claude`. Never a shell line: the command layer rejects
-    /// one, spawns it as the program directly where the platform allows
-    /// (Windows Terminal), and shell-quotes it where a shell is
-    /// unavoidable, so nothing the user types here is ever interpreted as
-    /// more than one program name.
+    /// The command "Ask an agent" spawns in the user's terminal. A bare
+    /// program name is resolved on `PATH`; the default is `claude`. Never a
+    /// shell line: the command layer rejects one, spawns it as the program
+    /// directly where the platform allows (Windows Terminal), and shell-quotes
+    /// it where a shell is unavoidable, so nothing the user types here is ever
+    /// interpreted as more than one program name.
     #[serde(default = "default_agent_command")]
     pub agent_command: String,
 }
@@ -72,7 +71,7 @@ pub enum SettingsErrorKind {
     Encode,
 }
 
-/// Error from [`save`]. Never `Err(String)` (CLAUDE.md §5).
+/// Error from [`save`]. Never `Err(String)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingsError {
     pub kind: SettingsErrorKind,
@@ -86,9 +85,8 @@ impl fmt::Display for SettingsError {
 impl std::error::Error for SettingsError {}
 
 /// Loads `settings.json` at `path`; defaults (including `data_dir: None`,
-/// matching C4 §1's "absent → platform default") when the file is absent
-/// or malformed — settings are UI convenience, never a load-blocking
-/// concern (CLAUDE.md §5).
+/// matching C4 §1's "absent → platform default") when the file is absent or
+/// malformed — settings are UI convenience, never a load-blocking concern.
 pub fn load(path: &Path) -> AppSettings {
     std::fs::read(path)
         .ok()

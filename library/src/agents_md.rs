@@ -1,5 +1,5 @@
-//! `<data>/AGENTS.md` — the orientation file an agent reads before it
-//! touches the library (ruling R222 item 4).
+//! `<data>/AGENTS.md` — the orientation file an agent reads before it touches
+//! the library.
 //!
 //! The app writes it on first launch and rewrites it when the app version
 //! changes, so an agent opened in `<data>` by "Ask an agent" always finds a
@@ -40,7 +40,7 @@ pub enum AgentsMdErrorKind {
     Io,
 }
 
-/// Error from [`ensure_agents_md`]. Never `Err(String)` (CLAUDE.md §5).
+/// Error from [`ensure_agents_md`]. Never `Err(String)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentsMdError {
     /// Which class of failure.
@@ -67,9 +67,9 @@ pub fn agents_md_path(data_root: &Path) -> PathBuf {
 }
 
 /// Writes `<data>/AGENTS.md` if it is absent or its text differs from what
-/// this build renders; otherwise leaves it untouched. Compared by content,
-/// not by the version marker (2026-10-16): every nightly carries the same
-/// app version, and the primer changes between nightlies.
+/// this build renders; otherwise leaves it untouched. Compared by content, not
+/// by the version marker: every nightly carries the same app version, and the
+/// primer changes between nightlies.
 ///
 /// `app_version` is the running app's version string (Tauri's
 /// `package_info().version`), used only in the marker and the file's own

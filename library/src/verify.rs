@@ -24,17 +24,17 @@ pub struct Finding {
 /// Runs every C4 §7 check against `<data_root>`, in the contract's order.
 /// Implements #1, #2, #3, #4, #5, #8, #10. Checks #6 (derived-file orphan
 /// detection), #7 (workbook parse) and #9 (catalog-row-points-at-missing-
-/// file) are **not implemented by this task** — #6 needs the session's
-/// current `data.parquet` plus the *live* estimator config to recompute the
-/// expected hash (materialisation-time knowledge this store module has no
-/// generic way to know; left to the estimator glue that calls
-/// `derived::write_derived_parquet`, which already has everything
-/// needed to recompute and compare), #7 needs C2/L3's `.idl1wb` parser (out
-/// of L1's scope), #9 needs a live catalog connection cross-referenced
-/// against every table's file-reference columns (mechanically
-/// straightforward once L1's catalog, Task 12, is the only writer, but not
-/// written here to keep this task's own scope to what L1 alone can verify
-/// without guessing at another lane's not-yet-existing format).
+/// file) are **not implemented by this task** — #6 needs the session's current
+/// `data.parquet` plus the *live* estimator config to recompute the expected
+/// hash (materialisation-time knowledge this store module has no generic way
+/// to know; left to the estimator glue that calls
+/// `derived::write_derived_parquet`, which already has everything needed to
+/// recompute and compare), #7 needs C2/L3's `.idl1wb` parser (out of L1's
+/// scope), #9 needs a live catalog connection cross-referenced against every
+/// table's file-reference columns (mechanically straightforward once L1's
+/// catalog, is the only writer, but not written here to keep this task's own
+/// scope to what L1 alone can verify without guessing at another lane's
+/// not-yet-existing format).
 ///
 /// A malformed `blobs/sha256/*/*` filename (not a well-formed 64-hex digest)
 /// can be reported twice: once by #1 ([`check_blobs`], whose reconstructed
@@ -199,10 +199,10 @@ fn matches_layout(rel: &Path) -> bool {
             name.strip_suffix(".parquet").is_some_and(|stem| is_lower_hex(stem, 64))
         }
         ["workbooks"] => true,
-        // C2 §7's last-synced-base cache: never synced, and exempted from
-        // this finding too (C4 §6, added 2026-09-06, ruling R88) — every
-        // merge writes one of these, so without the exemption every merge
-        // would surface a spurious `info` finding on its own cache file.
+        // C2 §7's last-synced-base cache: never synced, and exempted from this
+        // finding too (C4 §6) — every merge writes one of these, so without
+        // the exemption every merge would surface a spurious `info` finding on
+        // its own cache file.
         ["workbooks", ".sync-base"] => true,
         ["workbooks", ".sync-base", _name] => true,
         ["workbooks", name] => name.ends_with(".idl1wb"),
@@ -228,15 +228,14 @@ fn is_lower_hex(s: &str, len: usize) -> bool {
     s.len() == len && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-/// Runs [`verify`] and then repairs C4 §7's two auto-repairable findings —
-/// a corrupted blob (#1) or a corrupted derived parquet (#5) — by moving
-/// each into quarantine via [`crate::quarantine::quarantine_file`].
-/// `verify` itself is unchanged and stays read-only; this is the only
-/// caller of quarantine's repair path (C4 §7, ruling R86 Q1/Q8 —
-/// `verify_data_dir(repair: true)`, C3 §3.10). `ids` mints one `entry_id`
-/// per repair and `now_ms` timestamps every repair; both are injected so
-/// this function has no clock and no randomness of its own — core never
-/// generates uuids or reads the clock (CLAUDE.md §2, this lane's brief).
+/// Runs [`verify`] and then repairs C4 §7's two auto-repairable findings — a
+/// corrupted blob (#1) or a corrupted derived parquet (#5) — by moving each
+/// into quarantine via [`crate::quarantine::quarantine_file`]. `verify` itself
+/// is unchanged and stays read-only; this is the only caller of quarantine's
+/// repair path (C4 §7, ruling R86 Q1/Q8 — `verify_data_dir(repair: true)`, C3
+/// §3.10). `ids` mints one `entry_id` per repair and `now_ms` timestamps every
+/// repair; both are injected so this function has no clock and no randomness
+/// of its own — core never generates uuids or reads the clock.
 ///
 /// Findings #2, #3, #4, #7, #8, #9, #10 are never quarantined here — C4 §7
 /// names them surfaced-only (structured content, a missing file, a stale
@@ -410,7 +409,7 @@ mod tests {
     #[test]
     fn verify_a_sync_base_cache_file_under_workbooks_is_not_a_finding() {
         // Arrange — C2 §7's last-synced-base cache, exempted from finding
-        // #10 by C4 §6 (added 2026-09-06, ruling R88): every merge writes
+        // #10 by C4 §6: every merge writes
         // one of these, and without the exemption every merge would surface
         // a spurious `info` finding on its own cache file.
         let root = temp_root();

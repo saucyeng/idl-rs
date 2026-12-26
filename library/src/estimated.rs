@@ -182,9 +182,9 @@ pub fn apply_estimated_channels(data_root: &Path, session_id: &str, handle: &Ses
 }
 
 /// One solver output of `session_id` by its plain name, merged across its
-/// solves, or `None` when the ride has none by that name. For readers that
-/// go to `data.parquet` directly rather than through a session handle (the
-/// overlay readouts' channel lookup, 2026-11-23).
+/// solves, or `None` when the ride has none by that name. For readers that go
+/// to `data.parquet` directly rather than through a session handle (the
+/// overlay readouts' channel lookup).
 pub fn estimated_channel(data_root: &Path, session_id: &str, name: &str) -> Option<MergedChannel> {
     load_estimated_channels(data_root, session_id).0.into_iter().find(|m| m.name == name)
 }
@@ -211,9 +211,9 @@ pub fn finite_runs(t_us: &[i64], values: &[f64]) -> Vec<(i64, i64)> {
     out
 }
 
-/// Where `session_id` has been solved, µs since its first sample: the runs
-/// of its merged front travel (2026-11-23: so the app solves a selected lap
-/// only when it is not already covered).
+/// Where `session_id` has been solved, µs since its first sample: the runs of
+/// its merged front travel (so the app solves a selected lap only when it is
+/// not already covered).
 pub fn solved_spans(data_root: &Path, session_id: &str) -> Vec<(i64, i64)> {
     estimated_channel(data_root, session_id, "Front travel (mm)").map(|m| finite_runs(&m.t_us, &m.values)).unwrap_or_default()
 }
@@ -262,11 +262,11 @@ pub struct DerivedChannelInfo {
     pub sample_count: u64,
 }
 
-/// Every channel `session_id` has from derived files, by name, read from
-/// the files' footers only (no column is decoded), so listing a ride's
-/// channels stays cheap (2026-11-23: the notebook marked `[Cam_AccelX]` and
-/// `[Front travel (mm)]` as typos because the catalogue lists only the
-/// blob's channels). Sorted by name.
+/// Every channel `session_id` has from derived files, by name, read from the
+/// files' footers only (no column is decoded), so listing a ride's channels
+/// stays cheap (the notebook marked `[Cam_AccelX]` and `[Front travel (mm)]`
+/// as typos because the catalogue lists only the blob's channels). Sorted by
+/// name.
 pub fn derived_channel_infos(data_root: &Path, session_id: &str) -> Vec<DerivedChannelInfo> {
     use parquet::file::reader::{FileReader, SerializedFileReader};
     let dir = data_root.join("sessions").join(session_id).join("derived");

@@ -1,8 +1,8 @@
 //! The C4 §6 sync manifest: the typed document `GET /idl1/v1/manifest`
 //! answers, and the pure `std::fs` walk of `<data>` that builds it. No
 //! network, no async, no clock and no randomness of its own — `now_ms` is
-//! injected by the command layer (CLAUDE.md §2). The diff/merge logic that
-//! consumes this document is a later task in this lane.
+//! injected by the command layer. The diff/merge logic that consumes this
+//! document is a later task in this lane.
 
 use std::fmt;
 use std::path::Path;
@@ -22,11 +22,10 @@ pub struct BlobEntry {
     pub sha256: String,
     /// File size in bytes.
     pub size_bytes: u64,
-    /// What the blob is, when it is not a log (C4 §6, added 2026-10-16):
-    /// [`BLOB_KIND_VIDEO`] for an MP4 that a `session.json` `videos`
-    /// entry, live or tombstoned, references. Omitted for a log; an older
-    /// peer ignores it. A string rather than an enum, so a later kind does
-    /// not break an older reader.
+    /// What the blob is, when it is not a log (C4 §6): [`BLOB_KIND_VIDEO`] for
+    /// an MP4 that a `session.json` `videos` entry, live or tombstoned,
+    /// references. Omitted for a log; an older peer ignores it. A string
+    /// rather than an enum, so a later kind does not break an older reader.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<String>,
 }
@@ -49,11 +48,11 @@ pub struct DerivedEntry {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DataParquetEntry {
     /// **Not computed since 2026-11-05: always `""`** (C4 §6). The file is a
-    /// function of its blob and version pair, which sync already compares,
-    /// so hashing it bought nothing and read the whole library on every
-    /// manifest: 8.1 GB, 55 s on the desktop (Beacon ride, 2026-11-04). Kept
-    /// on the wire, empty, so an older peer still parses this manifest; read
-    /// by nothing. Defaulted, so a newer peer may drop it.
+    /// function of its blob and version pair, which sync already compares, so
+    /// hashing it bought nothing and read the whole library on every manifest:
+    /// 8.1 GB, 55 s on the desktop (Beacon ride). Kept on the wire, empty, so
+    /// an older peer still parses this manifest; read by nothing. Defaulted,
+    /// so a newer peer may drop it.
     #[serde(default)]
     pub sha256: String,
     /// File size in bytes.
@@ -120,8 +119,8 @@ pub struct WorkbookEntry {
     pub updated_at_ms: i64,
 }
 
-/// One `tracks/<id>.idl0t` manifest entry. Last-write-wins by
-/// `updated_at_ms` (C4 §6, SPEC §16.5).
+/// One `tracks/<id>.idl0t` manifest entry. Last-write-wins by `updated_at_ms`
+/// (C4 §6).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TrackEntry {
     pub track_id: String,
@@ -155,11 +154,10 @@ pub struct BikeEntry {
     pub size_bytes: u64,
 }
 
-/// A local file the manifest walk could not include, with why. Never part
-/// of the wire manifest (C4 §6 is unchanged) — this is local-only
-/// diagnostic information: it feeds `sync_status`'s warnings and
-/// `plan_sync` (ruling R90), which must never pull-overwrite or
-/// push-claim a path recorded here.
+/// A local file the manifest walk could not include, with why. Never part of
+/// the wire manifest (C4 §6 is unchanged) — this is local-only diagnostic
+/// information: it feeds `sync_status`'s warnings and `plan_sync`, which must
+/// never pull-overwrite or push-claim a path recorded here.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SkippedEntry {
     /// Path relative to `data_root`, `/`-separated regardless of platform.
@@ -196,11 +194,11 @@ pub enum SyncErrorKind {
     Malformed,
 }
 
-/// Error from [`build_manifest`]. Never `Err(String)` (CLAUDE.md §5). Only
-/// raised for a failure that makes the whole walk meaningless (e.g.
-/// `data_root` cannot be read at all as a directory) — a malformed
-/// individual file is reported by omission from the manifest instead
-/// (see each entry type's doc comment), never by aborting the build.
+/// Error from [`build_manifest`]. Never `Err(String)`. Only raised for a
+/// failure that makes the whole walk meaningless (e.g. `data_root` cannot be
+/// read at all as a directory) — a malformed individual file is reported by
+/// omission from the manifest instead (see each entry type's doc comment),
+/// never by aborting the build.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SyncError {
     pub kind: SyncErrorKind,
@@ -215,22 +213,22 @@ impl fmt::Display for SyncError {
 
 impl std::error::Error for SyncError {}
 
-/// Walks `<data_root>` (C4 §2) and builds the [`Manifest`] a sync peer
-/// serves at `GET /idl1/v1/manifest` (C4 §6). Excludes, unconditionally:
+/// Walks `<data_root>` (C4 §2) and builds the [`Manifest`] a sync peer serves
+/// at `GET /idl1/v1/manifest` (C4 §6). Excludes, unconditionally:
 /// `catalog.sqlite` and its `-wal`/`-shm` sidecars, `tmp/` (including
-/// `tmp/quarantine/`), and `workbooks/.sync-base/` — plus any other
-/// dotfile or dot-directory under `workbooks/`. `now_ms` is injected; this
-/// module has no clock of its own (CLAUDE.md §2, this lane's brief).
+/// `tmp/quarantine/`), and `workbooks/.sync-base/` — plus any other dotfile or
+/// dot-directory under `workbooks/`. `now_ms` is injected; this module has no
+/// clock of its own.
 ///
-/// A malformed individual file (unreadable, or missing the metadata its
-/// class requires) never aborts the walk — it is simply omitted from the
-/// manifest (a session's `data_parquet`/`session_json` becomes `None`; a
-/// malformed workbook/track/profile file does not appear in its list) and
-/// recorded, path and reason, in the returned [`SkippedEntry`] list (ruling
-/// R90) so the rest of the tree still syncs and the omission is visible
-/// locally rather than silent. [`SyncError`] is reserved for a failure that
-/// makes the whole walk meaningless, such as `data_root` existing but not
-/// being readable as a directory at all.
+/// A malformed individual file (unreadable, or missing the metadata its class
+/// requires) never aborts the walk — it is simply omitted from the manifest (a
+/// session's `data_parquet`/`session_json` becomes `None`; a malformed
+/// workbook/track/profile file does not appear in its list) and recorded, path
+/// and reason, in the returned [`SkippedEntry`] list so the rest of the tree
+/// still syncs and the omission is visible locally rather than silent.
+/// [`SyncError`] is reserved for a failure that makes the whole walk
+/// meaningless, such as `data_root` existing but not being readable as a
+/// directory at all.
 pub fn build_manifest(data_root: &Path, now_ms: i64) -> Result<(Manifest, Vec<SkippedEntry>), SyncError> {
     if data_root.exists() && !data_root.is_dir() {
         return Err(SyncError { kind: SyncErrorKind::Io, message: format!("{}: not a directory", data_root.display()) });
@@ -280,12 +278,12 @@ fn file_mtime_ms(meta: &std::fs::Metadata) -> i64 {
     meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
 
-/// Lists blobs by the hash their CAS path already names (`blobs/sha256/<2
-/// hex shard>/<62 hex>`, C4 §2) rather than re-hashing every file's bytes —
-/// `blob::write_blob`'s own doc comment establishes that convention
-/// ("the same hash can only mean the same bytes... trusted without
-/// re-reading"), and a corrupted blob (path hash ≠ content hash) is
-/// `verify_data_dir`'s finding to make, not this walk's (ruling R90).
+/// Lists blobs by the hash their CAS path already names (`blobs/sha256/<2 hex
+/// shard>/<62 hex>`, C4 §2) rather than re-hashing every file's bytes —
+/// `blob::write_blob`'s own doc comment establishes that convention ("the same
+/// hash can only mean the same bytes... trusted without re-reading"), and a
+/// corrupted blob (path hash ≠ content hash) is `verify_data_dir`'s finding to
+/// make, not this walk's.
 fn collect_blobs(data_root: &Path) -> Vec<BlobEntry> {
     let mut out = Vec::new();
     let videos = crate::video::video_blobs(data_root);
@@ -339,8 +337,8 @@ fn collect_sessions(data_root: &Path) -> (Vec<SessionEntry>, Vec<SkippedEntry>) 
 
         let dp_path = session_dir.join("data.parquet");
         let data_parquet = if dp_path.is_file() {
-            // The footer and the size only: the file itself is not read (C4 §6,
-            // 2026-11-05; see [`DataParquetEntry::sha256`]).
+            // The footer and the size only: the file itself is not read (C4 §6;
+            // see [`DataParquetEntry::sha256`]).
             match (std::fs::metadata(&dp_path), read_data_parquet_manifest_fields(&dp_path)) {
                 (Ok(meta), Some((importer_version, seam_correction_version, engine_version, blob_sha256))) => Some(DataParquetEntry {
                     sha256: String::new(),
@@ -350,10 +348,10 @@ fn collect_sessions(data_root: &Path) -> (Vec<SessionEntry>, Vec<SkippedEntry>) 
                     engine_version,
                     blob_sha256,
                 }),
-                // Missing/unparseable metadata — malformed, omitted; the
-                // rest of this session (and every other session) still
-                // builds (this task's brief, "Key logic"), and the path is
-                // recorded so the omission is visible (ruling R90).
+                // Missing/unparseable metadata — malformed, omitted; the rest
+                // of this session (and every other session) still builds ("Key
+                // logic"), and the path is recorded so the omission is
+                // visible.
                 _ => {
                     skipped.push(SkippedEntry {
                         path: relative_path_str(data_root, &dp_path),
@@ -366,9 +364,9 @@ fn collect_sessions(data_root: &Path) -> (Vec<SessionEntry>, Vec<SkippedEntry>) 
             None
         };
 
-        // `sessions/<id>/derived/<sha256>.parquet` is content-addressed by
-        // its own file name (C4 §6), same convention as blobs — trusted
-        // from the name, not re-hashed (ruling R90).
+        // `sessions/<id>/derived/<sha256>.parquet` is content-addressed by its
+        // own file name (C4 §6), same convention as blobs — trusted from the
+        // name, not re-hashed.
         let mut derived = Vec::new();
         let derived_dir = session_dir.join("derived");
         if let Ok(derived_entries) = std::fs::read_dir(&derived_dir) {
@@ -392,9 +390,9 @@ fn collect_sessions(data_root: &Path) -> (Vec<SessionEntry>, Vec<SkippedEntry>) 
                     size_bytes: bytes.len() as u64,
                     updated_at_ms: file_mtime_ms(&meta),
                 }),
-                // Unreadable, or bytes that don't parse as `session.json`
-                // (C1 §6) — malformed, omitted; the path is recorded so
-                // the omission is visible (ruling R90).
+                // Unreadable, or bytes that don't parse as `session.json` (C1
+                // §6) — malformed, omitted; the path is recorded so the
+                // omission is visible.
                 _ => {
                     skipped.push(SkippedEntry { path: relative_path_str(data_root, &sj_path), reason: "session.json: unreadable or does not parse".to_string() });
                     None
@@ -439,9 +437,9 @@ fn collect_workbooks(data_root: &Path) -> (Vec<WorkbookEntry>, Vec<SkippedEntry>
             continue;
         };
         // A workbook whose front matter will not parse is skipped, not
-        // silently dropped from the walk's overall result — the rest of
-        // the manifest still builds (this task's brief, "Key logic"), and
-        // the path is recorded so the omission is visible (ruling R90).
+        // silently dropped from the walk's overall result — the rest of the
+        // manifest still builds ("Key logic"), and the path is recorded so the
+        // omission is visible.
         let Ok((front_matter, _)) = parse_front_matter(markdown) else {
             skipped.push(SkippedEntry { path: relative_path_str(data_root, &path), reason: "workbook: front matter did not parse".to_string() });
             continue;
@@ -674,7 +672,7 @@ mod tests {
         // content re-hash would report the corrupted content's hash (or
         // silently drop it); the manifest must still list it under the path
         // hash, since finding the mismatch is `verify_data_dir`'s job, not
-        // this walk's (ruling R90).
+        // this walk's.
         let root = temp_root();
         let blob_sha256 = write_blob(&root, b"raw bytes").unwrap();
         std::fs::write(crate::blob::blob_path(&root, &blob_sha256), b"tampered bytes").unwrap();

@@ -125,7 +125,7 @@ pub enum PhysicsErrorKind {
     Cancelled,
 }
 
-/// A run's failure, typed (CLAUDE.md §5).
+/// A run's failure, typed.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PhysicsError {
     /// What kind.

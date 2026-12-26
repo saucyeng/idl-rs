@@ -1,6 +1,6 @@
-//! The session-set runner (session-sets spec §4.1, §4.5; ruling Q8 of
-//! 2026-10-28: it lives in core, beside [`crate::index_job`], so the
-//! app and the CLI cannot schedule members differently).
+//! The session-set runner (session-sets spec §4.1, §4.5: it lives in core,
+//! beside [`crate::index_job`], so the app and the CLI cannot schedule members
+//! differently).
 //!
 //! For each member, in set order, **one at a time** (phase 1, P = 1):
 //!
@@ -59,11 +59,10 @@ pub struct SetJobOptions<'a> {
     /// between a member's definitions; set, the run stops there and the
     /// member in flight is discarded (members already finished stay cached).
     pub cancel: Option<&'a AtomicBool>,
-    /// The memory ledger each member is admitted against before it decodes
-    /// (evaluation-memory spec §4.2.G): its planned estimate is held for the
-    /// member's evaluation and released when the member ends. The app passes
-    /// its `SessionCache`, the CLI a [`crate::index_job::ByteBudget`];
-    /// `None` admits everything (tests).
+    /// The memory ledger each member is admitted against before it decodes:
+    /// its planned estimate is held for the member's evaluation and released
+    /// when the member ends. The app passes its `SessionCache`, the CLI a
+    /// [`crate::index_job::ByteBudget`]; `None` admits everything (tests).
     pub budget: Option<&'a dyn MemoryBudget>,
 }
 
@@ -219,9 +218,8 @@ pub struct SetJobReport {
 /// A member's channels, read straight from its `data.parquet` (no shared
 /// cache) through one [`SessionColumnReader`] -- the footer parsed once, the
 /// time axes decoded once -- counting decodes and keeping the first failure
-/// that is not "no such channel" — a [`ChannelSource`] cannot return an
-/// error, and a refused decode must not read as an unknown channel (R211.2),
-/// nor be cached.
+/// that is not "no such channel" — a [`ChannelSource`] cannot return an error,
+/// and a refused decode must not read as an unknown channel, nor be cached.
 #[derive(Debug)]
 struct MemberSource {
     reader: SessionColumnReader,

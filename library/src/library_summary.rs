@@ -82,7 +82,7 @@ pub enum LibrarySummaryErrorKind {
     CatalogUnavailable,
 }
 
-/// Error from [`library_summary`]. Never `Err(String)` (CLAUDE.md §5).
+/// Error from [`library_summary`]. Never `Err(String)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LibrarySummaryError {
     /// What class of failure this is.

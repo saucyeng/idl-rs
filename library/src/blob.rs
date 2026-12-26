@@ -17,7 +17,7 @@ pub enum BlobStoreErrorKind {
     HashMismatch,
 }
 
-/// Error from the blob store. Never `Err(String)` (CLAUDE.md §5).
+/// Error from the blob store. Never `Err(String)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BlobStoreError {
     pub kind: BlobStoreErrorKind,
@@ -134,8 +134,8 @@ pub fn sha256_file(path: &Path) -> std::io::Result<String> {
 }
 
 /// Verifies a blob's own bytes hash to the digest its path encodes (C4 §7
-/// finding #1). Used by `verify` (Task 12) and by [`write_blob`]'s callers
-/// who want extra paranoia beyond the fast-path existence check.
+/// finding #1). Used by `verify` and by [`write_blob`]'s callers who want
+/// extra paranoia beyond the fast-path existence check.
 pub fn verify_blob(data_root: &Path, sha256_hex: &str) -> Result<(), BlobStoreError> {
     let bytes = read_blob(data_root, sha256_hex)?;
     let actual = idl_rs::store::atomic::sha256_hex(&bytes);

@@ -123,10 +123,9 @@ fn session_clock(data_root: &Path, session_id: &str) -> Result<SessionClock, Vid
     SessionClock::read(&dir, effective_start_ms(&doc, meta.timestamp_utc_ms))
 }
 
-/// idl0's estimator ([`estimate_sync`]) for a file with a time anchor; a
-/// file with neither GPMF GPS time nor a creation time, which idl0 refused
-/// with `Parse`, is [`SyncMethod::Manual`] at offset 0 here (video spec
-/// §4.3 item 3, C3 §3.12).
+/// idl0's estimator ([`estimate_sync`]) for a file with a time anchor; a file
+/// with neither GPMF GPS time nor a creation time, which idl0 refused with
+/// `Parse`, is [`SyncMethod::Manual`] at offset 0 here (C3 §3.12).
 fn estimate_or_manual(telemetry: Option<&VideoTelemetry>, info: &Mp4Info, clock: &SessionClock) -> Result<SyncEstimate, VideoError> {
     if video_span_utc_ms(telemetry, info).is_none() {
         return Ok(SyncEstimate { offset_s: 0.0, confidence: 0.0, method: SyncMethod::Manual });

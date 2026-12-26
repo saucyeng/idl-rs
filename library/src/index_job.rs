@@ -1,5 +1,5 @@
 //! Library-wide lap/track indexing as one resumable, parallel, memory-bounded
-//! job (rulings R207 and R208 item 1).
+//! job.
 //!
 //! Indexing a session means two things, in this order:
 //!
@@ -12,12 +12,11 @@
 //!
 //! Both commit per session, so a killed process loses at most the session in
 //! flight, and a restarted job skips every session whose stamped
-//! `lap_detector_version`/`track_visits_library_hash` are already current
-//! (ruling R208.1 item 2). Sessions are independent, so they run on a pool of
-//! `physical cores − 1` workers, each holding a byte reservation from the
-//! caller's [`DecodeBudget`] for the duration of its decode so N workers can
-//! never exceed the process's memory budget (ruling R208.1 item 3). Workers
-//! **wait** for memory; they never fail for it (ruling R211).
+//! `lap_detector_version`/`track_visits_library_hash` are already current.
+//! Sessions are independent, so they run on a pool of `physical cores − 1`
+//! workers, each holding a byte reservation from the caller's [`DecodeBudget`]
+//! for the duration of its decode so N workers can never exceed the process's
+//! memory budget. Workers **wait** for memory; they never fail for it.
 //!
 //! This module never blocks a user: `index_job` is what the app runs
 //! in the background and what the CLI runs at the end of a fold-in. Opening
@@ -59,8 +58,8 @@ pub trait BudgetGuard: Send {}
 /// The no-op guard [`NoBudget`] hands out.
 impl BudgetGuard for () {}
 
-/// A process-wide byte semaphore an indexing worker reserves against before
-/// it decodes (ruling R208.1 item 3, ruling R211's "wait, don't fail").
+/// A process-wide byte semaphore an indexing worker reserves against before it
+/// decodes (ruling R211's "wait, don't fail").
 ///
 /// The app implements this over `idl1-bridge`'s `SessionCache`, so indexing
 /// decodes queue behind the same budget as every command's; the CLI uses
@@ -150,10 +149,9 @@ impl Drop for ByteGuard<'_> {
     }
 }
 
-/// A [`MemoryBudget`] request that can never be granted: it is larger than
-/// the most the budget will ever hand out, so waiting cannot help
-/// (evaluation-memory spec §4.2.G, Isaac's Q3 answer: "refuse only if it
-/// could never fit").
+/// A [`MemoryBudget`] request that can never be granted: it is larger than the
+/// most the budget will ever hand out, so waiting cannot help (Isaac's Q3
+/// answer: "refuse only if it could never fit").
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NeverFits {
     /// Bytes asked for.
@@ -178,10 +176,9 @@ impl fmt::Display for NeverFits {
 
 impl std::error::Error for NeverFits {}
 
-/// The process's one memory ledger, as an evaluation sees it
-/// (evaluation-memory spec §4.2.G): an evaluation reserves its planned
-/// estimate ([`idl_rs::workbook::v3::EvalPlan`]) before it starts and gives it
-/// back by dropping the guard.
+/// The process's one memory ledger, as an evaluation sees it: an evaluation
+/// reserves its planned estimate ([`idl_rs::workbook::v3::EvalPlan`]) before
+/// it starts and gives it back by dropping the guard.
 ///
 /// Callable per unit of work from any thread — one workbook evaluation, or
 /// one member of a session set — and shared by every caller, so N workers
@@ -297,7 +294,7 @@ pub enum SessionIndexOutcome {
 }
 
 /// Why one session could not be indexed. The run continues: one unreadable
-/// session never stops the library (CLAUDE.md §5).
+/// session never stops the library.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IndexFailure {
     /// The session that failed.
@@ -332,7 +329,7 @@ pub enum IndexJobErrorKind {
 }
 
 /// Error from [`index_library`]'s setup or [`index_one_session`]. Never
-/// `Err(String)` (CLAUDE.md §5).
+/// `Err(String)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IndexJobError {
     /// Discriminant.
@@ -369,9 +366,9 @@ impl From<CatalogError> for IndexJobError {
 
 // ── the job ──────────────────────────────────────────────────────────────
 
-/// Workers the index pool uses: physical cores − 1, at least 1 (ruling
-/// R208.1 item 3). One core is deliberately left for the UI thread and the
-/// webview; on a single-core machine the job is serial.
+/// Workers the index pool uses: physical cores − 1, at least 1. One core is
+/// deliberately left for the UI thread and the webview; on a single-core
+/// machine the job is serial.
 pub fn worker_count() -> usize {
     num_cpus::get_physical().saturating_sub(1).max(1)
 }

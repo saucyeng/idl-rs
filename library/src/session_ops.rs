@@ -1,5 +1,5 @@
-//! The core operations behind `session list`'s filters and `session
-//! set-meta` (ruling R229, via R230's "no CLI-only logic").
+//! The core operations behind `session list`'s filters and `session set-meta`
+//! (via R230's "no CLI-only logic").
 //!
 //! Filtering and the metadata patch are pure functions over already-read
 //! values, so they are unit-testable without a data directory; only
@@ -128,8 +128,8 @@ impl SessionMetaPatch {
 /// changed, in a stable order.
 ///
 /// The returned list is empty when every set field already held the given
-/// value — which is what makes `session set-meta` idempotent (R230 item 3):
-/// running it twice writes once.
+/// value — which is what makes `session set-meta` idempotent: running it twice
+/// writes once.
 pub fn apply_session_meta(doc: &mut SessionJson, patch: &SessionMetaPatch) -> Vec<&'static str> {
     let mut changed = Vec::new();
     let mut set = |field: &'static str, target: &mut String, value: &Option<String>| {

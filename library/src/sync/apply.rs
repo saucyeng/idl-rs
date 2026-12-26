@@ -1,9 +1,9 @@
-//! Verified install of one received sync item (C4 §6, ruling R88; design
-//! §7's "a blob enters the local catalog only after its hash verifies").
-//! Nothing trusts a manifest's claim about a received file: a
-//! content-addressed class is hashed, a `data.parquet` is checked against its
-//! own metadata, and `session.json`/workbook merges work from full documents.
-//! No network, and no catalog write: the command layer indexes afterwards.
+//! Verified install of one received sync item (C4 §6; design §7's "a blob
+//! enters the local catalog only after its hash verifies"). Nothing trusts a
+//! manifest's claim about a received file: a content-addressed class is
+//! hashed, a `data.parquet` is checked against its own metadata, and
+//! `session.json`/workbook merges work from full documents. No network, and no
+//! catalog write: the command layer indexes afterwards.
 
 use std::path::{Path, PathBuf};
 
@@ -86,12 +86,12 @@ fn malformed(message: impl Into<String>) -> SyncError {
     SyncError { kind: SyncErrorKind::Malformed, message: message.into() }
 }
 
-/// Validates `id` against `class`'s shape (R100) and returns it, or a typed
-/// `Malformed` error naming which id-addressed field failed — this
-/// function's callers build a filesystem path from `id` immediately
-/// afterwards, so an id that reaches [`safe_join`] here has already passed
-/// the allow-list shape check (belt and braces: [`safe_join`] itself still
-/// re-checks the resulting path independently, see its own doc comment).
+/// Validates `id` against `class`'s shape and returns it, or a typed
+/// `Malformed` error naming which id-addressed field failed — this function's
+/// callers build a filesystem path from `id` immediately afterwards, so an id
+/// that reaches [`safe_join`] here has already passed the allow-list shape
+/// check (belt and braces: [`safe_join`] itself still re-checks the resulting
+/// path independently, see its own doc comment).
 fn validated_id<'a>(id: &'a str, class: IdClass, what: &str) -> Result<&'a str, SyncError> {
     is_valid_id(id, class).then_some(id).ok_or_else(|| malformed(format!("{what}: id {id:?} is not a valid {class:?}")))
 }
@@ -435,9 +435,9 @@ fn rederive_workbook_write(data_root: &Path, workbook_id: &str, peer_doc: &Workb
     }
 }
 
-/// Track: last-write-wins by `updated_at_ms` (C4 §6, SPEC §16.5). Re-checks
-/// at install time rather than trusting the plan (defense against a race
-/// between the manifest fetch and this file's fetch).
+/// Track: last-write-wins by `updated_at_ms` (C4 §6). Re-checks at install
+/// time rather than trusting the plan (defense against a race between the
+/// manifest fetch and this file's fetch).
 fn install_track(data_root: &Path, bytes: &[u8]) -> Result<InstallOutcome, SyncError> {
     let peer: Track = parse_track(bytes).map_err(|e| malformed(format!("track: {e}")))?;
     let track_id = validated_id(&peer.id, IdClass::Uuid, "track")?;

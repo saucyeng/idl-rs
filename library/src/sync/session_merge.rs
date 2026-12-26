@@ -1,22 +1,21 @@
-//! `session.json`'s per-field merge (C4 §6, ruling R88; C1 §6 names the
-//! user-owned fields) — the receiving side's pure merge of two full
-//! `session.json` documents. Never touches disk, never merges the L2b lap
-//! cache (`laps`/`track_visits`/`track_visits_library_hash`/
-//! `lap_detector_version`, ruling R83) — those are always kept verbatim from
-//! `local` (the receiver's own copy), re-derived locally rather than
-//! reconciled from a peer.
+//! `session.json`'s per-field merge (C4 §6; C1 §6 names the user-owned fields)
+//! — the receiving side's pure merge of two full `session.json` documents.
+//! Never touches disk, never merges the L2b lap cache
+//! (`laps`/`track_visits`/`track_visits_library_hash`/ `lap_detector_version`)
+//! — those are always kept verbatim from `local` (the receiver's own copy),
+//! re-derived locally rather than reconciled from a peer.
 //!
 //! `local_updated_at_ms`/`peer_updated_at_ms` are each side's `session.json`
 //! file's own last-modified time
-//! (`sync::manifest::SessionJsonEntry::updated_at_ms` — C1 §6's
-//! schema carries no such field of its own, confirmed by that entry's own
-//! doc comment). [`merge_session_json`] takes them as plain parameters
-//! rather than reading either file's metadata itself, to stay pure
-//! (CLAUDE.md §4; this lane's brief calls this function out as "Pure").
-//! `apply::install` (this module's caller) reads `local`'s file mtime from
-//! disk before overwriting it; the peer's is carried down from whichever
-//! caller already holds the peer's manifest entry (a deviation from this
-//! task's literal two-parameter interface sketch — see this task's report).
+//! (`sync::manifest::SessionJsonEntry::updated_at_ms` — C1 §6's schema carries
+//! no such field of its own, confirmed by that entry's own doc comment).
+//! [`merge_session_json`] takes them as plain parameters rather than reading
+//! either file's metadata itself, to stay pure (this lane's brief calls this
+//! function out as "Pure"). `apply::install` (this module's caller) reads
+//! `local`'s file mtime from disk before overwriting it; the peer's is carried
+//! down from whichever caller already holds the peer's manifest entry (a
+//! deviation from this task's literal two-parameter interface sketch — see
+//! this task's report).
 //!
 //! **A field's "changed" test.** C1 §6 keeps no per-sync base for
 //! `session.json` (unlike the workbook's `.sync-base` cache, C2 §7) — there
@@ -61,13 +60,12 @@ fn merge_field<T: PartialEq + Default>(local: T, peer: T, local_newer: bool) -> 
     }
 }
 
-/// C4 §6's `videos` rule (added 2026-10-16): merged by entry, keyed by
-/// `blob_sha256`, never as one field. An entry on one side only is kept; an
-/// entry on both takes the side whose entry-level `updated_at_ms` is newer,
-/// as a whole, and an exact tie keeps local. Tombstones (`unlinked: true`)
-/// are entries like any other, which is what stops the union bringing an
-/// unlinked video back. Order: local's entries in local order, then the
-/// peer-only ones in peer order.
+/// C4 §6's `videos` rule: merged by entry, keyed by `blob_sha256`, never as
+/// one field. An entry on one side only is kept; an entry on both takes the
+/// side whose entry-level `updated_at_ms` is newer, as a whole, and an exact
+/// tie keeps local. Tombstones (`unlinked: true`) are entries like any other,
+/// which is what stops the union bringing an unlinked video back. Order:
+/// local's entries in local order, then the peer-only ones in peer order.
 fn merge_videos(local: &[VideoLink], peer: &[VideoLink]) -> Vec<VideoLink> {
     let mut out: Vec<VideoLink> = local
         .iter()
@@ -84,14 +82,13 @@ fn merge_videos(local: &[VideoLink], peer: &[VideoLink]) -> Vec<VideoLink> {
     out
 }
 
-/// C4 §6's `session.json` per-field merge. `local`/`peer` are each side's
-/// full parsed document; `local_updated_at_ms`/`peer_updated_at_ms` are each
-/// side's file's own last-modified time (see this module's doc comment).
+/// C4 §6's `session.json` per-field merge. `local`/`peer` are each side's full
+/// parsed document; `local_updated_at_ms`/`peer_updated_at_ms` are each side's
+/// file's own last-modified time (see this module's doc comment).
 /// `schema_version`/`session_id` and the L2b lap cache
-/// (`laps`/`track_visits`/`track_visits_library_hash`/`lap_detector_version`
-/// — ruling R83) are never merged: the result always carries `local`'s
-/// verbatim copy. Every other (user-owned, C1 §6) field merges
-/// independently per [`merge_field`].
+/// (`laps`/`track_visits`/`track_visits_library_hash`/`lap_detector_version`)
+/// are never merged: the result always carries `local`'s verbatim copy. Every
+/// other (user-owned, C1 §6) field merges independently per [`merge_field`].
 pub fn merge_session_json(
     local: &SessionJson,
     peer: &SessionJson,

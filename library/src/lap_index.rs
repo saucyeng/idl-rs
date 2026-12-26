@@ -1,9 +1,9 @@
-//! Pure lap-indexing core: load the track library, hash it,
-//! detect this session's track visits and the laps within each, and
-//! session-wide-renumber the top-level lap list. Reads only a
-//! [`SessionHandle`] already in memory and a slice of [`Track`]s already read
-//! from disk — no filesystem access, no clock, no RNG, no writes.
-//! `import`/a future `reindex_laps` (Task 2) own the I/O around this.
+//! Pure lap-indexing core: load the track library, hash it, detect this
+//! session's track visits and the laps within each, and session-wide-renumber
+//! the top-level lap list. Reads only a [`SessionHandle`] already in memory
+//! and a slice of [`Track`]s already read from disk — no filesystem access, no
+//! clock, no RNG, no writes. `import`/a future `reindex_laps` own the I/O
+//! around this.
 
 use std::collections::HashSet;
 use std::fmt;
@@ -35,7 +35,7 @@ pub enum LapIndexErrorKind {
     Track,
 }
 
-/// Error from [`load_track_library`]. Never `Err(String)` (CLAUDE.md §5).
+/// Error from [`load_track_library`]. Never `Err(String)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LapIndexError {
     /// Discriminant.
@@ -93,8 +93,8 @@ pub fn load_track_library(data_root: &Path) -> Result<(Vec<Track>, Vec<String>),
 
 /// Deterministic visit identity: lowercase hex of
 /// `sha256("<track_id>:<start_ms>:<end_ms>")`, truncated to 16 characters.
-/// Deterministic (not idl0's random UUID, ruling R83 Q4) so a rescan that
-/// finds the same visit again does not churn a synced `session.json`.
+/// Deterministic (not idl0's random UUID) so a rescan that finds the same
+/// visit again does not churn a synced `session.json`.
 pub fn visit_id(track_id: &str, start_ms: i64, end_ms: i64) -> String {
     let digest = Sha256::digest(format!("{track_id}:{start_ms}:{end_ms}").as_bytes());
     format!("{digest:x}")[..16].to_string()
@@ -164,14 +164,14 @@ pub fn compute_lap_index(handle: &SessionHandle, tracks: &[Track], ignored_lap_n
 /// Bumped whenever a change to the detection algorithm alters its output
 /// enough that already-cached `session.json` entries must be recomputed even
 /// though [`track_library_hash`] has not changed. Stamped into
-/// `session.json.lap_detector_version` (C1 §6, additive field, ruling R83
-/// Q2) by [`index_laps`]; a mismatch (including a file with no stamp at all)
-/// marks the cache stale exactly like a changed [`track_library_hash`].
+/// `session.json.lap_detector_version` (C1 §6, additive field) by
+/// [`index_laps`]; a mismatch (including a file with no stamp at all) marks
+/// the cache stale exactly like a changed [`track_library_hash`].
 ///
-/// `"2"` (2026-11-13): visits from gate crossings confirmed by the polyline,
-/// out/in laps, and no lap before a circuit's first start/finish crossing.
-/// `"3"` (2026-11-14): a circuit lap over 1.6x the median normal lap is
-/// `long` (a missed start/finish crossing merges two laps).
+/// `"2"`: visits from gate crossings confirmed by the polyline, out/in laps,
+/// and no lap before a circuit's first start/finish crossing. `"3"`: a circuit
+/// lap over 1.6x the median normal lap is `long` (a missed start/finish
+/// crossing merges two laps).
 pub const LAP_DETECTOR_VERSION: &str = "3";
 
 /// Outcome of one [`index_laps`]/[`reindex_laps`] call.
@@ -189,13 +189,12 @@ pub struct LapIndexReport {
     /// True when the stamp was already current and nothing was recomputed —
     /// `session.json` is left byte-for-byte untouched.
     pub skipped_up_to_date: bool,
-    /// Lap-flag fields cleared because their lap number no longer exists
-    /// after renumbering (ruling R83 Q3): any of `"main_lap_number"`,
-    /// `"reference_lap_number"`, `"starred_lap_number"`, or
-    /// `"ignored_lap_numbers"` (the last when at least one of its entries
-    /// was dropped). `overlay_lap_key` is never in this list — it names a
-    /// lap in *another* session, which this session's own renumbering
-    /// cannot invalidate.
+    /// Lap-flag fields cleared because their lap number no longer exists after
+    /// renumbering: any of `"main_lap_number"`, `"reference_lap_number"`,
+    /// `"starred_lap_number"`, or `"ignored_lap_numbers"` (the last when at
+    /// least one of its entries was dropped). `overlay_lap_key` is never in
+    /// this list — it names a lap in *another* session, which this session's
+    /// own renumbering cannot invalidate.
     pub flags_cleared: Vec<String>,
     /// Non-fatal warnings from [`load_track_library`]/[`compute_lap_index`].
     /// Empty when [`Self::skipped_up_to_date`] is true (neither ran).
@@ -225,7 +224,7 @@ pub struct LapIndexReport {
 /// is read *before* reconciliation and passed to [`compute_lap_index`],
 /// since `renumber_session_laps` takes it as an input to renumbering itself.
 ///
-/// **Flag reconciliation (ruling R83 Q3).** After the new `laps[]` is built,
+/// **Flag reconciliation.** After the new `laps[]` is built,
 /// `main_lap_number`/`reference_lap_number`/`starred_lap_number` are cleared
 /// to `None` when they name a lap number no longer present, and
 /// `ignored_lap_numbers` is filtered to the surviving numbers.
@@ -247,10 +246,9 @@ fn session_json_path(data_root: &Path, session_id: &str) -> std::path::PathBuf {
 /// Whether `session_id`'s cached lap/track index is current against
 /// `fresh_library_hash` — the same staleness test [`index_laps`] makes, but
 /// reading only `session.json` (no `data.parquet`, no decode). The
-/// library-wide index job (`index_job`) calls this to skip a session
-/// in microseconds rather than opening it (ruling R208.1: a restarted job
-/// "skips sessions whose stored `lap_detector_version`/
-/// `track_visits_library_hash` are current").
+/// library-wide index job (`index_job`) calls this to skip a session in
+/// microseconds rather than opening it (a restarted job "skips sessions whose
+/// stored `lap_detector_version`/ `track_visits_library_hash` are current").
 ///
 /// A missing or unparseable `session.json` is **not** current — the session
 /// needs indexing (or needs its parse failure surfaced by the index itself),

@@ -25,9 +25,9 @@ use idl_rs::workbook::v3::front_matter::parse_front_matter;
 /// migrated in place — the catalog holds no data that doesn't also live,
 /// canonically, in a file under `<data>`.
 ///
-/// 2: `sessions.source_format`'s CHECK admits `'idl1'` (2026-11-02). A v1
-/// catalog dropped every IDL1 row its incremental indexing (sync installs)
-/// tried to add, so a v1 file must not be kept.
+/// 2: `sessions.source_format`'s CHECK admits `'idl1'`. A v1 catalog dropped
+/// every IDL1 row its incremental indexing (sync installs) tried to add, so a
+/// v1 file must not be kept.
 pub const CATALOG_SCHEMA_VERSION: i64 = 2;
 
 /// Serializes [`open_catalog`]'s rebuild of an out-of-date catalog: the app
@@ -94,15 +94,15 @@ pub enum CatalogErrorKind {
     /// distinct from [`CatalogErrorKind::NotFound`], which is "the query
     /// ran fine and found nothing").
     Sql,
-    /// The requested entity (session, lap, track, …) does not exist. Added
-    /// by ruling R46: `idl_rs::store::catalog_read` (L5) used to reuse `Sql`
-    /// for this, which meant a corrupt `catalog.sqlite` surfaced as
-    /// "not found" (inviting a re-import) rather than "internal" (pointing
-    /// at `rebuild_catalog`, the actual fix).
+    /// The requested entity (session, lap, track, …) does not exist. Added:
+    /// `idl_rs::store::catalog_read` used to reuse `Sql` for this, which meant
+    /// a corrupt `catalog.sqlite` surfaced as "not found" (inviting a
+    /// re-import) rather than "internal" (pointing at `rebuild_catalog`, the
+    /// actual fix).
     NotFound,
 }
 
-/// Error from the catalog. Never `Err(String)` (CLAUDE.md §5).
+/// Error from the catalog. Never `Err(String)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CatalogError {
     pub kind: CatalogErrorKind,
@@ -231,11 +231,11 @@ pub fn open_catalog(path: &Path) -> Result<Connection, CatalogError> {
     }
     conn.pragma_update(None, "synchronous", "NORMAL")?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
-    // A brand-new file (first launch on a fresh data root, ruling R200) has
-    // no tables and `user_version` 0: bootstrap the schema here rather than
-    // leaving every query to fail with "no such table" until someone runs a
-    // rebuild. Only a *completely empty* database is touched; a populated
-    // one, whatever its version, is left to the rebuild/migration paths.
+    // A brand-new file (first launch on a fresh data root) has no tables and
+    // `user_version` 0: bootstrap the schema here rather than leaving every
+    // query to fail with "no such table" until someone runs a rebuild. Only a
+    // *completely empty* database is touched; a populated one, whatever its
+    // version, is left to the rebuild/migration paths.
     let user_version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if user_version == 0 {
         create_schema(&conn)?;
@@ -272,13 +272,13 @@ fn rebuild_live_catalog(
     Ok(())
 }
 
-/// Creates the schema and sets `user_version` on an empty database, inside
-/// one write transaction. Idempotent and race-safe: the app's first launch
-/// opens the catalog from several commands at once, and each used to see
-/// the empty file and run the DDL, so all but the first failed with "table
-/// blobs already exists" (Isaac's phone, 2026-10-14). `BEGIN IMMEDIATE`
-/// makes the others wait on the lock and then find the schema in place. A
-/// database that already has tables is left alone.
+/// Creates the schema and sets `user_version` on an empty database, inside one
+/// write transaction. Idempotent and race-safe: the app's first launch opens
+/// the catalog from several commands at once, and each used to see the empty
+/// file and run the DDL, so all but the first failed with "table blobs already
+/// exists" (Isaac's phone). `BEGIN IMMEDIATE` makes the others wait on the
+/// lock and then find the schema in place. A database that already has tables
+/// is left alone.
 fn create_schema(conn: &Connection) -> Result<(), CatalogError> {
     conn.execute_batch("BEGIN IMMEDIATE")?;
     let result = (|| -> Result<(), CatalogError> {
@@ -302,15 +302,15 @@ fn create_schema(conn: &Connection) -> Result<(), CatalogError> {
     Ok(())
 }
 
-/// Outcome of [`rebuild_catalog`] — counts plus non-fatal per-entity
-/// problems (a parse failure skips that entity, not the whole scan, CLAUDE.md §5).
+/// Outcome of [`rebuild_catalog`] — counts plus non-fatal per-entity problems (a
+/// parse failure skips that entity, not the whole scan).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct RebuildReport {
     pub blobs_indexed: usize,
     /// Blobs whose `(sha256, size_bytes, mtime_ms)` matched a row in the
-    /// previous `catalog.sqlite` and were copied across **without**
-    /// re-hashing (C4 §5 step 1 as amended by ruling R219). Always `0` on a
-    /// rebuild with no usable previous catalog.
+    /// previous `catalog.sqlite` and were copied across **without** re-hashing
+    /// (C4 §5 step 1). Always `0` on a rebuild with no usable previous
+    /// catalog.
     pub blobs_carried: usize,
     /// Blobs actually read and hashed this run — new paths, and paths whose
     /// size or mtime no longer matches the carried row. `blobs_carried +
@@ -329,7 +329,7 @@ pub struct RebuildReport {
 
 /// Which step of C4 §5's scan a [`RebuildProgress`] observation belongs to.
 /// The five spellings are the C3 §3.2 `rebuild_progress` contract — they are
-/// what the status chip renders (ruling R219 item 2).
+/// what the status chip renders.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RebuildPhase {
     /// Step 1: walking `blobs/sha256/*/*`.
@@ -389,20 +389,20 @@ pub fn rebuild_catalog(data_root: &Path) -> Result<RebuildReport, CatalogError> 
     rebuild_catalog_with_progress(data_root, &|_| {})
 }
 
-/// [`rebuild_catalog`] with a progress hook (ruling R219 item 2): `progress`
-/// is called from this thread as each entity in each C4 §5 phase is
-/// finished, so a caller running the rebuild on a background thread can
-/// report it without polling. `rebuild_catalog` is this function with a
-/// no-op hook; every word of its own documentation applies here unchanged.
+/// [`rebuild_catalog`] with a progress hook: `progress` is called from this
+/// thread as each entity in each C4 §5 phase is finished, so a caller running
+/// the rebuild on a background thread can report it without polling.
+/// `rebuild_catalog` is this function with a no-op hook; every word of its own
+/// documentation applies here unchanged.
 ///
-/// **Step 1 is incremental** (C4 §5 step 1 as amended 2026-09-11, ruling
-/// R219): a previous `catalog.sqlite`, when one exists and carries this
-/// build's schema version, is opened read-only and every blob path whose
-/// `(sha256, size_bytes, mtime_ms)` still matches its row is carried across
-/// without re-reading the blob's bytes. Only new paths, and paths whose size
-/// or mtime moved, are hashed. The full hash of every blob is
-/// [`crate::verify::verify_data_dir`]'s job (C4 §7 #1), not the
-/// rebuild's — on a 159-session library the hash pass alone took minutes.
+/// **Step 1 is incremental** (C4 §5 step 1 as amended 2026-09-11): a previous
+/// `catalog.sqlite`, when one exists and carries this build's schema version,
+/// is opened read-only and every blob path whose `(sha256, size_bytes,
+/// mtime_ms)` still matches its row is carried across without re-reading the
+/// blob's bytes. Only new paths, and paths whose size or mtime moved, are
+/// hashed. The full hash of every blob is [`crate::verify::verify_data_dir`]'s
+/// job (C4 §7 #1), not the rebuild's — on a 159-session library the hash pass
+/// alone took minutes.
 pub fn rebuild_catalog_with_progress(
     data_root: &Path,
     progress: &dyn Fn(RebuildProgress),
@@ -469,11 +469,11 @@ pub fn rebuild_catalog_with_progress(
     // progress stream at all, with the count it actually produced.
     progress(RebuildProgress { phase: RebuildPhase::Laps, done: report.laps_indexed, total: report.laps_indexed });
 
-    // 6. workbooks — L3 shipped `.idl1wb` front-matter parsing (ruling R87):
-    // walk `workbooks/*.idl1wb`, parse each file's front matter for
-    // `workbook_id`/`name`, and upsert its row. A file that fails to parse
-    // is skipped and reported, not inserted (same non-fatal-per-entity rule
-    // as steps 2/3 above).
+    // 6. workbooks — L3 shipped `.idl1wb` front-matter parsing: walk
+    // `workbooks/*.idl1wb`, parse each file's front matter for
+    // `workbook_id`/`name`, and upsert its row. A file that fails to parse is
+    // skipped and reported, not inserted (same non-fatal-per-entity rule as
+    // steps 2/3 above).
     let workbooks_dir = data_root.join("workbooks");
     if workbooks_dir.is_dir() {
         let workbook_paths: Vec<std::path::PathBuf> = std::fs::read_dir(&workbooks_dir)
@@ -542,7 +542,7 @@ fn blob_entry_paths(data_root: &Path) -> Result<Vec<std::path::PathBuf>, Catalog
 }
 
 /// The previous `catalog.sqlite`'s `blobs` rows as `sha256 -> (size_bytes,
-/// mtime_ms)` — the carry-over set for C4 §5 step 1 (ruling R219 item 1).
+/// mtime_ms)` — the carry-over set for C4 §5 step 1.
 ///
 /// Opened **read-only**: this runs before the staging database is swapped
 /// in, while the live catalog is still the one the app is reading, and the
@@ -577,8 +577,8 @@ fn carryable_blob_rows(data_root: &Path) -> std::collections::HashMap<String, (i
     }
 }
 
-/// C4 §5 step 1 for one `blobs/sha256/<2>/<62>` path, as amended by ruling
-/// R219: the path must encode its own 64-hex digest, and then either
+/// C4 §5 step 1 for one `blobs/sha256/<2>/<62>` path: the path must encode its
+/// own 64-hex digest, and then either
 ///
 /// * its `(size_bytes, mtime_ms)` still match `carried`'s row for that
 ///   digest, in which case the row is inserted without reading a byte of the
@@ -708,15 +708,15 @@ fn index_session_body(
         }
     };
     let lap_count = doc.laps.len() as i64;
-    // TODO(idl0): C1 §6 has no imported_at_ms field; created_at_ms cannot
-    // mean "import time" across rebuilds until C1 grows one
+    // TODO: C1 §6 has no imported_at_ms field; created_at_ms cannot mean
+    // "import time" across rebuilds until C1 grows one
     // (runs/2026-09-03/decisions.md R14 item 3). Interim value:
     // `session.json`'s own filesystem mtime.
     let sj_meta = std::fs::metadata(&sj_path).map_err(io_err)?;
     let created_at_ms = file_mtime_ms(&sj_meta);
-    // A user-supplied start (`doc.timestamp_source == "user"`) overrides
-    // the parquet origin for display/sorting (R194); every other source
-    // catalogues the parquet value unchanged.
+    // A user-supplied start (`doc.timestamp_source == "user"`) overrides the
+    // parquet origin for display/sorting; every other source catalogues the
+    // parquet value unchanged.
     let effective_timestamp_utc_ms =
         idl_rs::store::session_json::effective_start_ms(&doc, fields.timestamp_utc_ms);
     let inserted = conn.execute(
@@ -745,13 +745,13 @@ fn index_session_body(
         ],
     );
     // Insert-order dependency (C4 §5 scan order): `sessions.blob_sha256`
-    // `REFERENCES blobs(sha256)` under `PRAGMA foreign_keys = ON` — a
-    // session whose blob is missing from `blobs` is rejected by the
-    // constraint itself and lands here as a reported finding, not a
-    // dangling reference (C4 §5's own stated mechanism). `rebuild_catalog`
-    // guarantees this by running its own blobs scan (step 1) first;
-    // `index_session` guarantees it by inserting this session's own blob
-    // row itself before calling this function (ruling R84).
+    // `REFERENCES blobs(sha256)` under `PRAGMA foreign_keys = ON` — a session
+    // whose blob is missing from `blobs` is rejected by the constraint itself
+    // and lands here as a reported finding, not a dangling reference (C4 §5's
+    // own stated mechanism). `rebuild_catalog` guarantees this by running its
+    // own blobs scan (step 1) first; `index_session` guarantees it by
+    // inserting this session's own blob row itself before calling this
+    // function.
     match inserted {
         Ok(_) => {
             for lap in &doc.laps {
@@ -820,13 +820,13 @@ pub struct SessionIndexReport {
 /// `laps.track_id` (`ON DELETE SET NULL` already covers a track deleted
 /// later).
 ///
-/// Also inserts this session's own `blobs` row if it isn't already there
-/// (ruling R84): unlike [`rebuild_catalog`], which always runs its step 1
-/// blobs scan before reaching any session, an incremental caller (import)
-/// may be indexing a session whose blob was written to the CAS just now and
-/// has never been scanned into `blobs` — without this, `sessions.blob_sha256
-/// REFERENCES blobs(sha256)` would reject the insert under `PRAGMA
-/// foreign_keys = ON` on every first-time import into an existing catalog.
+/// Also inserts this session's own `blobs` row if it isn't already there:
+/// unlike [`rebuild_catalog`], which always runs its step 1 blobs scan before
+/// reaching any session, an incremental caller (import) may be indexing a
+/// session whose blob was written to the CAS just now and has never been
+/// scanned into `blobs` — without this, `sessions.blob_sha256 REFERENCES
+/// blobs(sha256)` would reject the insert under `PRAGMA foreign_keys = ON` on
+/// every first-time import into an existing catalog.
 ///
 /// The delete, the blob upsert, and the steps-3–5 insert all run in one
 /// transaction, so a failure partway through cannot leave this session
@@ -902,9 +902,9 @@ fn index_session_inner(
 }
 
 /// Inserts `sha256`'s row into `blobs` if it isn't already there — the one
-/// piece of C4 §5 step 1 [`index_session`] needs (ruling R84). Verifies the
-/// blob's own bytes first (same check step 1's scan makes), rather than
-/// trusting the caller's claim that this hash is the file's real digest.
+/// piece of C4 §5 step 1 [`index_session`] needs. Verifies the blob's own
+/// bytes first (same check step 1's scan makes), rather than trusting the
+/// caller's claim that this hash is the file's real digest.
 ///
 /// A blob already present in `blobs` is left alone without re-verifying:
 /// [`verify_blob`] re-hashes the whole file, and re-indexing a session whose
@@ -1025,7 +1025,7 @@ pub(crate) struct DataParquetSessionFields {
     timestamp_utc_ms: i64,
 }
 
-// TODO(idl0): delegate to idl_rs::store::parquet::read_session_metadata (R18 item 3)
+// TODO: delegate to idl_rs::store::parquet::read_session_metadata
 /// Reads `data.parquet`'s file-level key-value metadata (C1 §4.3) — no
 /// row-group/column materialization — into the fields the `sessions` DDL
 /// requires. `Sql`-kind [`CatalogError`] when the file doesn't parse as
@@ -1154,16 +1154,16 @@ fn read_derived_channels(path: &Path) -> Result<(Vec<i64>, Vec<(String, Vec<f64>
     Ok((t_col, channels))
 }
 
-/// Deletes `session_id`'s row from `sessions`, and (via the schema's
-/// cascading foreign keys) every row in `laps`/`lap_summary` for it in the
-/// same statement: `laps.session_id` is `REFERENCES sessions(session_id)
-/// ON DELETE CASCADE`, and `lap_summary`'s foreign key onto `laps` is
-/// likewise `ON DELETE CASCADE` (see this file's `DDL`) — `open_catalog`
-/// enables `PRAGMA foreign_keys = ON` per connection, so both cascades fire
-/// for a connection built through it. Deliberately a single targeted
-/// `DELETE`, not a `rebuild_catalog` call (needlessly expensive per delete,
-/// R68) — the tauri command layer (`idl1-bridge`'s `delete_session`) calls
-/// this after removing `<data>/sessions/<session_id>/` from disk.
+/// Deletes `session_id`'s row from `sessions`, and (via the schema's cascading
+/// foreign keys) every row in `laps`/`lap_summary` for it in the same
+/// statement: `laps.session_id` is `REFERENCES sessions(session_id) ON DELETE
+/// CASCADE`, and `lap_summary`'s foreign key onto `laps` is likewise `ON
+/// DELETE CASCADE` (see this file's `DDL`) — `open_catalog` enables `PRAGMA
+/// foreign_keys = ON` per connection, so both cascades fire for a connection
+/// built through it. Deliberately a single targeted `DELETE`, not a
+/// `rebuild_catalog` call (needlessly expensive per delete) — the tauri
+/// command layer (`idl1-bridge`'s `delete_session`) calls this after removing
+/// `<data>/sessions/<session_id>/` from disk.
 ///
 /// Returns `true` if a `sessions` row existed and was removed, `false` if
 /// `session_id` had no row (a no-op, not an error — the caller already
@@ -1174,10 +1174,10 @@ pub fn delete_session(conn: &Connection, session_id: &str) -> Result<bool, Catal
 }
 
 /// Updates `session_id`'s `sessions.timestamp_utc_ms` in place — the
-/// catalog-agrees-with-the-file half of `set_session_start` (C3 §3.3,
-/// ruling R194), so sorting/listing see a user-supplied start without a
-/// full re-index. Returns `true` if a `sessions` row existed and was
-/// updated, `false` if `session_id` had no row.
+/// catalog-agrees-with-the-file half of `set_session_start` (C3 §3.3), so
+/// sorting/listing see a user-supplied start without a full re-index. Returns
+/// `true` if a `sessions` row existed and was updated, `false` if `session_id`
+/// had no row.
 pub fn update_session_timestamp(conn: &Connection, session_id: &str, timestamp_utc_ms: i64) -> Result<bool, CatalogError> {
     let rows_updated = conn.execute(
         "UPDATE sessions SET timestamp_utc_ms = ?2 WHERE session_id = ?1",
@@ -1208,15 +1208,14 @@ pub fn upsert_track(conn: &Connection, track: &idl_rs::track_artifact::Track, fu
     Ok(())
 }
 
-/// Deletes `track_id`'s row from `tracks` (ruling R86, `delete_track` C3
-/// §3.2). `laps.track_id` is `REFERENCES tracks(track_id) ON DELETE SET
-/// NULL` (this file's `DDL`), and `open_catalog` enables `PRAGMA
-/// foreign_keys = ON` per connection, so this single `DELETE` also nulls
-/// out `track_id` on every lap row that named this track — the tauri
-/// command layer (`idl1-bridge`'s `delete_track`) calls this after removing
-/// `<data>/tracks/<track_id>.idl0t` from disk. Deliberately a single
-/// targeted `DELETE`, not a `rebuild_catalog` call, matching
-/// [`delete_session`]'s own R68 reasoning.
+/// Deletes `track_id`'s row from `tracks` (`delete_track` C3 §3.2).
+/// `laps.track_id` is `REFERENCES tracks(track_id) ON DELETE SET NULL` (this
+/// file's `DDL`), and `open_catalog` enables `PRAGMA foreign_keys = ON` per
+/// connection, so this single `DELETE` also nulls out `track_id` on every lap
+/// row that named this track — the tauri command layer (`idl1-bridge`'s
+/// `delete_track`) calls this after removing `<data>/tracks/<track_id>.idl0t`
+/// from disk. Deliberately a single targeted `DELETE`, not a `rebuild_catalog`
+/// call, matching [`delete_session`]'s own R68 reasoning.
 ///
 /// Returns `true` if a `tracks` row existed and was removed, `false` if
 /// `track_id` had no row (a no-op, not an error).
@@ -1225,14 +1224,13 @@ pub fn delete_track(conn: &Connection, track_id: &str) -> Result<bool, CatalogEr
     Ok(rows_deleted > 0)
 }
 
-/// Inserts or updates one `workbooks` row (C4 §5, ruling R87) keyed on
-/// `workbook_id` — a rename of the file keeps the id, so a later upsert with
-/// the same `workbook_id` but a different `file_name`/`name` updates the
-/// existing row rather than creating a second one. Called by
-/// [`rebuild_catalog`]'s step 6 and by `idl1-bridge`'s `create_workbook`/
-/// `save_workbook` commands right after their own atomic write, so
-/// `list_workbooks` (C3 §3.2) reflects a new/edited workbook without waiting
-/// for the next rebuild.
+/// Inserts or updates one `workbooks` row (C4 §5) keyed on `workbook_id` — a
+/// rename of the file keeps the id, so a later upsert with the same
+/// `workbook_id` but a different `file_name`/`name` updates the existing row
+/// rather than creating a second one. Called by [`rebuild_catalog`]'s step 6
+/// and by `idl1-bridge`'s `create_workbook`/ `save_workbook` commands right
+/// after their own atomic write, so `list_workbooks` (C3 §3.2) reflects a
+/// new/edited workbook without waiting for the next rebuild.
 pub fn upsert_workbook(conn: &Connection, row: &WorkbookSummary) -> Result<(), CatalogError> {
     conn.execute(
         "INSERT INTO workbooks (workbook_id, file_name, name, updated_at_ms, size_bytes) VALUES (?1,?2,?3,?4,?5) \
@@ -1244,12 +1242,11 @@ pub fn upsert_workbook(conn: &Connection, row: &WorkbookSummary) -> Result<(), C
 }
 
 /// Parses `path`'s front matter for `workbook_id`/`name`, reads its own file
-/// metadata for `updated_at_ms` (mtime) and `size_bytes`, and upserts the
-/// row. `file_name` is the file's own stem, not anything from the front
-/// matter (C4 §2: `file_name` names the file; `id`/`name` come from inside
-/// it). Returns why on a read, parse or write failure — the caller
-/// ([`rebuild_catalog`]'s step 6) reports and skips, it does not abort the
-/// scan (CLAUDE.md §5).
+/// metadata for `updated_at_ms` (mtime) and `size_bytes`, and upserts the row.
+/// `file_name` is the file's own stem, not anything from the front matter (C4
+/// §2: `file_name` names the file; `id`/`name` come from inside it). Returns
+/// why on a read, parse or write failure — the caller ([`rebuild_catalog`]'s
+/// step 6) reports and skips, it does not abort the scan.
 fn index_workbook_file(conn: &Connection, path: &Path) -> Result<(), IndexWorkbookError> {
     let markdown = std::fs::read_to_string(path).map_err(IndexWorkbookError::Io)?;
     let (front_matter, _) = parse_front_matter(&markdown).map_err(IndexWorkbookError::FrontMatter)?;
@@ -1679,11 +1676,11 @@ mod tests {
         assert_eq!(phases, vec!["blobs", "sessions", "laps", "workbooks"]);
         assert_eq!(seen[0], (RebuildPhase::Blobs, 1, 1));
         assert_eq!(seen[1], (RebuildPhase::Sessions, 1, 1));
-        // The last phase's last item reaches `done == total` here, inside
-        // the scan — before the staging database has swapped in. It is
-        // therefore NOT the run's terminal signal; `RebuildProgress` carries
-        // no such signal at all, and the tauri layer's `finished` flag is
-        // what marks the run over (ruling R219 item 2).
+        // The last phase's last item reaches `done == total` here, inside the
+        // scan — before the staging database has swapped in. It is therefore
+        // NOT the run's terminal signal; `RebuildProgress` carries no such
+        // signal at all, and the tauri layer's `finished` flag is what marks
+        // the run over.
         assert_eq!(seen[3], (RebuildPhase::Workbooks, 1, 1));
 
         let _ = std::fs::remove_dir_all(&root);
@@ -2554,7 +2551,7 @@ mod tests {
 
     #[test]
     fn rebuild_catalog_twice_on_the_same_root_overwrites_the_previous_catalog() {
-        // Arrange — R16: `rebuild_catalog`'s final swap must overwrite an
+        // Arrange — `rebuild_catalog`'s final swap must overwrite an
         // already-existing catalog.sqlite (C4 §5's rebuild procedure), not
         // treat every rebuild after the first as a conflict.
         let root = temp_root();
@@ -2725,11 +2722,10 @@ mod tests {
 
     #[test]
     fn index_session_inserts_its_own_missing_blob_row_before_the_session_row() {
-        // Arrange — ruling R84: a catalog created before this session's blob
-        // ever existed (as `rebuild_catalog` would leave it on an earlier,
-        // empty tree) has no `blobs` row for it; `index_session` must
-        // insert one itself rather than fail the `sessions.blob_sha256`
-        // foreign key.
+        // Arrange — a catalog created before this session's blob ever existed
+        // (as `rebuild_catalog` would leave it on an earlier, empty tree) has
+        // no `blobs` row for it; `index_session` must insert one itself rather
+        // than fail the `sessions.blob_sha256` foreign key.
         let root = temp_root();
         let conn = empty_catalog(&root); // catalog exists before the session does
         let session_id = "sess-blob";
@@ -2755,9 +2751,8 @@ mod tests {
     fn index_session_re_indexed_does_not_re_read_the_blob_it_already_recorded() {
         // Arrange — one indexed session, then its blob file is emptied.
         // Re-verifying would now fail the hash; the fast path must not look
-        // (rulings R207/R208.1: the library-wide job re-indexes every
-        // session, and re-hashing every source log each pass is the cost it
-        // exists to avoid).
+        // (the library-wide job re-indexes every session, and re-hashing every
+        // source log each pass is the cost it exists to avoid).
         let root = temp_root();
         let conn = empty_catalog(&root);
         let session_id = "sess-blob-fast-path";

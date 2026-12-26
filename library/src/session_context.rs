@@ -11,10 +11,10 @@ use idl_rs::session::handle::SessionHandle;
 use idl_rs::store::parquet::{open_session_lazy, read_time_axis_bounds, ParquetStoreError};
 use idl_rs::store::session_json::{parse_session_json, LapJson, SessionJson};
 
-/// One [`LapJson`] as the `[lap]` axis reads it (C2 §3.6.1, ruling R233).
-/// `lap_time_secs` comes from the recorded `lap_time_ms`, **not** from the
-/// bounds: a neutral-zone visit is already subtracted from `lap_time_ms`, so
-/// the two differ on exactly the laps where it matters.
+/// One [`LapJson`] as the `[lap]` axis reads it (C2 §3.6.1). `lap_time_secs`
+/// comes from the recorded `lap_time_ms`, **not** from the bounds: a
+/// neutral-zone visit is already subtracted from `lap_time_ms`, so the two
+/// differ on exactly the laps where it matters.
 pub fn lap_span(lap: &LapJson) -> LapSpan {
     LapSpan {
         lap_number: lap.lap_number,
@@ -40,9 +40,9 @@ pub fn laps_in_window(laps: &[LapJson], (start, end): (f64, f64)) -> Vec<LapSpan
 /// `main_lap_bounds` is the one window and `main_lap_number` is `Some(1)`: a
 /// window is *the* selected span, not "the Nth lap". `laps` is every lap the
 /// window covers, each keeping its number; `session_laps` is every lap of the
-/// session, so the lap functions number against the whole session whatever
-/// the window (memory spec §7 Q1). Never a row context. A lap in `doc`'s
-/// `ignored_lap_numbers` is [`LapSpan::excluded`], like an out or in lap.
+/// session, so the lap functions number against the whole session whatever the
+/// window. Never a row context. A lap in `doc`'s `ignored_lap_numbers` is
+/// [`LapSpan::excluded`], like an out or in lap.
 pub fn window_lap_context(doc: Option<&SessionJson>, bounds: (f64, f64)) -> MathLapContext {
     let ignored: &[u32] = doc.map_or(&[][..], |d| d.ignored_lap_numbers.as_slice());
     let mark = |span: LapSpan| LapSpan { excluded: span.excluded || ignored.contains(&span.lap_number), ..span };

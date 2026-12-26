@@ -1,14 +1,14 @@
-//! The bike log and setup sheet (spec `2026-10-16-idl1-bike-log-DRAFT.md`).
+//! The bike log and setup sheet.
 //!
-//! One file per bike, `<data>/bikes/<bike_id>.json`, holds the bike (its
-//! name and sheet fields) and its whole log, oldest entry first: the one
-//! readable history of that bike (Isaac, 2026-10-16). An entry is a
-//! **note** (text, plus only the values it changed) or a confirmed
-//! **sheet** (every value). Each entry keeps every version of itself: the
-//! current one sits at the top of the entry, older wording in its
-//! `history`, so two devices' copies merge as a union of entries and, within
-//! an entry, of versions; no edit is lost (§4). The full setup at any moment
-//! is never stored: [`running_sheet`] works it out from the log.
+//! One file per bike, `<data>/bikes/<bike_id>.json`, holds the bike (its name
+//! and sheet fields) and its whole log, oldest entry first: the one readable
+//! history of that bike. An entry is a **note** (text, plus only the values it
+//! changed) or a confirmed **sheet** (every value). Each entry keeps every
+//! version of itself: the current one sits at the top of the entry, older
+//! wording in its `history`, so two devices' copies merge as a union of
+//! entries and, within an entry, of versions; no edit is lost (§4). The full
+//! setup at any moment is never stored: [`running_sheet`] works it out from
+//! the log.
 
 use std::collections::{BTreeMap, HashSet};
 use std::fmt;
@@ -741,7 +741,7 @@ pub enum BikeLogErrorKind {
     Conflict,
 }
 
-/// Error from the bike-log store. Never `Err(String)` (CLAUDE.md §5).
+/// Error from the bike-log store. Never `Err(String)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BikeLogError {
     /// What went wrong.

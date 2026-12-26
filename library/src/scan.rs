@@ -1,10 +1,9 @@
-//! Folder scan for the bulk-import picker (contract C3 §3.3 `scan_folder`,
-//! ruling R191). Lists the importable files sitting directly inside one
-//! folder — non-recursive, no import run, no catalog write — so the app can
-//! show a preview table and then enqueue `import_file` per chosen row.
+//! Folder scan for the bulk-import picker (contract C3 §3.3 `scan_folder`).
+//! Lists the importable files sitting directly inside one folder —
+//! non-recursive, no import run, no catalog write — so the app can show a
+//! preview table and then enqueue `import_file` per chosen row.
 //!
-//! Two entry points, differing only in whether they answer
-//! `already_imported` (ruling R201 item 2):
+//! Two entry points, differing only in whether they answer `already_imported`:
 //!
 //! - [`scan_folder`] never reads a file body — one `read_dir`, one `stat`
 //!   per entry and, for `.idl0`, a [`HEADER_PEEK_BYTES`]-byte head read. It
@@ -35,7 +34,7 @@ pub enum ScanErrorKind {
     Io,
 }
 
-/// Error from [`scan_folder`]. Never `Err(String)` (CLAUDE.md §5).
+/// Error from [`scan_folder`]. Never `Err(String)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScanError {
     pub kind: ScanErrorKind,
@@ -73,8 +72,8 @@ pub struct ScanEntry {
     /// `Some(true)` when `sha256(file bytes)` is already a blob under
     /// `<data>/blobs` (C4 §3), i.e. importing this file again would be a
     /// no-op; `Some(false)` when it is not, or when the file could not be
-    /// read. Always `None` from [`scan_folder`], which never hashes —
-    /// "not checked", not "not imported" (ruling R201 item 2).
+    /// read. Always `None` from [`scan_folder`], which never hashes — "not
+    /// checked", not "not imported".
     pub already_imported: Option<bool>,
     /// Session start from a header peek, UTC milliseconds
     /// ([`peek_session_start_ms`]; `0` = the header has no clock value).
@@ -107,12 +106,11 @@ pub fn scan_folder(folder: &Path) -> Result<Vec<ScanEntry>, ScanError> {
     scan_folder_inner(None, folder)
 }
 
-/// [`scan_folder`] plus the `already_imported` answer: every file's bytes
-/// are read and sha256'd against `data_root`'s `blobs/` (C4 §3), so every
-/// entry carries `Some(_)`. Costs one full read per file — minutes on a
-/// folder of large logs — and so is for callers with no UI to freeze (the
-/// CLI's `library scan`). The C3 §3.3 command calls [`scan_folder`]
-/// instead (ruling R201 item 2).
+/// [`scan_folder`] plus the `already_imported` answer: every file's bytes are
+/// read and sha256'd against `data_root`'s `blobs/` (C4 §3), so every entry
+/// carries `Some(_)`. Costs one full read per file — minutes on a folder of
+/// large logs — and so is for callers with no UI to freeze (the CLI's `library
+/// scan`). The C3 §3.3 command calls [`scan_folder`] instead.
 pub fn scan_folder_with_blob_check(data_root: &Path, folder: &Path) -> Result<Vec<ScanEntry>, ScanError> {
     scan_folder_inner(Some(data_root), folder)
 }
@@ -304,7 +302,7 @@ mod tests {
         // Act
         let entries = scan_folder(&folder).unwrap();
 
-        // Assert — R201 item 2: never hashed, so never answered.
+        // Assert — never hashed, so never answered.
         assert_eq!(entries[0].already_imported, None);
         assert_eq!(entries[0].session_start_utc_ms, Some(0));
 

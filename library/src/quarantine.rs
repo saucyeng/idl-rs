@@ -1,5 +1,5 @@
-//! Quarantine store for corrupt content-addressed files pulled out of
-//! `<data>` by `verify`'s repair pass (C4 §7's repair actions, ruling R86).
+//! Quarantine store for corrupt content-addressed files pulled out of `<data>`
+//! by `verify`'s repair pass (C4 §7's repair actions).
 //!
 //! A quarantined file lives under `tmp/quarantine/` as two files: the
 //! payload `tmp/quarantine/<entry_id>-<original file name>` and a sidecar
@@ -37,7 +37,7 @@ pub enum QuarantineErrorKind {
     Encode,
 }
 
-/// Error from the quarantine store. Never `Err(String)` (CLAUDE.md §5).
+/// Error from the quarantine store. Never `Err(String)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QuarantineError {
     pub kind: QuarantineErrorKind,
@@ -116,7 +116,7 @@ fn validate_entry_id(entry_id: &str) -> Result<(), QuarantineError> {
 /// Moves `path` to `tmp/quarantine/<entry_id>-<file name>` and writes the
 /// sidecar `tmp/quarantine/<entry_id>.json`. `entry_id` and
 /// `quarantined_at_ms` are supplied — this function has no clock and no
-/// randomness, so it is deterministic under test (PLAN §3).
+/// randomness, so it is deterministic under test.
 ///
 /// The sidecar is written *before* the payload is moved, through the
 /// landed atomic-write primitive, so a crash never leaves a half-written

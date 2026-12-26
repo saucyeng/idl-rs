@@ -2,9 +2,9 @@
 //! `<data>/cache/eval/results.sqlite`, one row per (member, result name),
 //! keyed by the content of every input that produced it.
 //!
-//! Local only (ruling Q5 of 2026-10-28): never in the sync manifest. Like
-//! the catalog it is an index: deletable at any time, and a missing or
-//! unreadable file is an empty cache, never an error the user sees.
+//! Local only: never in the sync manifest. Like the catalog it is an index:
+//! deletable at any time, and a missing or unreadable file is an empty cache,
+//! never an error the user sees.
 //!
 //! Only deterministic results are stored: values, and `math_*` errors. A
 //! member whose decode was refused or failed stores nothing (the runner

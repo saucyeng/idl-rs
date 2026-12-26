@@ -1,9 +1,9 @@
-//! The pure sync diff (C4 §6, ruling R88/R89): `plan_sync` turns two sides'
-//! [`Manifest`]s into the set of transfers a sync run must perform. No I/O,
-//! no clock, no network — every conflict rule below is quoted from C4 §6's
-//! entry table, not invented (CLAUDE.md §1). `local` is this machine; the
-//! function is otherwise symmetric in its two arguments (swapping them
-//! mirrors every `Pull`/`Push` pair, tested below).
+//! The pure sync diff (C4 §6): `plan_sync` turns two sides' [`Manifest`]s into
+//! the set of transfers a sync run must perform. No I/O, no clock, no network
+//! — every conflict rule below is quoted from C4 §6's entry table, not
+//! invented. `local` is this machine; the function is otherwise symmetric in
+//! its two arguments (swapping them mirrors every `Pull`/`Push` pair, tested
+//! below).
 
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
@@ -63,7 +63,7 @@ pub struct SyncNote {
 
 /// A session's two `data.parquet` version pairs, `(importer_version,
 /// seam_correction_version)` — carried by [`SyncNoteReason::IncomparableDataParquetVersion`]
-/// so the note names exactly what could not be ordered (ruling R89).
+/// so the note names exactly what could not be ordered.
 pub type VersionPair = (String, String);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,13 +74,13 @@ pub enum SyncNoteReason {
     /// `data.parquet`: one side's `importer_version` or
     /// `seam_correction_version` does not parse under ruling R89's ordering
     /// rule, so the pair cannot be compared. Neither side is authoritative;
-    /// nothing transfers for this session's `data.parquet` (ruling R89).
+    /// nothing transfers for this session's `data.parquet`.
     IncomparableDataParquetVersion { local: VersionPair, remote: VersionPair },
-    /// This item's local copy is a path `build_manifest` skipped as
-    /// malformed (ruling R90) — it never appears in `local`'s manifest at
-    /// all, so nothing here may pull a peer's copy over it or push it as
-    /// if it were a good local copy, until a human resolves it. `path` and
-    /// `reason` are copied from the matching [`SkippedEntry`].
+    /// This item's local copy is a path `build_manifest` skipped as malformed
+    /// — it never appears in `local`'s manifest at all, so nothing here may
+    /// pull a peer's copy over it or push it as if it were a good local copy,
+    /// until a human resolves it. `path` and `reason` are copied from the
+    /// matching [`SkippedEntry`].
     LocalFileSkipped { path: String, reason: String },
 }
 
@@ -97,17 +97,16 @@ pub struct SyncPlan {
 /// function) or, for `data.parquet`/workbook/`session.json` present on both
 /// sides, applies that class's own conflict rule.
 ///
-/// `local_skipped` names every path `build_manifest` omitted from `local`
-/// as malformed (ruling R90). Each one is "do not touch": this function
-/// never plans a pull that would overwrite it or a push that would claim
-/// it, and instead emits a [`SyncNoteReason::LocalFileSkipped`] note.
-/// Recognised so far (ruling R90's own two named cases):
-/// `sessions/<id>/session.json` and `workbooks/<file_name>.idl1wb` — the
-/// workbook case is keyed by matching `file_name` against the peer's
-/// manifest entry, since a workbook that failed to parse locally has no
-/// recoverable `workbook_id` of its own. A path matching neither shape
-/// produces no note yet — this function has no other class's path
-/// convention to recognise it by until a later task extends it.
+/// `local_skipped` names every path `build_manifest` omitted from `local` as
+/// malformed. Each one is "do not touch": this function never plans a pull
+/// that would overwrite it or a push that would claim it, and instead emits a
+/// [`SyncNoteReason::LocalFileSkipped`] note. Recognised so far (ruling R90's
+/// own two named cases): `sessions/<id>/session.json` and
+/// `workbooks/<file_name>.idl1wb` — the workbook case is keyed by matching
+/// `file_name` against the peer's manifest entry, since a workbook that failed
+/// to parse locally has no recoverable `workbook_id` of its own. A path
+/// matching neither shape produces no note yet — this function has no other
+/// class's path convention to recognise it by until a later task extends it.
 pub fn plan_sync(local: &Manifest, remote: &Manifest, local_skipped: &[SkippedEntry]) -> SyncPlan {
     let mut actions = Vec::new();
     let mut notes = Vec::new();
@@ -176,9 +175,8 @@ pub fn plan_sync(local: &Manifest, remote: &Manifest, local_skipped: &[SkippedEn
     SyncPlan { actions, notes }
 }
 
-/// Ruling R90: drops any planned action for a locally skipped item and
-/// records why. See [`plan_sync`]'s doc comment for the two path shapes
-/// this recognises.
+/// Drops any planned action for a locally skipped item and records why. See
+/// [`plan_sync`]'s doc comment for the two path shapes this recognises.
 fn apply_local_skips(local: &Manifest, remote: &Manifest, skipped: &[SkippedEntry], actions: &mut Vec<SyncAction>, notes: &mut Vec<SyncNote>) {
     for entry in skipped {
         let note_reason = || SyncNoteReason::LocalFileSkipped { path: entry.path.clone(), reason: entry.reason.clone() };
@@ -319,9 +317,9 @@ fn compare_data_parquet_versions(local: &DataParquetEntry, remote: &DataParquetE
     }
 }
 
-/// Parses a SemVer 2.0.0 string's `major.minor.patch` core for ordering
-/// (ruling R89). Pre-release/build metadata after `-`/`+` is stripped, not
-/// compared. `None` if the core is not exactly three numeric components.
+/// Parses a SemVer 2.0.0 string's `major.minor.patch` core for ordering.
+/// Pre-release/build metadata after `-`/`+` is stripped, not compared. `None`
+/// if the core is not exactly three numeric components.
 fn parse_semver_core(s: &str) -> Option<(u64, u64, u64)> {
     let core = s.split(['-', '+']).next()?;
     let mut parts = core.split('.');
@@ -335,8 +333,8 @@ fn parse_semver_core(s: &str) -> Option<(u64, u64, u64)> {
 }
 
 /// Parses `seam_correction_version` (e.g. `v1`) as the integer after its
-/// leading `v` (ruling R89). `None` if there is no leading `v` or the rest
-/// is not a plain non-negative integer.
+/// leading `v`. `None` if there is no leading `v` or the rest is not a plain
+/// non-negative integer.
 fn parse_seam_version(s: &str) -> Option<u64> {
     s.strip_prefix('v')?.parse().ok()
 }
@@ -627,7 +625,7 @@ mod tests {
         // Act
         let plan = plan_sync(&local, &remote, &[]);
 
-        // Assert — importer newer wins regardless of seam (ruling R89).
+        // Assert — importer newer wins regardless of seam.
         assert_eq!(
             plan.actions,
             vec![SyncAction::Pull(SyncItem { class: SyncClass::DataParquet, key: "s1".to_string(), session_id: Some("s1".to_string()), size_bytes: 100 })]
@@ -656,7 +654,7 @@ mod tests {
     #[test]
     fn plan_sync_data_parquet_unparsable_seam_warning_and_no_item() {
         // Arrange — importer_version equal, so ordering falls to
-        // seam_correction_version, and remote's does not parse (ruling R89).
+        // seam_correction_version, and remote's does not parse.
         let mut local = empty_manifest();
         let mut remote = empty_manifest();
         local.sessions.push(SessionEntry { session_id: "s1".to_string(), data_parquet: Some(dp("h1", "0.1.0", "v1")), derived: Vec::new(), session_json: None });

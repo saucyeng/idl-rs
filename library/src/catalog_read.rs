@@ -1,21 +1,21 @@
 //! Catalog read API (contract C3 §3.2) — the seven read queries the
-//! `idl1-bridge` catalog commands wrap. `catalog` (L1) is
-//! write/rebuild only; this is a new file so none of it is edited (ledger
-//! R40). `get_session`/`get_track` read canonical files directly, never the
-//! catalog (C4 §5: "nothing reads the catalog for truth"); `list_laps`
-//! reads the catalog's cached `laps`/`lap_summary` tables, as C3 §3.2
-//! states explicitly for that one command.
+//! `idl1-bridge` catalog commands wrap. `catalog` is write/rebuild only; this
+//! is a new file so none of it is edited. `get_session`/`get_track` read
+//! canonical files directly, never the catalog (C4 §5: "nothing reads the
+//! catalog for truth"); `list_laps` reads the catalog's cached
+//! `laps`/`lap_summary` tables, as C3 §3.2 states explicitly for that one
+//! command.
 //!
-//! **Not-found encoding (ruling R46):** this module raises
-//! [`CatalogErrorKind::NotFound`] explicitly wherever an id/path has no
-//! backing row/file; a genuine `rusqlite::Error` (e.g. a corrupt
-//! `catalog.sqlite`) keeps `CatalogErrorKind::Sql` via `catalog.rs`'s own
-//! `From<rusqlite::Error>`, and any other failure (filesystem, parse) folds
-//! to `Io`. `idl1-bridge`'s `From<CatalogError> for IpcError` maps
-//! `NotFound -> not_found`, `Sql -> internal`, `Io -> io` — matching C3
-//! §3.2's per-command error sets exactly. (R46 replaced an earlier revision
-//! of this module, which reused `Sql` for both meanings and so surfaced a
-//! corrupt catalog as `not_found` instead of `internal`.)
+//! **Not-found encoding:** this module raises [`CatalogErrorKind::NotFound`]
+//! explicitly wherever an id/path has no backing row/file; a genuine
+//! `rusqlite::Error` (e.g. a corrupt `catalog.sqlite`) keeps
+//! `CatalogErrorKind::Sql` via `catalog.rs`'s own `From<rusqlite::Error>`, and
+//! any other failure (filesystem, parse) folds to `Io`. `idl1-bridge`'s
+//! `From<CatalogError> for IpcError` maps `NotFound -> not_found`, `Sql ->
+//! internal`, `Io -> io` — matching C3 §3.2's per-command error sets exactly.
+//! (R46 replaced an earlier revision of this module, which reused `Sql` for
+//! both meanings and so surfaced a corrupt catalog as `not_found` instead of
+//! `internal`.)
 
 use std::path::Path;
 
@@ -233,11 +233,11 @@ pub struct TrackSummary {
     pub updated_at_ms: i64,
 }
 
-/// The full `.idl0t` artifact content (C3 §3.2), decimal-degree domain
-/// types throughout — C3 §6 open question 10 (closed 2026-09-06, ruling
-/// R86): the four fields that used to be lifted as opaque `serde_json::Value`
-/// are now `idl_rs::laps::model`/`idl_rs::gps` types, taken from the same
-/// parsed [`Track`](idl_rs::track_artifact::model::Track) as the scalars.
+/// The full `.idl0t` artifact content (C3 §3.2), decimal-degree domain types
+/// throughout — C3 §6 open question 10 (closed 2026-09-06): the four fields
+/// that used to be lifted as opaque `serde_json::Value` are now
+/// `idl_rs::laps::model`/`idl_rs::gps` types, taken from the same parsed
+/// [`Track`](idl_rs::track_artifact::model::Track) as the scalars.
 #[derive(Debug, Clone)]
 pub struct TrackDetail {
     pub track_id: String,
@@ -251,7 +251,7 @@ pub struct TrackDetail {
     pub reference_polyline: Vec<idl_rs::gps::GpsFix>,
 }
 
-/// A not-found-shaped [`CatalogError`] (ruling R46).
+/// A not-found-shaped [`CatalogError`].
 fn not_found(message: impl Into<String>) -> CatalogError {
     CatalogError { kind: CatalogErrorKind::NotFound, message: message.into() }
 }
@@ -672,9 +672,9 @@ mod tests {
 
     #[test]
     fn list_sessions_corrupt_catalog_file_is_a_sql_error_not_a_not_found_error() {
-        // Arrange — R46: a genuine SQLite failure must stay `Sql` (folds to
-        // `internal` at the IPC boundary), never `NotFound` (which would
-        // point the caller at re-importing rather than `rebuild_catalog`).
+        // Arrange — a genuine SQLite failure must stay `Sql` (folds to
+        // `internal` at the IPC boundary), never `NotFound` (which would point
+        // the caller at re-importing rather than `rebuild_catalog`).
         let root = temp_root();
         std::fs::write(root.join("catalog.sqlite"), b"not a sqlite file").unwrap();
 

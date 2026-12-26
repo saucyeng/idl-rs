@@ -3,8 +3,8 @@
 //! device and a peer successfully synced, cached at
 //! `<data>/workbooks/.sync-base/<workbook_id>.idl1wb` so the next sync has a
 //! three-way merge base instead of only two documents to compare. Excluded
-//! from the manifest walk and from `verify` (C4 §6, ruling R88) — this
-//! module is the only reader/writer of that path.
+//! from the manifest walk and from `verify` (C4 §6) — this module is the only
+//! reader/writer of that path.
 
 use std::path::{Path, PathBuf};
 

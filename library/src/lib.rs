@@ -1,13 +1,13 @@
-//! idl-library — the idl-rs ride library: the on-disk `<data>` directory
-//! that holds every imported session. The content-addressed blob store, the
-//! SQLite catalog (an index, deletable and rebuildable), import and index
-//! jobs, the bike log, the LAN-sync model and `verify`. It depends on the
-//! `idl-rs` engine for parsing, `data.parquet` and `session.json`; the engine
-//! never depends on it (contracts C1 and C4). `std::fs` only: no Tauri, no
-//! async runtime, no network (CLAUDE.md §2).
+//! idl-library — the idl-rs ride library: the on-disk `<data>` directory that
+//! holds every imported session. The content-addressed blob store, the SQLite
+//! catalog (an index, deletable and rebuildable), import and index jobs, the
+//! bike log, the LAN-sync model and `verify`. It depends on the `idl-rs`
+//! engine for parsing, `data.parquet` and `session.json`; the engine never
+//! depends on it (contracts C1 and C4). `std::fs` only: no Tauri, no async
+//! runtime, no network.
 
-/// `<data>/AGENTS.md`, the orientation file an agent reads before it
-/// touches the library (ruling R222 item 4).
+/// `<data>/AGENTS.md`, the orientation file an agent reads before it touches
+/// the library.
 pub mod agents_md;
 pub mod bikelog;
 pub mod blob;

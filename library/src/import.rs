@@ -1,10 +1,10 @@
-//! The `.idl0` import pipeline (blob write → parse → base-channel synthesis
-//! → `data.parquet` → `session.json`), ruling R18: this belongs in core, not
-//! the CLI, so both the CLI and (later) L5's Tauri `import_file` command
-//! share one implementation. Also updates `catalog.sqlite` for this one
-//! session, incrementally, when a catalog already exists (C4 §5's
-//! `index_session`, task L2b T4) — it never creates a catalog itself; a
-//! bare data root stays catalog-less until something rebuilds one.
+//! The `.idl0` import pipeline (blob write → parse → base-channel synthesis →
+//! `data.parquet` → `session.json`): this belongs in core, not the CLI, so
+//! both the CLI and (later) L5's Tauri `import_file` command share one
+//! implementation. Also updates `catalog.sqlite` for this one session,
+//! incrementally, when a catalog already exists (C4 §5's `index_session`, task
+//! L2b T4) — it never creates a catalog itself; a bare data root stays
+//! catalog-less until something rebuilds one.
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -113,7 +113,7 @@ pub enum ImportErrorKind {
     UnknownExtension,
 }
 
-/// Error from [`import_idl0`]. Never `Err(String)` (CLAUDE.md §5).
+/// Error from [`import_idl0`]. Never `Err(String)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImportError {
     pub kind: ImportErrorKind,
@@ -279,8 +279,7 @@ pub fn import_idl0(data_root: &Path, bytes: &[u8]) -> Result<ImportReport, Impor
     Ok(report)
 }
 
-/// Maps `path` into memory read-only and hands the mapped bytes to `f`
-/// (ruling R203.3).
+/// Maps `path` into memory read-only and hands the mapped bytes to `f`.
 ///
 /// An import used to begin with `std::fs::read`, i.e. a heap `Vec<u8>` the
 /// size of the whole `.idl0` file, resident alongside the parsed `Session`
@@ -318,18 +317,17 @@ fn with_mapped_file<T>(path: &Path, f: impl FnOnce(&[u8]) -> Result<T, ImportErr
 }
 
 /// [`import_idl0`] over a file path, reading the log through a memory map
-/// rather than a heap copy (ruling R203.3). The entry point every caller
-/// that starts from a path should use; the `&[u8]` form stays for callers
-/// that already hold a buffer (tests, in-memory fixtures).
+/// rather than a heap copy. The entry point every caller that starts from a
+/// path should use; the `&[u8]` form stays for callers that already hold a
+/// buffer (tests, in-memory fixtures).
 pub fn import_idl0_path(data_root: &Path, path: &Path) -> Result<ImportReport, ImportError> {
     with_mapped_file(path, |bytes| import_idl0(data_root, bytes))
 }
 
-/// [`import_file`] over a file path, reading the source through a memory
-/// map rather than a heap copy (ruling R203.3). `extension` is a lowercase
-/// extension without the dot, exactly as [`import_file`] takes it — it is
-/// not re-derived from `path`, since the caller may have resolved an
-/// explicit importer id instead.
+/// [`import_file`] over a file path, reading the source through a memory map
+/// rather than a heap copy. `extension` is a lowercase extension without the
+/// dot, exactly as [`import_file`] takes it — it is not re-derived from
+/// `path`, since the caller may have resolved an explicit importer id instead.
 pub fn import_file_path(data_root: &Path, extension: &str, path: &Path) -> Result<ImportReport, ImportError> {
     with_mapped_file(path, |bytes| import_file(data_root, extension, bytes))
 }
@@ -468,9 +466,9 @@ fn finish_import(
     let sj_path = data_root.join("sessions").join(&session_id).join("session.json");
     let session_json_created = if !sj_path.is_file() {
         let mut doc = empty_session_json(&session_id);
-        // Stamps the importer's provenance (R194) on a fresh `session.json`
-        // only — an existing file is never overwritten (see this fn's doc
-        // comment), so a user's start always survives re-import.
+        // Stamps the importer's provenance on a fresh `session.json` only — an
+        // existing file is never overwritten (see this fn's doc comment), so a
+        // user's start always survives re-import.
         doc.timestamp_source = Some(session.timestamp_source);
         write_session_json(data_root, &session_id, &doc, None)?;
         true
@@ -478,16 +476,15 @@ fn finish_import(
         false
     };
 
-    // The parsed session is dropped **before** lap indexing, not carried
-    // into it (ruling R211.3). Handing it to `SessionHandle::from_session`
-    // kept every channel of a hundreds-of-MB log resident for the whole
-    // indexing pass, on top of the Arrow batch the write had just built —
-    // one of the two whole-session copies that made a 395 MB import fail to
-    // allocate. Lap indexing reads three GPS columns and a track library;
-    // the lazy handle below decodes exactly those, out of the
-    // `data.parquet` this function has just written (or verified, on
-    // `Skip`), so the samples it indexes are the same samples that are on
-    // disk.
+    // The parsed session is dropped **before** lap indexing, not carried into
+    // it. Handing it to `SessionHandle::from_session` kept every channel of a
+    // hundreds-of-MB log resident for the whole indexing pass, on top of the
+    // Arrow batch the write had just built — one of the two whole-session
+    // copies that made a 395 MB import fail to allocate. Lap indexing reads
+    // three GPS columns and a track library; the lazy handle below decodes
+    // exactly those, out of the `data.parquet` this function has just written
+    // (or verified, on `Skip`), so the samples it indexes are the same samples
+    // that are on disk.
     drop(session);
 
     // Lap indexing, non-fatal: a failure here must not fail the import, and
@@ -525,9 +522,9 @@ fn finish_import(
 /// header names the session ([`blob::find_log_blob_for_session`]) and imports
 /// it again through [`import_idl0_path`], which keeps every field of the
 /// existing `session.json`. An import that never finished, or a sync cut
-/// short, leaves such sessions (TASKS, 2026-11-25). `Io` when the
-/// session has no `session.json`, or no blob names it: an imported GPX, CSV
-/// or FIT session cannot be found this way.
+/// short, leaves such sessions (TASKS). `Io` when the session has no
+/// `session.json`, or no blob names it: an imported GPX, CSV or FIT session
+/// cannot be found this way.
 fn reimport_session_without_data(data_root: &Path, session_id: &str) -> Result<ImportReport, ImportError> {
     let dir = data_root.join("sessions").join(session_id);
     if !dir.join("session.json").is_file() {
@@ -933,7 +930,7 @@ mod tests {
         // Arrange — the catalog's `source_format` CHECK once left out 'idl1',
         // and the rebuild's INSERT OR IGNORE dropped every IDL1 session
         // without a word: each phone import failed with "missing from the
-        // catalog immediately after import" (2026-11-02).
+        // catalog immediately after import".
         let root = temp_root();
         let mut b = idl_rs::parse::idl1::test_builder::Builder::new();
         b.imu_axes(0, 480);
@@ -1410,11 +1407,11 @@ mod tests {
 
     #[test]
     fn import_file_into_a_root_with_an_existing_catalog_indexes_laps_without_a_rebuild() {
-        // Arrange — a catalog already exists (built on the empty tree,
-        // before this session's blob ever existed) so `finish_import`'s
+        // Arrange — a catalog already exists (built on the empty tree, before
+        // this session's blob ever existed) so `finish_import`'s
         // `index_session` call must insert this session's own `blobs` row
-        // itself (ruling R84) rather than rely on a prior `rebuild_catalog`
-        // scan of the CAS.
+        // itself rather than rely on a prior `rebuild_catalog` scan of the
+        // CAS.
         let root = temp_root();
         crate::catalog::rebuild_catalog(&root).unwrap();
         write_track(&root, &circuit_track_fixture("loop-1")).unwrap();
@@ -1451,7 +1448,7 @@ mod tests {
 
     /// Imports `synthetic_idl0_bytes()` into a fresh root and fills every
     /// human-owned `session.json` field a rebuild must survive, including a
-    /// user-supplied start (C1 §6, ruling R194). Returns `(root, session_id)`.
+    /// user-supplied start (C1 §6). Returns `(root, session_id)`.
     fn imported_session_with_human_fields() -> (PathBuf, String) {
         let root = temp_root();
         let report = import_idl0(&root, &synthetic_idl0_bytes()).unwrap();

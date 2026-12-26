@@ -27,7 +27,7 @@ pub enum DerivedStoreErrorKind {
     Schema,
 }
 
-/// Error from the derived-file store. Never `Err(String)` (CLAUDE.md §5).
+/// Error from the derived-file store. Never `Err(String)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DerivedStoreError {
     pub kind: DerivedStoreErrorKind,
