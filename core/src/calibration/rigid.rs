@@ -1,6 +1,7 @@
 //! Rigid-body IMU calibration — two bodies joined by a one-DoF steering hinge.
 //!
-//! Implements `docs/superpowers/specs/2026-09-10-idl1-rigid-body-calibration.md`.
+//! Section numbers in this file are those of idl1-app's
+//! `docs/specs/rigid-body-calibration.md`.
 //! Section references below are to that spec. Pure maths: no I/O, no clock, no
 //! network, `nalgebra` only.
 //!
@@ -30,7 +31,6 @@
 
 use nalgebra::{DMatrix, DVector, Matrix3, SMatrix, SVector, UnitQuaternion, Vector3};
 
-use crate::estimate::noise::ImuNoise;
 
 /// Version of the model this record was produced by (§6). Bump it whenever a
 /// change to the maths would give a different answer for the same input; a
@@ -39,6 +39,20 @@ pub const MODEL_VERSION: u32 = 1;
 
 /// Standard gravity, m/s².
 pub const GRAVITY_M_S2: f64 = 9.80665;
+
+/// Per-axis IMU noise from an Allan-variance characterisation. Each is a random-walk
+/// coefficient `N`: the variance accumulated over time `t` is `N^2 t`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ImuNoise {
+    /// Angle random walk (gyro white noise), rad/√s.
+    pub gyro_arw: f64,
+    /// Velocity random walk (accelerometer white noise), (m/s)/√s.
+    pub accel_vrw: f64,
+    /// Gyro bias random walk, (rad/s)/√s.
+    pub gyro_bias_rw: f64,
+    /// Accelerometer bias random walk, (m/s²)/√s.
+    pub accel_bias_rw: f64,
+}
 
 // ── §3 excitation gates ─────────────────────────────────────────────────
 
@@ -102,7 +116,7 @@ pub enum Body {
 }
 
 impl Body {
-    /// The body `IDL0_SPEC.md` §3.2 puts this IMU index on: `IMU1` is the
+    /// The body this IMU index is mounted on: `IMU1` is the
     /// front-unsprung (fork) sensor, everything else rides the frame.
     pub fn of_imu(imu_index: u8) -> Body {
         if imu_index == 1 {
@@ -137,7 +151,7 @@ pub enum CalibrationSource {
 /// sample grid. Wire units (`g`, `dps`) are converted by the caller.
 #[derive(Debug, Clone)]
 pub struct SensorStream {
-    /// `imu_index` as it appears in the file's records (`IDL0_SPEC.md` §3.2).
+    /// `imu_index` as it appears in the file's records.
     pub imu_index: u8,
     /// Which body this sensor is bolted to.
     pub body: Body,

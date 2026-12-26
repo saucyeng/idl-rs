@@ -10,9 +10,7 @@
 
 /// Equal-width histogram of a channel's samples.
 ///
-/// `counts` are `u32` (not `u64`/`usize`) so the FRB mirror maps to a Dart
-/// `int` rather than `BigInt`; a per-session bin count cannot approach
-/// `u32::MAX` (≈4.3 G) for any realistic log.
+/// `counts` are `u32`: a per-session bin count cannot approach `u32::MAX`.
 pub struct HistogramResult {
     /// Bin boundaries, ascending, length `bins + 1`. Bin `i` spans
     /// `bin_edges[i]..bin_edges[i + 1]`; the last bin is closed on the right so

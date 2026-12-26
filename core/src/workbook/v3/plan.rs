@@ -712,9 +712,7 @@ impl Walk<'_, '_> {
             "butter" => (shapes.get(3).copied().unwrap_or(ValueShape::Scalar), OpAlloc::Filtered),
             "differentiate" | "gradient" | "detrend" | "cumulative_trapezoid" | "cumtrapz" | "declip"
             | "lap_delta_time" | "lap_delta_dist" => (first, OpAlloc::Copied),
-            "wheel_travel" | "wheel_velocity" | "attitude" | "body_accel" | "sector_number" => {
-                (time_base(), OpAlloc::Copied)
-            }
+            "sector_number" => (time_base(), OpAlloc::Copied),
             "current_lap" => (time_base(), OpAlloc::Direct),
             "resample" => (shapes.get(1).copied().unwrap_or(ValueShape::Scalar), OpAlloc::Copied),
             "where" => (widest, OpAlloc::Direct),

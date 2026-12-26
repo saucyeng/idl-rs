@@ -1,5 +1,5 @@
 //! `.idl1` session file parser (DRAFT spec 2026-10-15,
-//! `docs/superpowers/specs/2026-10-15-idl1-file-format-DRAFT.md`).
+//! `docs/specs/idl1-file-format.md`).
 //!
 //! IDL1 hardware's own format, separate from `.idl0` (Isaac, 2026-10-15).
 //! Records keep `.idl0`'s `[type:u8][len:u16][payload]` framing, so unknown

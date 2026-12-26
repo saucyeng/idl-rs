@@ -1,4 +1,4 @@
-//! App-wide settings persistence (port of `app_settings.dart`) — reuses
+//! App-wide settings persistence — reuses
 //! `app_config_dir()/settings.json`, the bootstrap file contract C4 §1
 //! already fixes for `data_dir` (and, per lead ruling R15, `rider_name` /
 //! `unit_system` too), rather than a second settings file. This module

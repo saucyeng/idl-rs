@@ -10,7 +10,8 @@
 //! stdout under `--format json` (text stays the default) and an error envelope
 //! on stdout on failure; bulk commands (`export`, `math`, `fit`, `recover`,
 //! `scan`) write their raw artifact on success and an error envelope to stderr
-//! on failure. See `docs/IDL0_SPEC.md` (CLI section) for the contract.
+//! on failure. The contract is
+//! `docs/CLI-REFERENCE.md`.
 
 mod docs_cmd;
 mod envelope;
@@ -31,13 +32,10 @@ use serde_json::{json, Value};
 use idl_rs::export::{self, ExportFormat, ExportOptions, FitLap, FitPart, FitSport};
 use idl_rs::fft::{Averaging, Detrend, FftWindow, Scaling};
 use idl_rs::laps::model::Lap;
-use idl_rs::math::MathLapContext;
 use idl_rs::session::handle::{ChannelMeta, SessionHandle, SessionMeta};
-use idl_rs::session::Channel;
 use idl_library::lap_index::{self, LapIndexErrorKind};
 use idl_rs::track_artifact::{self, Track};
 use idl_rs::tracks::{detect_visits, VisitParams, VisitWindow};
-use idl_rs::workbook::{self, ApplyReport};
 
 use envelope::{emit_bulk, emit_structured, CliError, ErrorKind, Structured, Warning};
 
@@ -84,28 +82,6 @@ enum Command {
         #[arg(long = "channel")]
         channels: Vec<String>,
     },
-    /// Evaluate a workbook's math channels against a session and export the
-    /// derived results (CSV/JSON). Lap-aware channels are skipped until lap
-    /// detection lands (Phase 4).
-    Math {
-        /// Path to an `.idl0` log file.
-        file: PathBuf,
-        /// Path to an `.idl0wb` workbook file.
-        #[arg(long)]
-        workbook: PathBuf,
-        /// Output file. Format inferred from extension (.csv/.json) unless --format is given.
-        #[arg(short, long)]
-        output: Option<PathBuf>,
-        /// Output format; overrides extension inference. Defaults to CSV on stdout.
-        #[arg(long, value_enum)]
-        format: Option<FormatArg>,
-        /// Also export base + synthesized channels (default: derived only).
-        #[arg(long)]
-        include_base: bool,
-        /// Channel id to include (repeatable). Default: all in the result set.
-        #[arg(long = "channel")]
-        channels: Vec<String>,
-    },
     /// Detect laps for a track over a session and print the lap table.
     Laps {
         /// Path to an `.idl0` log file.
@@ -119,8 +95,7 @@ enum Command {
     },
     /// Compute the Welch spectrum of one channel (optionally windowed by
     /// `--from` / `--to`) and emit frequency+magnitude pairs. Wraps
-    /// `welch_channel` / `welch_channel_windowed` in the engine; the FFT input
-    /// never crosses FFI — only the `WelchResult` does.
+    /// `welch_channel` / `welch_channel_windowed` in the engine.
     Fft {
         /// Path to an `.idl0` log file.
         file: PathBuf,
@@ -159,7 +134,7 @@ enum Command {
     /// Compute the time×frequency spectrogram of one channel and emit the
     /// flat power matrix. Slices by `--from` / `--to` (required for a useful
     /// heatmap — defaults to the whole session when omitted). Wraps
-    /// `spectrogram_channel` in the engine; samples never cross FFI.
+    /// `spectrogram_channel` in the engine.
     Spectrogram {
         /// Path to an `.idl0` log file.
         file: PathBuf,
@@ -480,24 +455,6 @@ fn main() -> ExitCode {
         } => emit_bulk(
             "export",
             cmd_export(&file, output.as_deref(), format, channels),
-        ),
-        Command::Math {
-            file,
-            workbook,
-            output,
-            format,
-            include_base,
-            channels,
-        } => emit_bulk(
-            "math",
-            cmd_math(
-                &file,
-                &workbook,
-                output.as_deref(),
-                format,
-                include_base,
-                channels,
-            ),
         ),
         Command::Fit {
             files,
@@ -895,42 +852,6 @@ fn cmd_export(
     Ok(())
 }
 
-/// `math` — evaluate a workbook's math channels and export the results.
-fn cmd_math(
-    file: &Path,
-    wb_path: &Path,
-    output: Option<&Path>,
-    format: Option<FormatArg>,
-    include_base: bool,
-    channels: Vec<String>,
-) -> Result<(), CliError> {
-    let handle = load(file)?;
-    let wb = workbook::read_workbook(wb_path)?;
-    let report = workbook::apply_workbook(&handle, &wb, &MathLapContext::empty());
-    report_outcomes(&report);
-    let ok_count = report.results.iter().filter(|r| r.error.is_none()).count();
-    if ok_count == 0 {
-        // Every channel failed to evaluate. Per-channel detail stayed on stderr
-        // (§6 known limitation: bulk commands have no success envelope).
-        return Err(CliError::new(
-            ErrorKind::Eval,
-            "no math channels evaluated (see per-channel messages above)",
-        ));
-    }
-    let meta = handle.metadata();
-    let syn: Vec<String> = if include_base {
-        handle.synthesized_channel_ids().to_vec()
-    } else {
-        Vec::new()
-    };
-    let export_channels = assemble_export_channels(report, &handle, include_base);
-    let fmt = resolve_format(format, output)?;
-    let options = ExportOptions { channels };
-    write_math_sink(&meta, &syn, &export_channels, output, fmt, &options)?;
-    warn_if_truncated(&handle.metadata());
-    Ok(())
-}
-
 /// `fit` — convert one or more sessions to a single Garmin FIT activity file.
 fn cmd_fit(
     files: &[PathBuf],
@@ -1084,72 +1005,6 @@ fn print_visits(windows: &[VisitWindow], name_of: &dyn Fn(&str) -> String) {
     }
 }
 
-/// Assemble the export channel set: derived channels (always), preceded by the
-/// handle's base + synthesized channels when `include_base` is set. Owned — the
-/// CLI is a one-shot tool, so cloning base channels is acceptable (D8's no-copy
-/// rule governs the FFI bridge, not the CLI).
-fn assemble_export_channels(
-    report: ApplyReport,
-    handle: &SessionHandle,
-    include_base: bool,
-) -> Vec<Channel> {
-    let mut channels = Vec::new();
-    if include_base {
-        channels.extend(handle.channel_data().iter().cloned());
-    }
-    channels.extend(report.evaluated);
-    channels
-}
-
-/// Print one stderr line per channel outcome. Data goes to the output sink; this
-/// keeps diagnostics off it.
-fn report_outcomes(report: &ApplyReport) {
-    use idl_rs::math::MathEvalErrorKind;
-    for r in &report.results {
-        match &r.error {
-            None => eprintln!("ok       {}", r.name),
-            Some(e) if matches!(e.kind, MathEvalErrorKind::NoLapContext) => {
-                eprintln!("skipped  {} (requires lap context — Phase 4)", r.name)
-            }
-            Some(e) => eprintln!("error    {} ({})", r.name, e.message),
-        }
-    }
-}
-
-/// Write the assembled channels to a file or stdout via `export::write_channels`.
-fn write_math_sink(
-    meta: &SessionMeta,
-    synthesized_ids: &[String],
-    channels: &[Channel],
-    output: Option<&Path>,
-    fmt: ExportFormat,
-    options: &ExportOptions,
-) -> Result<(), CliError> {
-    let result = match output {
-        Some(path) => {
-            let file = File::create(path)
-                .map_err(|e| CliError::io(format!("cannot write {}: {e}", path.display())))?;
-            let mut w = BufWriter::new(file);
-            let r = export::write_channels(meta, synthesized_ids, channels, &mut w, fmt, options);
-            w.flush()
-                .map_err(|e| CliError::io(format!("cannot write {}: {e}", path.display())))?;
-            r
-        }
-        None => {
-            let stdout = io::stdout();
-            let mut w = stdout.lock();
-            export::write_channels(meta, synthesized_ids, channels, &mut w, fmt, options)
-        }
-    };
-    result.map_err(|e| match e {
-        export::ExportError::UnknownChannel(name) => {
-            let available: Vec<String> = channels.iter().map(|c| c.channel_id.clone()).collect();
-            CliError::unknown_channel(&name, &available)
-        }
-        other => CliError::from(other),
-    })
-}
-
 fn load(path: &Path) -> Result<SessionHandle, CliError> {
     let path_str = path
         .to_str()
@@ -1294,7 +1149,6 @@ fn display_or_dash(s: &str) -> &str {
 mod tests {
     use super::*;
     use idl_rs::session::handle::{ChannelInput, SessionMetaInput};
-    use idl_rs::workbook::ChannelApplyResult;
 
     /// Synthetic uniform `t_us` at `rate_hz` for `len` samples — matches
     /// `Channel::from_f64`'s own formula (`core/src/session/handle.rs`'s
@@ -1312,19 +1166,6 @@ mod tests {
             timestamp_utc_ms: 0,
             config_checksum: None,
         }
-    }
-
-    fn test_handle() -> SessionHandle {
-        SessionHandle::from_channels(
-            test_meta(),
-            vec![ChannelInput {
-                channel_id: "X".to_string(),
-                sample_rate_hz: 10.0,
-                t_us: uniform_t_us(10.0, 2),
-                samples: vec![1.0, 2.0],
-                source_kind: "x".to_string(),
-            }],
-        )
     }
 
     /// Build a handle with a named channel at `rate_hz` filled with `samples`.
@@ -1531,44 +1372,6 @@ mod tests {
             Scaling::Magnitude
         ));
         assert!(matches!(ScalingArg::Density.to_engine(), Scaling::Density));
-    }
-
-    fn derived_report() -> ApplyReport {
-        ApplyReport {
-            results: vec![ChannelApplyResult {
-                name: "D".to_string(),
-                error: None,
-            }],
-            evaluated: vec![Channel::from_f64("D", 10.0, vec![2.0, 4.0])],
-        }
-    }
-
-    #[test]
-    fn assemble_derived_only_excludes_base_channels() {
-        // Arrange
-        let h = test_handle();
-
-        // Act
-        let chans = assemble_export_channels(derived_report(), &h, false);
-
-        // Assert — only the derived channel "D"; no "X" or synthesized "Time".
-        let ids: Vec<&str> = chans.iter().map(|c| c.channel_id.as_str()).collect();
-        assert_eq!(ids, vec!["D"]);
-    }
-
-    #[test]
-    fn assemble_include_base_prepends_base_and_synth() {
-        // Arrange
-        let h = test_handle();
-
-        // Act
-        let chans = assemble_export_channels(derived_report(), &h, true);
-
-        // Assert — base "X" and synthesized "Time" present, plus derived "D" last.
-        let ids: Vec<&str> = chans.iter().map(|c| c.channel_id.as_str()).collect();
-        assert!(ids.contains(&"X"));
-        assert!(ids.contains(&"Time"));
-        assert_eq!(ids.last(), Some(&"D"));
     }
 
     #[test]

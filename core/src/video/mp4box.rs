@@ -2,7 +2,7 @@
 //! the `gpmd` (GPMF) track's sample payloads with video-relative
 //! timestamps, `mvhd` creation time, and the video track's
 //! width/height/fps/duration/codec. No ffmpeg; every read is
-//! bounds-checked. See IDL0_SPEC §33.3 and video spec §4.2.
+//! bounds-checked.
 //!
 //! Seek-based (video spec §4.2 change 1): a GoPro chapter is up to about
 //! 4 GB, so the file is never read whole. The top-level boxes are walked by

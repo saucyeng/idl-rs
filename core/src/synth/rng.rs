@@ -66,7 +66,7 @@ impl Pcg32 {
     }
 }
 
-/// CRC-32/ISO-HDLC (zlib/PKZIP/gzip), the variant `docs/IDL0_SPEC.md` §5.1
+/// CRC-32/ISO-HDLC (zlib/PKZIP/gzip), the variant `docs/LOGGER_SPEC.md` §5.1
 /// specifies for the header's config checksum: reflected polynomial
 /// `0xEDB88320`, init and final XOR `0xFFFFFFFF`.
 ///

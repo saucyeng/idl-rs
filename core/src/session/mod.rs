@@ -1,10 +1,4 @@
 //! Parser-output data model for `.idl0` sessions.
-//!
-//! Mirrors the fields the Dart `BinaryParser` produces (see
-//! `app/lib/data/session_model.dart` `Session` / `ChannelData`). Only the
-//! parser-populated fields are modelled here — `bikeProfileSnapshot` and `laps`
-//! in the Dart `Session` come from the `.idl0w` workspace, not the parser, and
-//! are out of scope for the engine's parse output (roadmap Phase 5).
 
 pub mod column;
 pub mod filename;
@@ -13,7 +7,6 @@ pub mod samples;
 pub mod seam_correction;
 pub mod summary;
 pub mod synthesis;
-pub mod time_map;
 
 pub use column::RawColumn;
 pub use samples::ChannelSamples;
@@ -25,7 +18,6 @@ use serde::{Deserialize, Serialize};
 
 /// Errors raised while parsing an `.idl0` binary log.
 ///
-/// Mirrors the Dart exception hierarchy in `app/lib/data/exceptions.dart`.
 /// [`ParseError::TruncatedRecord`] is *recoverable*: the parser returns the
 /// data read before the truncation point in [`ParseResult::session`] and
 /// surfaces the error via [`ParseResult::truncation_warning`] rather than
@@ -57,7 +49,7 @@ impl fmt::Display for ParseError {
 
 impl std::error::Error for ParseError {}
 
-/// A channel declared in the file header registry. See IDL0_SPEC §5.2.
+/// A channel declared in the file header registry.
 ///
 /// v2 files (32-byte entries) have `scale` `1.0` and `offset` `0.0` by
 /// convention — those fields are not on the wire and are filled in by the v2
@@ -249,7 +241,7 @@ impl Channel {
     ///
     /// **Scoped, documented exception to C1 §3.5 invariant 4:** this
     /// constructor is for the interior-mutable derived-channel store
-    /// (`SessionHandle`'s math-output and lap-slice entries) and test
+    /// (`SessionHandle`'s derived entries) and test
     /// fixtures — ephemeral, in-process channels that are never written to
     /// `data.parquet` and are not subject to the *imported/canonical-file*
     /// time invariant, which governs what a session's *persisted* channels
@@ -257,9 +249,7 @@ impl Channel {
     /// pointwise from a real channel should prefer
     /// [`Channel::from_f64_with_times`] with the source's own `t_us` so its
     /// samples stay aligned to real recorded time; `from_f64` remains for
-    /// callers (today: `SessionHandle::store_math`'s legacy call sites,
-    /// synthesized test channels) where no source `t_us` is at hand. See
-    /// this plan's Open questions for the reasoning.
+    /// callers where no source `t_us` is at hand.
     pub fn from_f64(channel_id: impl Into<String>, nominal_rate_hz: f64, samples: Vec<f64>) -> Self {
         let t_us = if nominal_rate_hz > 0.0 {
             (0..samples.len())

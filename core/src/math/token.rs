@@ -1,6 +1,5 @@
 //! Tokenizer for the math-channel expression grammar.
 //!
-//! Ported verbatim from the Dart `_tokenize` (`math_channel_evaluator.dart`).
 //! The `[ChannelName]` form is captured as three tokens — `LBracket`, a single
 //! `Ident` holding the *entire* bracketed name verbatim (names may contain
 //! spaces and digit-leading segments), and `RBracket` — so the parser's
@@ -8,7 +7,7 @@
 
 use crate::math::{MathEvalError, MathEvalErrorKind};
 
-/// Token kinds. Mirrors the Dart `_TT` enum.
+/// Token kinds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TokenKind {
     Number,

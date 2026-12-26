@@ -185,7 +185,7 @@ Calls `calibration::rigid::calibrate`; `--json` emits `CalibrationReport`.
 
 ### `idl-rs session estimate-physics <id>`
 
-Estimate travel, steer, fork bending and flex with the physics model (no drift: travel is seen through the pods' lever arms); fits the bike's geometry the first time and writes the channels to the session's derived files.
+Estimate travel, steer, fork bending and flex with the physics model (no drift: travel is seen through the pods' lever arms), and with GPS lean, pitch, heading, course, slip, speed, acceleration and understeer; fits the bike's geometry the first time and writes the channels to the session's derived files.
 
 | Argument | Type | Required | Meaning |
 | --- | --- | --- | --- |
@@ -199,7 +199,6 @@ Estimate travel, steer, fork bending and flex with the physics model (no drift: 
 | `--threads` | integer | Worker threads; default every core but two (at most 4 on a phone) |
 | `--from-ms` | integer | Only from here, ms from the session's first sample (with `--to-ms`): less memory, and a first fit uses windows inside it |
 | `--to-ms` | integer | Only to here, ms from the session's first sample |
-| `--nav` | switch | Estimate the bike's attitude and velocity too (roll, pitch, heading, course, slip, speed, body accel; reads GPS). Experimental: being checked against the old estimator |
 | `--forces` | switch | Run the force model too: tyre loads and deflections, fork and shock forces, the rider's force and moment on the bike (`Physics ... (N)` channels); the dampers and the rider's springs are identified on a few windows first and printed. Needs the bike's linkage with shock eyes, masses and pressures. Experimental |
 | `--params` | text | Bike parameters for this run only, never saved: `key=value` pairs separated by commas (e.g. `fork.psi=75,shock.psi=220`), on top of the bike's at the ride's date |
 | `--data-dir` | path | Data directory root (contract C4 §1's <data>); defaults to $IDL1_DATA_DIR |
@@ -234,7 +233,7 @@ Parse a workbook and report every structural problem.
 
 | Argument | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `file` | path | yes | Path to an `.idl0wb` workbook |
+| `file` | path | yes | Path to an `.idl1wb` workbook |
 
 | Flag | Value | Meaning |
 | --- | --- | --- |
@@ -252,7 +251,7 @@ List a workbook's cells in document order.
 
 | Argument | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `file` | path | yes | Path to an `.idl0wb` workbook |
+| `file` | path | yes | Path to an `.idl1wb` workbook |
 
 | Flag | Value | Meaning |
 | --- | --- | --- |
@@ -267,7 +266,7 @@ Evaluate a workbook against a session, or its session tables over its `sessions`
 
 | Argument | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `file` | path | yes | Path to an `.idl0wb` workbook |
+| `file` | path | yes | Path to an `.idl1wb` workbook |
 
 | Flag | Value | Meaning |
 | --- | --- | --- |
@@ -287,7 +286,7 @@ Print one cell's evaluated series or table.
 
 | Argument | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `file` | path | yes | Path to an `.idl0wb` workbook |
+| `file` | path | yes | Path to an `.idl1wb` workbook |
 | `cell` | text | yes | Cell id, as `workbook cells` prints it |
 
 | Flag | Value | Meaning |
@@ -309,7 +308,7 @@ Write a workbook out as Markdown or as evaluated JSON.
 
 | Argument | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `file` | path | yes | Path to an `.idl0wb` workbook |
+| `file` | path | yes | Path to an `.idl1wb` workbook |
 
 | Flag | Value | Meaning |
 | --- | --- | --- |
@@ -441,7 +440,7 @@ Fit a bike's IMU calibration from its recordings and save it in the bike's file;
 | `--fork-to-ms` | integer | End of that part |
 | `--steer-from-ms` | integer | Start of the window with the frame still and the bars swung |
 | `--steer-to-ms` | integer | End of that window |
-| `--forward-from` | text | Session id of a ride: set the newest calibration's forward and steering zero so that ride's straight-line riding reads zero slip and zero steer, instead of fitting a new calibration |
+| `--forward-from` | text | Session id of a ride solved (`session estimate-physics`) with the newest calibration: set that calibration's forward and steering zero so that ride's straight-line riding reads zero slip and zero steer, instead of fitting a new calibration |
 | `--wheelbase-mm` | integer | Set the newest calibration's wheelbase (suspension topped out), mm, instead of fitting a new calibration; the understeer outputs need it |
 | `--note` | text | Free text kept with the calibration |
 | `--delete` | text | Remove this calibration id instead of fitting one |

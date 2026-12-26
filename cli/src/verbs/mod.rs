@@ -456,7 +456,7 @@ mod tests {
 
         // Act
         let parsed =
-            tree.try_get_matches_from(["idl-rs", "workbook", "new", "wb.idl0wb", "--template", "racecar"]);
+            tree.try_get_matches_from(["idl-rs", "workbook", "new", "wb.idl1wb", "--template", "racecar"]);
 
         // Assert
         assert!(parsed.is_err());
@@ -468,7 +468,7 @@ mod tests {
         let tree = tree();
 
         // Act
-        let parsed = tree.try_get_matches_from(["idl-rs", "workbook", "new", "wb.idl0wb"]).unwrap();
+        let parsed = tree.try_get_matches_from(["idl-rs", "workbook", "new", "wb.idl1wb"]).unwrap();
 
         // Assert
         let (_, m) = parsed.subcommand().unwrap();

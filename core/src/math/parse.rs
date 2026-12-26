@@ -1,7 +1,6 @@
 //! Recursive-descent parser producing an [`Ast`].
 //!
-//! Precedence ladder mirrors the Dart evaluator's parse functions
-//! (`math_channel_evaluator.dart` `_parseOr`..`_parsePrimary`):
+//! Precedence ladder:
 //! `or → and → comparison → additive → multiplicative → unary → primary`.
 //! Operator semantics (elementwise application, division-by-zero, truthiness)
 //! are NOT here — they live in `eval.rs`. This module only shapes the tree.
@@ -76,8 +75,7 @@ fn parse_err(msg: impl Into<String>) -> MathEvalError {
 
 /// Universal scalar constants usable as bare identifiers in any expression
 /// (e.g. `[IMU1_AccelZ] * g`, `2 * pi * [Freq]`). They are not stored anywhere
-/// — they resolve to a literal at parse time and are always available, so they
-/// travel with a portable `.idl0wb`. Channel references are always bracketed
+/// — they resolve to a literal at parse time. Channel references are always bracketed
 /// (`[g]`), so a bare `g` is unambiguously the constant.
 ///
 /// `g` is standard gravity in m/s²; `pi` / `tau` / `e` are the math
@@ -563,13 +561,13 @@ mod tests {
 
     #[test]
     fn parse_trailing_token_after_expression_is_error() {
-        // Arrange / Act / Assert — mirrors Dart "Unexpected token after expression end".
+        // Arrange / Act / Assert
         assert_eq!(parse("1 2").unwrap_err().kind, MathEvalErrorKind::Parse);
     }
 
     #[test]
     fn parse_bare_identifier_without_call_is_error() {
-        // Arrange / Act / Assert — Dart hints "did you mean [name]?".
+        // Arrange / Act / Assert
         let err = parse("Speed").unwrap_err();
         assert_eq!(err.kind, MathEvalErrorKind::Parse);
         assert!(err.message.contains("Speed"));

@@ -386,7 +386,7 @@ const WORKBOOK_FILE_ARG: Arg = Arg {
     required: true,
     repeatable: false,
     choices: &[],
-    help: "Path to an `.idl0wb` workbook",
+    help: "Path to an `.idl1wb` workbook",
 };
 
 /// `--session`, where a workbook command needs data to evaluate against.
@@ -719,13 +719,12 @@ pub const COMMANDS: &[CommandRow] = &[
             Flag::value("threads", ValueKind::Integer, "Worker threads; default every core but two (at most 4 on a phone)"),
             Flag::value("from-ms", ValueKind::Integer, "Only from here, ms from the session's first sample (with `--to-ms`): less memory, and a first fit uses windows inside it"),
             Flag::value("to-ms", ValueKind::Integer, "Only to here, ms from the session's first sample"),
-            Flag::switch("nav", "Estimate the bike's attitude and velocity too (roll, pitch, heading, course, slip, speed, body accel; reads GPS). Experimental: being checked against the old estimator"),
             Flag::switch("forces", "Run the force model too: tyre loads and deflections, fork and shock forces, the rider's force and moment on the bike (`Physics ... (N)` channels); the dampers and the rider's springs are identified on a few windows first and printed. Needs the bike's linkage with shock eyes, masses and pressures. Experimental"),
             Flag::value("params", ValueKind::Text, "Bike parameters for this run only, never saved: `key=value` pairs separated by commas (e.g. `fork.psi=75,shock.psi=220`), on top of the bike's at the ride's date"),
         ],
         core_fn: "idl_library::physics::estimate_physics",
         json_shape: Some("PhysicsReport"),
-        help: "Estimate travel, steer, fork bending and flex with the physics model (no drift: travel is seen through the pods' lever arms); fits the bike's geometry the first time and writes the channels to the session's derived files",
+        help: "Estimate travel, steer, fork bending and flex with the physics model (no drift: travel is seen through the pods' lever arms), and with GPS lean, pitch, heading, course, slip, speed, acceleration and understeer; fits the bike's geometry the first time and writes the channels to the session's derived files",
         tier: Tier::Occasional,
         status: Status::Current,
         data_dir: true,
@@ -977,7 +976,7 @@ pub const COMMANDS: &[CommandRow] = &[
             Flag::value("fork-to-ms", ValueKind::Integer, "End of that part"),
             Flag::value("steer-from-ms", ValueKind::Integer, "Start of the window with the frame still and the bars swung"),
             Flag::value("steer-to-ms", ValueKind::Integer, "End of that window"),
-            Flag::value("forward-from", ValueKind::Text, "Session id of a ride: set the newest calibration's forward and steering zero so that ride's straight-line riding reads zero slip and zero steer, instead of fitting a new calibration"),
+            Flag::value("forward-from", ValueKind::Text, "Session id of a ride solved (`session estimate-physics`) with the newest calibration: set that calibration's forward and steering zero so that ride's straight-line riding reads zero slip and zero steer, instead of fitting a new calibration"),
             Flag::value("wheelbase-mm", ValueKind::Integer, "Set the newest calibration's wheelbase (suspension topped out), mm, instead of fitting a new calibration; the understeer outputs need it"),
             Flag::value("note", ValueKind::Text, "Free text kept with the calibration"),
             Flag::value("delete", ValueKind::Text, "Remove this calibration id instead of fitting one"),

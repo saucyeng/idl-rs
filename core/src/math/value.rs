@@ -1,5 +1,4 @@
-//! Math-expression value types. Mirrors the Dart `_Value` hierarchy
-//! (`app/lib/data/math_channel_evaluator.dart` — `_Channel`/`_Scalar`/`_StringVal`).
+//! Math-expression value types.
 
 use std::sync::Arc;
 

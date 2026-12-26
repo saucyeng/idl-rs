@@ -1,5 +1,5 @@
 //! A linked video's own motion: sync by it, and keep it as channels of the
-//! ride (camera IMU spec, `docs/superpowers/specs/2026-11-23-idl1-camera-imu-DRAFT.md`).
+//! ride.
 //!
 //! The camera's `ACCL`, `GYRO` and `GRAV` (GPMF, [`parse_camera_imu`]) are
 //! written to `sessions/<id>/derived/<hash>.parquet` with `derived_kind`

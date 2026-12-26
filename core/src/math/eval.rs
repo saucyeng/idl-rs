@@ -1,6 +1,5 @@
 //! Evaluator: walks an [`Ast`] against a [`ChannelLookup`] and a
-//! [`MathLapContext`], producing a [`Value`]. Operator and function semantics
-//! are ported from the Dart `_Evaluator` (`math_channel_evaluator.dart`).
+//! [`MathLapContext`], producing a [`Value`].
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -40,15 +39,6 @@ pub trait ChannelLookup {
     /// the most samples — used to synthesize a time base when no explicit
     /// `Time` channel is in scope. Default `None` (callers fall back to an
     /// empty 10 Hz base). `SessionHandle` overrides this (Task A11).
-    /// Resolve a channel produced by the offline suspension/attitude estimator
-    /// by its canonical stored name. Implementations that can drive the
-    /// estimator run it **once** and cache every output; the rest return
-    /// `None`. Default `None` — test doubles and non-session lookups have no
-    /// estimator. `SessionHandle` overrides this.
-    fn estimator_channel(&self, _channel_id: &str) -> Option<LookupChannel> {
-        None
-    }
-
     fn best_time_base_dims(&self) -> Option<(usize, f64)> {
         None
     }
@@ -144,12 +134,6 @@ impl ChannelLookup for MemoLookup<'_> {
         self.inner.best_time_base_dims()
     }
 
-    // Not memoized: the inner lookup already caches the estimator's outputs in
-    // the session's derived store, so a second call is a store read either way.
-    fn estimator_channel(&self, channel_id: &str) -> Option<LookupChannel> {
-        self.inner.estimator_channel(channel_id)
-    }
-
     fn lookup_cell(&self, name: &str) -> Option<f64> {
         self.inner.lookup_cell(name)
     }
@@ -173,7 +157,7 @@ pub struct MathOverlay {
     /// Overlay lap window in raw epoch ms (selects overlay GPS samples).
     pub lap_start_ms: f64,
     pub lap_end_ms: f64,
-    /// Overlay lap start in uniform-time seconds (pre-converted Dart-side).
+    /// Overlay lap start in uniform-time seconds.
     pub lap_start_uniform_sec: f64,
 }
 
@@ -229,8 +213,8 @@ pub struct LapSpan {
 }
 
 /// Injected lap/overlay state for the lap-aware and variance functions.
-/// Bounds and sectors are session-relative seconds (the Dart side converts
-/// epoch-ms → uniform-time before constructing this). `overlay` carries the
+/// Bounds and sectors are session-relative seconds (the caller converts
+/// epoch-ms). `overlay` carries the
 /// second-handle data used by `variance_*`. These bounds stay a seconds view
 /// (kept for the estimator/lap-window math, L3-R15) — new code that needs a
 /// channel's own per-sample time reads [`LookupChannel::t_us`] instead.
@@ -330,7 +314,7 @@ impl MathLapContext {
 }
 
 /// Output of a top-level evaluation: a sample buffer + rate. A scalar result
-/// is a one-sample, rate-0 channel (matching the Dart public API).
+/// is a one-sample, rate-0 channel.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EvalOutput {
     pub samples: Vec<f64>,
@@ -509,10 +493,8 @@ pub fn eval_with(
                 channel_id: Some(name.clone()),
                 t_us: ch.t_us,
                 // Every channel reachable through a `[Name]` lookup is on the
-                // time axis: session channels are recorded against `t_us`, and
-                // `resolve_dependencies` refuses to store a lap-shaped math
-                // definition into the handle precisely so a `[lap]` value can
-                // never re-enter evaluation wearing a time axis.
+                // time axis: session and solver channels are both recorded
+                // against `t_us`.
                 axis: ValueAxis::Time,
             }))
         }
@@ -606,12 +588,11 @@ fn no_zero_divisor(divisors: &[f64]) -> Result<(), MathEvalError> {
 }
 
 /// Element-wise binary op over channel×channel / channel×scalar /
-/// scalar×channel / scalar×scalar. Mirrors Dart `_elemwiseOp`: channel×channel
+/// scalar×channel / scalar×scalar. Channel×channel
 /// requires equal rate AND length.
 ///
 /// `op` cannot fail, and the loops run over slices with no index, so the
-/// compiler vectorises them for any `op` it can (idl1-app's
-/// `docs/superpowers/specs/2026-12-20-idl1-engine-benchmarks-DRAFT.md` §5). An
+/// compiler vectorises them for any `op` it can. An
 /// operation that rejects some operands checks them first: [`elemwise_checked`].
 pub(crate) fn elemwise(
     left: Value,
@@ -695,8 +676,7 @@ fn elemwise_checked(
 /// Every builtin that pairs two channels positionally goes through here, so
 /// the author reads one wording for one mistake — arithmetic and `where`
 /// answer a mixed-rate pair with the same typed error, rather than one of
-/// them indexing the shorter operand out of bounds (P0-3,
-/// `docs/superpowers/specs/2026-09-19-idl1-first-real-workbook-gaps-DRAFT.md`).
+/// them indexing the shorter operand out of bounds.
 pub(super) fn require_same_shape(
     op_name: &str,
     a: &ChannelValue,
@@ -968,7 +948,7 @@ pub(super) fn resample_onto(x: &ChannelValue, onto: &ChannelValue) -> Result<Val
     }))
 }
 
-/// Applies `f` element-wise to a scalar or channel. Mirrors Dart `_mapValue`.
+/// Applies `f` element-wise to a scalar or channel.
 pub(crate) fn map_value(v: Value, f: impl Fn(f64) -> f64) -> Result<Value, MathEvalError> {
     match v {
         Value::Scalar(x) => Ok(Value::Scalar(f(x))),
@@ -1085,39 +1065,6 @@ pub(super) fn require_string<'a>(v: &'a Value, ctx: &str) -> Result<&'a str, Mat
         other => Err(err(
             MathEvalErrorKind::Type,
             format!("{ctx}: expected string argument, got {}", type_name(other)),
-        )),
-    }
-}
-
-/// Map an estimator-backed function call onto its canonical stored channel
-/// name. Errors list the accepted arguments so a typo says what to type.
-pub(crate) fn estimator_channel_id(name: &str, arg: &str) -> Result<&'static str, MathEvalError> {
-    let expected = match name {
-        "wheel_travel" | "wheel_velocity" => "\"front\" or \"rear\"",
-        "attitude" => "\"roll\", \"pitch\", \"heading\", \"heading_sigma\", \"course\", \"slip\", \"slip_sigma\", \"steer\", \"steer_sigma\", \"steer_needed\" or \"understeer\"",
-        _ => "\"long\" or \"lat\"",
-    };
-    match (name, arg) {
-        ("wheel_travel", "front") => Ok("Front travel (mm)"),
-        ("wheel_travel", "rear") => Ok("Rear travel (mm)"),
-        ("wheel_velocity", "front") => Ok("Front velocity (mm/s)"),
-        ("wheel_velocity", "rear") => Ok("Rear velocity (mm/s)"),
-        ("attitude", "roll") => Ok("IEKF roll (deg)"),
-        ("attitude", "pitch") => Ok("IEKF pitch (deg)"),
-        ("attitude", "heading") => Ok("IEKF heading (deg)"),
-        ("attitude", "heading_sigma") => Ok("Heading uncertainty (deg)"),
-        ("attitude", "course") => Ok("IEKF course (deg)"),
-        ("attitude", "slip") => Ok("IEKF slip (deg)"),
-        ("attitude", "slip_sigma") => Ok("Slip uncertainty (deg)"),
-        ("attitude", "steer") => Ok("Steer (deg)"),
-        ("attitude", "steer_sigma") => Ok("Steer uncertainty (deg)"),
-        ("attitude", "steer_needed") => Ok("Steer needed (deg)"),
-        ("attitude", "understeer") => Ok("Understeer (deg)"),
-        ("body_accel", "long") => Ok("Longitudinal accel (g)"),
-        ("body_accel", "lat") => Ok("Lateral accel (g)"),
-        _ => Err(err(
-            MathEvalErrorKind::Runtime,
-            format!("{name}: unknown argument \"{arg}\"; expected {expected}"),
         )),
     }
 }
@@ -1243,8 +1190,8 @@ pub(super) fn collect_fallible<E>(n: usize, mut f: impl FnMut(usize) -> Result<f
 // Like require_channel but also demands a direct-reference channel_id (variance
 // needs it to find the same-named overlay channel), plus the channel's t_us —
 // variance_time/variance_dist's result aligns to the main channel's axis
-// (G5.7). Returns (samples, rate, t_us, id). Mirrors the Dart "argument must
-// be a direct channel reference" guard.
+// (G5.7). Returns (samples, rate, t_us, id). The argument must
+// be a direct channel reference.
 pub(super) fn require_ref_channel(v: &Value, ctx: &str) -> Result<(Arc<[f64]>, f64, Arc<[i64]>, String), MathEvalError> {
     match v {
         Value::Channel(c) => match &c.channel_id {
@@ -1460,7 +1407,7 @@ pub(super) fn mean_across_overlays(series: &[Vec<f64>]) -> Vec<f64> {
 // `(len, rate)`: consumers compute `i as f64 / rate` at the point of use, so
 // `Time` is never widened just to read its dims. Prefers an explicit `Time`
 // channel's dims; else the highest-rate channel's dims; else an empty 10 Hz
-// base. Mirrors Dart `_resolveTimeBase`.
+// base.
 // TODO(idl0): `Time`'s real per-sample values are `t_us[i] / 1e6` from its
 // winning source channel (session::synthesis.rs:64), not a uniform `i/rate`
 // ramp — they can drift once a source has drops or burst-seam correction.
@@ -1485,7 +1432,7 @@ pub(super) fn resolve_time_base(lookup: &dyn ChannelLookup) -> (usize, f64) {
 }
 
 // Scalar value at index `i`: the i-th sample of a channel or the scalar value.
-// Mirrors Dart `_valueAt`. Out-of-bounds on a channel is a Runtime error.
+// Out-of-bounds on a channel is a Runtime error.
 pub(super) fn value_at(v: &Value, i: usize) -> Result<f64, MathEvalError> {
     match v {
         Value::Scalar(x) => Ok(*x),
@@ -1512,8 +1459,8 @@ pub(super) fn value_t_us(v: &Value) -> Arc<[i64]> {
     }
 }
 
-// Mirrors Dart `double.sign`: NaN→NaN, +/-0→0, else ±1.
-pub(super) fn dart_sign(x: f64) -> f64 {
+// NaN→NaN, +/-0→0, else ±1.
+pub(super) fn signum0(x: f64) -> f64 {
     if x.is_nan() {
         f64::NAN
     } else if x > 0.0 {
@@ -1661,19 +1608,6 @@ pub(super) fn reject_any_kwargs(name: &str, kwargs: &Kwargs) -> Result<(), MathE
     Ok(())
 }
 
-/// [`call_function_with`] against idl-rs's own builtins, for the tests that
-/// call one builtin directly.
-#[cfg(test)]
-fn call_function(
-    name: &str,
-    args: Vec<Value>,
-    kwargs: &Kwargs,
-    lookup: &dyn ChannelLookup,
-    lap_ctx: &MathLapContext,
-) -> Result<Value, MathEvalError> {
-    call_function_with(Registry::shared(), name, args, kwargs, lookup, lap_ctx)
-}
-
 /// Function-call dispatch: `registry`'s builtin of that name, or a typed
 /// unknown-function error.
 fn call_function_with(
@@ -1706,6 +1640,11 @@ fn unknown_function_error(name: &str) -> MathEvalError {
             err(MathEvalErrorKind::UnknownFunction, "\"fft\" was retired — see \"periodogram\" / \"welch\"")
         }
         Some(m) => err(MathEvalErrorKind::UnknownFunction, format!("\"{name}\" was retired — see \"{}\"", m.new)),
+        // removed with no function in their place: a solve's outputs are channels
+        None if ["attitude", "body_accel", "wheel_travel", "wheel_velocity"].contains(&name) => err(
+            MathEvalErrorKind::UnknownFunction,
+            format!("\"{name}\" was removed — read the physics solver's channels by name, such as [Front travel (mm)] or [Roll (deg)]"),
+        ),
         None => err(MathEvalErrorKind::UnknownFunction, format!("unknown function \"{name}\"")),
     }
 }
@@ -1713,19 +1652,8 @@ fn unknown_function_error(name: &str) -> MathEvalError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::math::test_lookup::synthetic_t_us;
     use approx::assert_relative_eq;
-
-    /// Synthetic uniform `t_us` for a test double with no real recorded time
-    /// (matches `Channel::from_f64`'s formula) — an explicit synthetic rate
-    /// consistent with the declared `sample_rate_hz`, never a raw index
-    /// relabeled as µs.
-    fn synthetic_t_us(len: usize, rate: f64) -> Arc<[i64]> {
-        if rate > 0.0 {
-            (0..len).map(|i| (i as f64 * 1_000_000.0 / rate) as i64).collect()
-        } else {
-            vec![0i64; len].into()
-        }
-    }
 
     // A minimal in-memory lookup for tests.
     struct MapLookup(std::collections::HashMap<String, (Vec<f64>, f64)>);
@@ -2126,7 +2054,7 @@ mod tests {
         // Act
         let out = evaluate("42", &lk, &no_laps()).unwrap();
 
-        // Assert — matches Dart: scalar → (samples:[v], sampleRateHz:0).
+        // Assert — scalar → (samples:[v], sampleRateHz:0).
         assert_eq!(out.samples, vec![42.0]);
         assert_relative_eq!(out.sample_rate_hz, 0.0, epsilon = 1e-12);
     }
@@ -2173,7 +2101,7 @@ mod tests {
         // Act
         let err = eval_expr("butter(2, 0.3, \"band\", [a])", &lk).unwrap_err();
 
-        // Assert — Dart surfaces "band-pass filter not yet implemented".
+        // Assert
         assert!(err.message.contains("band-pass"));
     }
 
@@ -2914,7 +2842,7 @@ mod tests {
         // Act
         let err = eval_expr("median([a], 3)", &lk).unwrap_err();
 
-        // Assert — exact Dart message + NotImplemented kind.
+        // Assert — exact message + NotImplemented kind.
         assert_eq!(err.kind, crate::math::MathEvalErrorKind::NotImplemented);
         assert_eq!(err.message, "not yet implemented: median");
     }
@@ -3408,115 +3336,14 @@ mod tests {
         assert_eq!(err.kind, crate::math::MathEvalErrorKind::NoLapContext);
     }
 
-    /// A lookup with no estimator — exercises the default trait method.
-    struct NoEstimator;
-    impl ChannelLookup for NoEstimator {
-        fn lookup(&self, _name: &str) -> Option<LookupChannel> {
-            None
-        }
-    }
-
-    /// A lookup that pretends the estimator ran, returning a 1-sample value for
-    /// any canonical estimator name so the dispatch can be tested without
-    /// running a filter.
-    struct FakeEstimator;
-    impl ChannelLookup for FakeEstimator {
-        fn lookup(&self, _name: &str) -> Option<LookupChannel> {
-            None
-        }
-        fn estimator_channel(&self, channel_id: &str) -> Option<LookupChannel> {
-            Some(LookupChannel {
-                samples: std::sync::Arc::from(vec![channel_id.len() as f64].as_slice()),
-                sample_rate_hz: 800.0,
-                t_us: synthetic_t_us(1, 800.0),
-            })
-        }
-    }
-
     #[test]
-    fn attitude_roll_resolves_through_the_estimator_hook() {
-        // Arrange + Act
-        let v = call_function(
-            "attitude",
-            vec![Value::Str("roll".into())],
-            &Kwargs::new(),
-            &FakeEstimator,
-            &MathLapContext::empty(),
-        )
-        .unwrap();
-
-        // Assert — "IEKF roll (deg)" is 15 chars, so the fake returns [15.0].
-        match v {
-            Value::Channel(c) => {
-                assert_eq!(c.samples.as_ref(), &[15.0]);
-                assert_eq!(c.sample_rate_hz, 800.0);
-            }
-            other => panic!("{other:?}"),
-        }
-    }
-
-    #[test]
-    fn body_accel_lat_resolves_through_the_estimator_hook() {
-        // Arrange + Act
-        let v = call_function(
-            "body_accel",
-            vec![Value::Str("lat".into())],
-            &Kwargs::new(),
-            &FakeEstimator,
-            &MathLapContext::empty(),
-        );
+    fn a_removed_solver_function_names_the_channels_to_read() {
+        // Act
+        let e = eval_expr("wheel_travel(\"front\")", &lookup(&[])).unwrap_err();
 
         // Assert
-        assert!(v.is_ok(), "{v:?}");
-    }
-
-    #[test]
-    fn wheel_travel_front_resolves_through_the_estimator_hook() {
-        // Arrange + Act
-        let v = call_function(
-            "wheel_travel",
-            vec![Value::Str("front".into())],
-            &Kwargs::new(),
-            &FakeEstimator,
-            &MathLapContext::empty(),
-        );
-
-        // Assert
-        assert!(v.is_ok(), "{v:?}");
-    }
-
-    #[test]
-    fn unknown_estimator_argument_names_the_accepted_values() {
-        // Arrange + Act
-        let e = call_function(
-            "attitude",
-            vec![Value::Str("yaw".into())],
-            &Kwargs::new(),
-            &FakeEstimator,
-            &MathLapContext::empty(),
-        )
-        .unwrap_err();
-
-        // Assert — yaw is deliberately not emitted, so the error must say so
-        // rather than failing obscurely.
-        assert!(e.message.contains("roll"), "{}", e.message);
-        assert!(e.message.contains("pitch"), "{}", e.message);
-    }
-
-    #[test]
-    fn estimator_function_without_an_estimator_reports_why() {
-        // Arrange + Act
-        let e = call_function(
-            "attitude",
-            vec![Value::Str("roll".into())],
-            &Kwargs::new(),
-            &NoEstimator,
-            &MathLapContext::empty(),
-        )
-        .unwrap_err();
-
-        // Assert
-        assert!(e.message.contains("IMU0"), "{}", e.message);
+        assert_eq!(e.kind, MathEvalErrorKind::UnknownFunction);
+        assert!(e.message.contains("[Front travel (mm)]"), "{}", e.message);
     }
 
     #[test]
@@ -3727,22 +3554,6 @@ mod tests {
         // Assert
         assert_eq!(default.len(), 4, "the 110 ms edge is dropped at the default fraction");
         assert_eq!(strict.len(), 5, "10 ms is not under 5 % of 90 ms, so it is kept");
-    }
-
-    #[test]
-    fn memo_lookup_forwards_the_estimator_hook_to_its_inner_lookup() {
-        // Arrange — MemoLookup wraps the real lookup on the production path.
-        // `estimator_channel` is a defaulted trait method, so a wrapper that
-        // forgets to forward it silently returns None and every estimator-backed
-        // channel reads as "the estimator could not run". Regression: that is
-        // exactly what happened on first contact with a real session.
-        let memo = MemoLookup::new(&FakeEstimator);
-
-        // Act
-        let got = memo.estimator_channel("IEKF roll (deg)");
-
-        // Assert
-        assert!(got.is_some(), "MemoLookup swallowed estimator_channel");
     }
 
     // ---- L3 Task 5: per-sample t_us propagation (C1 §8 item 5, L3-R12) ----

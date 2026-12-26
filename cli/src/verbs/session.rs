@@ -74,7 +74,6 @@ pub fn estimate_physics(ctx: &Ctx, m: &ArgMatches) -> Result<VerbOutput, CliErro
             _ => return Err(CliError::usage("--from-ms and --to-ms go together, with --to-ms after --from-ms".to_string())),
         },
         fit_whole_session: false,
-        nav: crate::verbs::switch(m, "nav"),
         forces: crate::verbs::switch(m, "forces"),
         param_overrides: match opt_text(m, "params") {
             Some(t) => parse_params(&t)?,
@@ -725,8 +724,7 @@ fn narrow<T: TryFrom<i64>>(value: i64, flag: &str) -> Result<T, CliError> {
 }
 
 /// `session calibrate` — the rigid-body IMU calibration fitted to one
-/// held-in-the-air session (`docs/superpowers/specs/2026-09-10-idl1-rigid-
-/// body-calibration.md`, ruling "M6.3 brief").
+/// held-in-the-air session.
 ///
 /// A wrapper, like every function here: read the file, make two `idl_rs` calls
 /// and project the record, the excitation diagnostics and — with `--truth` —

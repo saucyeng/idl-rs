@@ -1,14 +1,12 @@
 //! [`ImporterError`] — typed failures raised while importing a non-device
-//! source (FIT, GPX, CSV). Lives in its own file per contract C3 §2's
-//! post-sign note (`docs/superpowers/specs/2026-09-03-idl1-c3-ipc-surface.md`),
-//! not inline in `import/mod.rs`.
+//! source (FIT, GPX, CSV).
 
 /// Failures raised while importing a non-device source. Variant names are
 /// written to fit the `parse_*` kind-vocabulary prefix contract C3 §2
 /// assigns to importer/parser errors (mirroring
 /// [`crate::session::ParseError`]'s existing `parse_*` kinds for `.idl0`);
-/// C3 §2 does not yet carry rows for these variants — see
-/// `docs/IDL0_SPEC.md` §15a.5 and the L2 plan's Open Questions.
+/// C3 §2 does not yet carry rows for these variants — they reach
+/// the UI through the bridge's own import error kinds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ImporterError {
     /// The FIT byte stream failed CRC validation, has no usable `record`

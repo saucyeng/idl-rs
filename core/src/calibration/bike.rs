@@ -1,8 +1,7 @@
 //! A bike's calibration: where its IMUs sit and which way the bike points.
 //!
-//! This is what lives in the bike's file and what the estimator reads in place
-//! of [`BikeGeometry::reference_bike`]'s authored mounts. It is fitted from the
-//! calibration recordings, with every window named by the caller — nothing
+//! This is what lives in the bike's file and what the estimator reads. It is
+//! fitted from the calibration recordings, with every window named by the caller — nothing
 //! here averages over a ride, where the bike spends time on a kickstand or
 //! lying on its side:
 //!
@@ -17,14 +16,12 @@
 //!   and leans back) or, without one, from the line to the fork pod.
 //!
 //! Everything is stored in IMU0's own sensor axes, so the record does not
-//! depend on any choice of bike frame; [`BikeCalibration::apply_to`] turns it
-//! into the estimator's chassis frame (X forward, Y left, Z up).
+//! depend on any choice of bike frame.
 
-use nalgebra::{Matrix3, Quaternion, Rotation3, SymmetricEigen, UnitQuaternion, Vector3};
+use nalgebra::{Matrix3, SymmetricEigen, UnitQuaternion, Vector3};
 use serde::{Deserialize, Serialize};
 
 use super::rigid::{CalibrationInput, GRAVITY_M_S2};
-use crate::estimate::geometry::{BikeGeometry, ImuPose};
 
 /// Version of this fit. Bump when the same recordings would give a different
 /// calibration.
@@ -342,78 +339,7 @@ fn unit(v: &[f64; 3], what: &'static str) -> Result<Vector3<f64>, BikeCalibratio
     Ok(v.normalize())
 }
 
-fn quat(q: &[f64; 4]) -> UnitQuaternion<f64> {
-    UnitQuaternion::from_quaternion(Quaternion::new(q[0], q[1], q[2], q[3]))
-}
-
 impl CalibrationFit {
-    /// Rotation from IMU0's sensor axes into the chassis frame (X forward, Y
-    /// left, Z up). With no `forward`, the level direction nearest
-    /// `fallback_forward` (a chassis-frame-to-be direction in IMU0's axes, e.g.
-    /// the reference mount's) is used; the tilt is the calibration's either way.
-    ///
-    /// # Errors
-    ///
-    /// [`BikeCalibrationError::Degenerate`] when `up` is unusable or forward
-    /// lies along it.
-    pub fn imu0_mount(&self, fallback_forward: &Vector3<f64>) -> Result<UnitQuaternion<f64>, BikeCalibrationError> {
-        let z = unit(&self.up, "up")?;
-        let wanted = match &self.forward {
-            Some(f) => unit(f, "forward")?,
-            None => *fallback_forward,
-        };
-        let level = wanted - z * wanted.dot(&z);
-        if level.norm() < 1e-3 {
-            return Err(BikeCalibrationError::Degenerate("forward"));
-        }
-        let x = level.normalize();
-        let y = z.cross(&x);
-        let rows = Matrix3::from_rows(&[x.transpose(), y.transpose(), z.transpose()]);
-        Ok(UnitQuaternion::from_rotation_matrix(&Rotation3::from_matrix_unchecked(rows)))
-    }
-
-    /// `base` with this calibration's IMU mounts, lever arms and steering axis
-    /// in place of its own. What a calibration does not measure (travel, sag,
-    /// the rear axle path) stays `base`'s; an IMU the calibration has no fit
-    /// for keeps `base`'s pose, turned with IMU0's so the three stay
-    /// consistent with each other.
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::imu0_mount`].
-    pub fn apply_to(&self, base: &BikeGeometry) -> Result<BikeGeometry, BikeCalibrationError> {
-        let base_forward = base.imu0.mount.inverse() * Vector3::x();
-        let m0 = self.imu0_mount(&base_forward)?;
-        let shift = m0 * base.imu0.mount.inverse();
-        // The fork pod was fitted with the bars wherever they were held; the
-        // steering zero turns its mount to where they are straight.
-        let steer_zero = match (&self.steer_axis, self.steer_zero_deg) {
-            (Some(axis), Some(zero)) => {
-                UnitQuaternion::from_axis_angle(&nalgebra::Unit::new_normalize(unit(axis, "steer_axis")?), zero.to_radians())
-            }
-            _ => UnitQuaternion::identity(),
-        };
-        let pose = |index: u8, fallback: &ImuPose| match self.imus.iter().find(|i| i.imu_index == index) {
-            Some(fit) => ImuPose {
-                mount: m0 * if index == 1 { steer_zero * quat(&fit.mount) } else { quat(&fit.mount) },
-                lever: m0 * Vector3::new(fit.lever_m[0], fit.lever_m[1], fit.lever_m[2]),
-            },
-            None => ImuPose { mount: shift * fallback.mount, lever: fallback.lever },
-        };
-        let mut out = base.clone();
-        out.wheelbase = self.wheelbase_m.filter(|w| w.is_finite() && *w > 0.0).or(base.wheelbase);
-        out.imu0 = ImuPose { mount: m0, lever: base.imu0.lever };
-        out.imu1 = pose(1, &base.imu1);
-        out.imu2 = base.imu2.as_ref().map(|p| pose(2, p));
-        if let Some(axis) = &self.steer_axis {
-            let axis = m0 * unit(axis, "steer_axis")?;
-            out.steer_axis = axis;
-            // A telescoping fork slides along the axis it steers about.
-            out.front_axis = axis;
-        }
-        Ok(out)
-    }
-
     /// This calibration with `forward` turned about `up` by `trim_deg` more
     /// (anticlockwise seen from above), so the bike's forward is the direction
     /// it travels and not only what the recordings said. The turn is added to
@@ -438,22 +364,10 @@ impl CalibrationFit {
 
     /// This calibration with the steering zero moved by `zero_deg` more: the
     /// steer angle one ride read going straight
-    /// ([`crate::estimate::run::StateEstimate::steer_zero_deg`]). Added to any
+    /// ([`crate::estimate::physics::riding::StraightLineTrims::steer_zero_deg`]). Added to any
     /// already set.
     pub fn with_steer_zero(&self, zero_deg: f64) -> CalibrationFit {
         CalibrationFit { steer_zero_deg: Some(self.steer_zero_deg.unwrap_or(0.0) + zero_deg), ..self.clone() }
-    }
-
-    /// Whether steering can be estimated from this calibration: it has the
-    /// steering axis and the fork pod's mount.
-    pub fn has_steering(&self) -> bool {
-        self.steer_axis.is_some() && self.imus.iter().any(|i| i.imu_index == 1)
-    }
-
-    /// Whether the calibration fixes which way the bike points (it has a
-    /// `forward`); without one only the tilt is the calibration's.
-    pub fn has_forward(&self) -> bool {
-        self.forward.is_some()
     }
 }
 
@@ -493,7 +407,7 @@ pub fn merge_calibrations(ours: &[BikeCalibration], theirs: &[BikeCalibration]) 
 mod tests {
     use super::*;
     use crate::calibration::rigid::{Body, SensorStream};
-    use crate::estimate::noise::ImuNoise;
+    use crate::calibration::rigid::ImuNoise;
     use approx::assert_relative_eq;
 
     fn input(sensors: Vec<SensorStream>) -> CalibrationInput {
@@ -673,68 +587,6 @@ mod tests {
     }
 
     #[test]
-    fn imu0_mount_puts_up_on_chassis_z_and_forward_on_chassis_x() {
-        // Arrange — a sensor with its X pointing back and tilted 12°.
-        let up = Vector3::new(0.2, 0.0, 0.98).normalize();
-        let forward = Vector3::new(-0.98, 0.0, 0.2).normalize();
-
-        // Act
-        let m0 = fit(up, Some(forward)).imu0_mount(&Vector3::x()).unwrap();
-
-        // Assert
-        assert_relative_eq!(m0 * up, Vector3::z(), epsilon = 1e-12);
-        assert_relative_eq!(m0 * forward, Vector3::x(), epsilon = 1e-12);
-    }
-
-    #[test]
-    fn imu0_mount_without_forward_keeps_the_calibrated_tilt_and_the_fallback_heading() {
-        // Arrange — the fallback forward is not level in this sensor's axes.
-        let up = Vector3::new(-0.83, 0.0, 0.56).normalize();
-        let fallback = Vector3::new(0.5, 0.1, 0.86).normalize();
-
-        // Act
-        let m0 = fit(up, None).imu0_mount(&fallback).unwrap();
-
-        // Assert — up exactly; forward is the fallback levelled.
-        assert_relative_eq!(m0 * up, Vector3::z(), epsilon = 1e-12);
-        let f = m0 * fallback;
-        assert_relative_eq!(f.y, 0.0, epsilon = 1e-12);
-        assert!(f.x > 0.0);
-    }
-
-    #[test]
-    fn apply_to_expresses_mounts_levers_and_the_steering_axis_in_the_chassis_frame() {
-        // Arrange — sensor X points back: forward is −X. One fork pod fitted.
-        let pod_mount = UnitQuaternion::from_axis_angle(&Vector3::y_axis(), 0.4);
-        let mut f = fit(Vector3::z(), Some(-Vector3::x()));
-        f.steer_axis = Some([0.44, 0.0, 0.9]);
-        f.imus = vec![ImuFit {
-            imu_index: 1,
-            mount: [pod_mount.w, pod_mount.i, pod_mount.j, pod_mount.k],
-            lever_m: [-0.8, -0.05, -0.25],
-            rate_residual_rad_s: None,
-            up_disagreement_deg: 0.0,
-        }];
-        let base = BikeGeometry::reference_bike();
-
-        // Act
-        let g = f.apply_to(&base).unwrap();
-
-        // Assert — 0.8 m behind in sensor axes is 0.8 m ahead on the bike; 5 cm
-        // to sensor −Y is 5 cm to the bike's left.
-        assert_relative_eq!(g.imu1.lever, Vector3::new(0.8, 0.05, -0.25), epsilon = 1e-12);
-        assert_relative_eq!(g.imu1.mount.angle_to(&(g.imu0.mount * pod_mount)), 0.0, epsilon = 1e-12);
-        assert!(g.steer_axis.x < 0.0 && g.steer_axis.z > 0.0, "leans back: {:?}", g.steer_axis);
-        assert_relative_eq!(g.front_axis, g.steer_axis, epsilon = 1e-12);
-        // Travel and sag are not a calibration's to change.
-        assert_eq!(g.front_travel_max, base.front_travel_max);
-        // An entered wheelbase reaches the geometry; without one it stays unknown.
-        assert_eq!(g.wheelbase, None);
-        f.wheelbase_m = Some(1.28);
-        assert_eq!(f.apply_to(&base).unwrap().wheelbase, Some(1.28));
-    }
-
-    #[test]
     fn with_forward_turned_moves_forward_to_the_left_about_up_and_adds_to_an_earlier_turn() {
         // Arrange — forward is chassis X in a sensor whose axes are the chassis's.
         let f = fit(Vector3::z(), Some(Vector3::x()));
@@ -754,46 +606,6 @@ mod tests {
     #[test]
     fn with_forward_turned_nothing_to_turn_is_refused() {
         assert!(fit(Vector3::z(), None).with_forward_turned(5.0).is_err());
-    }
-
-    #[test]
-    fn apply_to_with_a_steering_zero_turns_the_fork_pod_about_the_steering_axis_only() {
-        // Arrange — sensor axes are the chassis's; a vertical steering axis; the
-        // fork pod fitted with the bars 6° to the right (it read −6° going straight).
-        let mut f = fit(Vector3::z(), Some(Vector3::x()));
-        f.steer_axis = Some([0.0, 0.0, 1.0]);
-        f.imus = vec![
-            ImuFit { imu_index: 1, mount: [1.0, 0.0, 0.0, 0.0], lever_m: [0.8, 0.0, -0.2], rate_residual_rad_s: None, up_disagreement_deg: 0.0 },
-            ImuFit { imu_index: 2, mount: [1.0, 0.0, 0.0, 0.0], lever_m: [-0.4, 0.0, -0.3], rate_residual_rad_s: None, up_disagreement_deg: 0.0 },
-        ];
-        let base = BikeGeometry::reference_bike();
-        let before = f.apply_to(&base).unwrap();
-
-        // Act
-        let after = f.with_steer_zero(-6.0).apply_to(&base).unwrap();
-
-        // Assert — the fork pod's mount turns 6° about up; the swingarm pod's does not.
-        let turn = before.imu1.mount.inverse() * after.imu1.mount;
-        assert_relative_eq!(turn.angle().to_degrees(), 6.0, epsilon = 1e-9);
-        assert_relative_eq!(turn.axis().unwrap().z.abs(), 1.0, epsilon = 1e-9);
-        assert_relative_eq!(before.imu2.unwrap().mount.angle_to(&after.imu2.unwrap().mount), 0.0, epsilon = 1e-12);
-    }
-
-    #[test]
-    fn apply_to_turns_an_unfitted_pod_with_imu0() {
-        // Arrange — no pod fits; IMU0 is 10° off the base's mount.
-        let base = BikeGeometry::reference_bike();
-        let base_up = base.imu0.mount.inverse() * Vector3::z();
-        let tilt = UnitQuaternion::from_axis_angle(&Vector3::y_axis(), 10_f64.to_radians());
-        let up = tilt * base_up;
-
-        // Act
-        let g = fit(up, None).apply_to(&base).unwrap();
-
-        // Assert — the pod still sits where it sat relative to IMU0.
-        let before = base.imu0.mount.inverse() * base.imu1.mount;
-        let after = g.imu0.mount.inverse() * g.imu1.mount;
-        assert_relative_eq!(before.angle_to(&after), 0.0, epsilon = 1e-9);
     }
 
     #[test]

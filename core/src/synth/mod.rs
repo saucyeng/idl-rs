@@ -1120,7 +1120,7 @@ fn calibration_kinematics(n: usize, dt: f64, rotations: &[Mat3]) -> Kinematics {
 }
 
 /// Which entry of [`SENSORS`] rides body F. `IMU1` is the fork sensor
-/// (`IDL0_SPEC.md` §3.2), so it is the one on the far side of the hinge.
+/// (`docs/LOGGER_SPEC.md` §3.2), so it is the one on the far side of the hinge.
 const FRONT_SENSOR_INDEX: usize = 1;
 
 /// The tumble's ZYX Euler angles `(yaw, pitch, roll)` in radians and their

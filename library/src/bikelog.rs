@@ -953,21 +953,6 @@ pub fn calibration_for_session(
     calibration_for(&file.calibrations, session_start_ms).map(|(c, after)| (c.clone(), after))
 }
 
-/// Gives `handle`'s estimator builtins the calibration its session uses
-/// ([`calibration_for_session`]), or none. The one call an opener makes, so the
-/// CLI and the app cannot pick differently. Returns the calibration's id and
-/// whether it was captured after the session, for the opener to report.
-pub fn apply_session_calibration(
-    data_root: &Path,
-    session: &idl_rs::store::session_json::SessionJson,
-    handle: &idl_rs::session::handle::SessionHandle,
-) -> Option<(String, bool)> {
-    let start_ms = idl_rs::store::session_json::effective_start_ms(session, handle.metadata().timestamp_utc_ms);
-    let chosen = calibration_for_session(data_root, session, start_ms);
-    handle.set_bike_calibration(chosen.as_ref().map(|(c, _)| c.fit.clone()));
-    chosen.map(|(c, after)| (c.calibration_id, after))
-}
-
 /// Every bike, plus the files that didn't parse.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BikesLoad {

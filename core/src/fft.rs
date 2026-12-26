@@ -4,7 +4,6 @@
 //! Returns one-sided magnitude spectrum for real-valued input signals.
 //! Equivalent to abs(numpy.fft.rfft(window * data)).
 //!
-//! See docs/signal_pipeline.md and IDL0_SPEC.md §10.
 
 use realfft::RealFftPlanner;
 use rustfft::num_complex::Complex;
@@ -390,7 +389,7 @@ pub(crate) fn stft(
 /// Power is combined across segments by `averaging`, then converted to output
 /// units by `scaling`. Reuses `window_weights` so window definitions match the
 /// legacy `fft()` path. sci-rs exposes no spectral API, so this is composed on
-/// `realfft` directly — see docs/signal_pipeline.md for the equations.
+/// `realfft` directly.
 ///
 /// `data`           input signal, any units (one channel's samples)
 /// `sample_rate_hz` sample rate; sets the frequency axis and density normalisation

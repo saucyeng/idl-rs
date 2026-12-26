@@ -12,7 +12,7 @@ curated sources under `docs/reference-src/`, never this file.
 
 ## Math builtins
 
-80 functions a `math` cell's expression can call, grouped by category
+76 functions a `math` cell's expression can call, grouped by category
 (C2 §3.3). A function marked **not implemented** parses and validates —
 it is part of the committed language surface — but evaluating it is an
 error today.
@@ -32,8 +32,6 @@ error today.
 - **Logic** — [`keep`](#keep), [`where`](#where)
 - **Lap** — [`current_lap`](#current_lap), [`lap_start_time`](#lap_start_time), [`lap_start_distance`](#lap_start_distance), [`sector_number`](#sector_number), [`lap_number`](#lap_number), [`lap_time`](#lap_time), [`sector_time`](#sector_time)
 - **Lap delta** — [`lap_delta_time`](#lap_delta_time), [`lap_delta_dist`](#lap_delta_dist)
-- **Estimator (diagnostic)** — [`attitude`](#attitude), [`body_accel`](#body_accel)
-- **Estimator** — [`wheel_travel`](#wheel_travel), [`wheel_velocity`](#wheel_velocity)
 - **Vector** — [`vec`](#vec), [`vx`](#vx), [`vy`](#vy), [`vz`](#vz), [`vadd`](#vadd), [`vsub`](#vsub), [`vscale`](#vscale), [`cross`](#cross), [`dot`](#dot), [`norm`](#norm), [`normalize`](#normalize), [`angle_between`](#angle_between)
 - **Rotation** — [`rotate_mat`](#rotate_mat), [`rotate_axis`](#rotate_axis), [`rotate_euler`](#rotate_euler)
 
@@ -1348,94 +1346,6 @@ Example:
 
 ```
 result = lap_delta_dist([Speed])
-```
-
-### Estimator (diagnostic)
-
-#### attitude
-
-```
-attitude("roll"|"pitch"|"heading"|"heading_sigma"|"course"|"slip"|"slip_sigma"|"steer"|"steer_sigma"|"steer_needed"|"understeer")
-```
-
-Bike attitude, in degrees. `steer` is the physics solver's (the same channel as `[Steer (deg)]`), read where the ride was solved and an error elsewhere; every other selector is the older filter (IEKF), legacy until the solver produces it. `roll` and `pitch` are about the bike's own axes. `heading` is where the frame points and `course` where the rear wheel is travelling, both clockwise from north; `slip` is heading minus course (positive = nose right of travel). `heading_sigma` and `slip_sigma` are the estimator's own 1-sigma uncertainties. `steer` is the bar angle about the steering axis, positive to the left, and needs the bike to have a calibration with a steering axis (blank otherwise). `steer_needed` is the bar angle a bike that does not slide needs for its speed and turn rate, and `understeer` is the measured steering angle less that, on the ground and toward the turn: positive = understeer, negative = oversteer (blank going straight); both also need the bike's wheelbase. Heading, course and slip are blank until the bike first moves, and course and slip below 3 m/s.
-
-| | |
-|---|---|
-| Shape | `[t]` |
-| Unit rule | `Fixed(deg)` |
-| Status | implemented |
-| Arguments | 1 |
-
-Example:
-
-```
-result = attitude("roll")
-```
-
-#### body_accel
-
-```
-body_accel("long"|"lat")
-```
-
-Gravity-compensated body-frame acceleration, in g, from the older filter (IEKF, legacy until the physics solver produces it).
-
-| | |
-|---|---|
-| Shape | `[t]` |
-| Unit rule | `Fixed(g)` |
-| Status | implemented |
-| Arguments | 1 |
-
-Example:
-
-```
-result = body_accel("long")
-```
-
-### Estimator
-
-#### wheel_travel
-
-```
-wheel_travel("front"|"rear")
-```
-
-Suspension travel at the named wheel, in mm, from the physics solver: the same channels as `[Front travel (mm)]` and `[Rear travel (mm)]`, read where the ride was solved (Solve in the app, or `idl-rs session estimate-physics`) and an error elsewhere. The older filter's travel (legacy) is `[IEKF front travel (mm)]` once any other estimator builtin has run.
-
-| | |
-|---|---|
-| Shape | `[t]` |
-| Unit rule | `Fixed(mm)` |
-| Status | implemented |
-| Arguments | 1 |
-
-Example:
-
-```
-result = wheel_travel("front")
-```
-
-#### wheel_velocity
-
-```
-wheel_velocity("front"|"rear")
-```
-
-Suspension velocity at the named wheel, in mm/s, from the older filter (IEKF, legacy until the physics solver produces it; `differentiate(wheel_travel("front"))` is the solver's).
-
-| | |
-|---|---|
-| Shape | `[t]` |
-| Unit rule | `Fixed(mm/s)` |
-| Status | implemented |
-| Arguments | 1 |
-
-Example:
-
-```
-result = wheel_velocity("front")
 ```
 
 ### Vector

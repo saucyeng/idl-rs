@@ -10,14 +10,16 @@ use super::la::{M3, V3};
 use super::nav::{GpsFix, NavSpec, NavStart, NavWindow};
 use super::objective::{Ctx, Objective, Spec, Vars, Weights, NG};
 use super::pipeline::{airtime_score, bike_axes, first_start, gps_latency, gps_on_grid, moving, pick_windows, rotation_score, window, Ride};
+use super::riding::{riding_outputs, Chassis, NavState, RIDING_CHANNELS};
 use super::so3spline::rotation;
 use super::setup::{geometry, with_geometry, Geometry};
-use super::solve::{gauss_newton, gauss_newton_multi, latents, warm_start, SolveError, SolveInfo};
+use super::solve::{gauss_newton, gauss_newton_multi, warm_start, SolveError, SolveInfo};
+use super::uncertainty::{sigmas, Sigmas};
 
 /// Version of the estimator's output. Bump when the same inputs give
 /// different channels (a model or solver change); stored in the output file
 /// so an older file can be shown as stale.
-pub const PHYSICS_ESTIMATOR_VERSION: u32 = 4; // 2: IMUs low-passed at 0.4 x the grid rate; 3: Huber (k 3) on the sensor rows; 4: fork torsional vibration
+pub const PHYSICS_ESTIMATOR_VERSION: u32 = 5;
 
 /// How a run is set up.
 #[derive(Clone, Debug)]
@@ -38,9 +40,6 @@ pub struct Config {
     pub tol: f64,
     /// Anchor travel near 0 in free fall.
     pub air_anchor: bool,
-    /// Estimate attitude and velocity too (spec one-model §2-5): each riding
-    /// stretch's windows then solve in order, each starting from the last.
-    pub nav: bool,
     /// The force model (spec force-model F1; None: off): its parameters are identified on
     /// [`Config::force_id_windows`] windows together, then every window solves with them frozen.
     pub forces: Option<ForceModel>,
@@ -74,7 +73,6 @@ impl Default for Config {
             iters: 20,
             tol: 1.0,
             air_anchor: true,
-            nav: false,
             forces: None,
             force_id_windows: 6,
             force_id_window_s: 6.0,
@@ -134,13 +132,17 @@ pub fn fit_bike(r: &Ride, bike: &Bike<f64>, bias_centre: [f64; NG], cfg: &Config
 pub struct Solution {
     /// Latents per grid sample, SI units (see `bike`'s index constants).
     pub q: Vec<[f64; NL]>,
+    /// Front and rear travel's rates per grid sample, m/s, positive compressing.
+    pub travel_rate: Vec<[f64; 2]>,
+    /// Steer, heading and slip's standard deviations per grid sample.
+    pub sigma: Vec<Sigmas>,
     /// Samples anchored as airborne.
     pub air: Vec<bool>,
     /// Windows solved, and how many failed.
     pub windows: (usize, usize),
     /// Gauss-Newton iterations, summed.
     pub iterations: usize,
-    /// Attitude and velocity per grid sample (empty unless [`Config::nav`]).
+    /// Attitude and velocity per grid sample (empty on a ride without GPS).
     pub nav: Vec<NavState>,
     /// The force outputs per grid sample, in [`FORCE_CHANNELS`]' units (empty unless
     /// [`Config::forces`]; NaN where not solved).
@@ -149,20 +151,15 @@ pub struct Solution {
     pub force_par: Option<[f64; NFP]>,
 }
 
-/// The bike's attitude and velocity at one grid sample (NaN where not solved).
-#[derive(Clone, Copy, Debug)]
-pub struct NavState {
-    /// Bike axes (X forward, Y left, Z up) -> nav (X north, Y west, Z up).
-    pub r: [[f64; 3]; 3],
-    /// Velocity, nav, m/s.
-    pub v: [f64; 3],
-    /// Acceleration, nav, m/s^2.
-    pub vd: [f64; 3],
-}
-
-impl NavState {
-    /// Not solved.
-    pub const NAN: NavState = NavState { r: [[f64::NAN; 3]; 3], v: [f64::NAN; 3], vd: [f64::NAN; 3] };
+/// One solved window, per sample as [`Solution`] (`nav` and `forces` empty when off).
+struct WindowOut {
+    q: Vec<[f64; NL]>,
+    travel_rate: Vec<[f64; 2]>,
+    sigma: Vec<Sigmas>,
+    air: Option<Vec<bool>>,
+    iterations: usize,
+    nav: Vec<NavState>,
+    forces: Vec<[f64; NFO]>,
 }
 
 /// How sure a window is of the state its predecessor hands it: tilt, tilt, heading (rad); velocity (m/s).
@@ -251,8 +248,11 @@ pub fn solve_ride_with(r: &Ride, bike: &Bike<f64>, bias_centre: [f64; NG], cfg: 
     }
     // the ground tie (F4) needs navigation in every force window, with or without its outputs
     let ground = cfg.forces.as_ref().is_some_and(|m| m.w.ground.is_some());
-    let gps_all: Option<Vec<Option<GpsFix>>> = (cfg.nav || ground).then(|| gps_on_grid(r, gps_latency(r, bike)));
-    let gps = if cfg.nav { gps_all.clone() } else { None };
+    // attitude and velocity need GPS; a riding stretch's windows then solve in order, each
+    // starting from the last
+    let use_nav = !r.input.gps.is_empty();
+    let gps_all: Option<Vec<Option<GpsFix>>> = (use_nav || ground).then(|| gps_on_grid(r, gps_latency(r, bike)));
+    let gps = if use_nav { gps_all.clone() } else { None };
     let axes = bike_axes(bike);
     // the force model: its parameters identified first, then frozen for every window
     let speed: Option<Vec<f64>> = cfg.forces.as_ref().map(|_| speed_on_grid(r, gps_latency(r, bike)));
@@ -282,8 +282,7 @@ pub fn solve_ride_with(r: &Ride, bike: &Bike<f64>, bias_centre: [f64; NG], cfg: 
     }
     // threads inside each window: what the chains leave over (a short span has few windows)
     let inner = (cfg.threads.max(1) / chains.len().max(1)).max(1);
-    type WinOut = (Vec<[f64; NL]>, Option<Vec<bool>>, usize, Vec<NavState>, Vec<[f64; NFO]>);
-    let solve_chain = |chain: &Vec<usize>| -> Vec<(usize, Result<WinOut, SolveError>)> {
+    let solve_chain = |chain: &Vec<usize>| -> Vec<(usize, Result<WindowOut, SolveError>)> {
         let mut out = Vec::with_capacity(chain.len());
         let mut handoff: Option<NavStart> = None;
         for (ci, &i) in chain.iter().enumerate() {
@@ -314,41 +313,49 @@ pub fn solve_ride_with(r: &Ride, bike: &Bike<f64>, bias_centre: [f64; NG], cfg: 
                 let g0 = obj.force_glob0();
                 obj.glob_centre[g0..g0 + NFP].copy_from_slice(&force_par.unwrap_or([0.0; NFP]));
             }
-            let solved = ground_start(&obj, cfg.nav, cfg.iters, cfg.tol).and_then(|(o, v0)| {
+            let solved = ground_start(&obj, use_nav, cfg.iters, cfg.tol).and_then(|(o, v0)| {
                 obj = o;
                 gauss_newton(&obj, v0, cfg.iters, cfg.tol)
             });
             if let Some(p) = progress {
                 (p.on_window)(finished.fetch_add(1, Ordering::Relaxed) + 1, plan.len());
             }
-            let res = solved.map(|(v, info)| {
-                let mut states = Vec::new();
+            let res = solved.and_then(|(v, info)| {
+                let samples: Vec<_> = (0..b - a).map(|t| obj.sample(&v, t)).collect();
+                let mut nav = Vec::new();
                 if obj.nav().is_some() {
                     let next = chain.get(ci + 1).map(|&n| plan[n].0 - a);
-                    for t in 0..b - a {
-                        let s = obj.sample(&v, t);
-                        let ns = obj.nav_sample(&v, &s, t).expect("navigation on");
+                    for (t, s) in samples.iter().enumerate() {
+                        let ns = obj.nav_sample(&v, s, t).expect("navigation on");
                         let rot: M3<f64> = rotation(&ns.ctrl, ns.u);
-                        states.push(NavState { r: (rot * axes).0, v: ns.v, vd: ns.vd });
+                        nav.push(NavState { r: rot * axes, v: V3(ns.v), vd: V3(ns.vd), w: rot * s.w0 });
                         if next == Some(t) {
                             handoff = Some(NavStart { att: rot.0, att_sigma: HANDOFF_SIGMA.0, vel: ns.v, vel_sigma: HANDOFF_SIGMA.1 });
                         }
                     }
                 }
-                let fo = if obj.force_on().is_some() {
+                let forces = if obj.force_on().is_some() {
                     let ctx = obj.ctx(&v.glob, false);
                     (0..b - a).map(|t| force_outputs(&obj, &ctx, &v, t)).collect()
                 } else {
                     Vec::new()
                 };
-                (latents(&obj, &v), air, info.iterations, states, fo)
+                Ok(WindowOut {
+                    q: samples.iter().map(|s| s.q).collect(),
+                    travel_rate: samples.iter().map(|s| [s.qd[D], s.qd[S]]).collect(),
+                    sigma: sigmas(&obj, &v)?,
+                    air,
+                    iterations: info.iterations,
+                    nav,
+                    forces,
+                })
             });
             out.push((i, res));
         }
         out
     };
     let threads = cfg.threads.max(1);
-    let mut results: Vec<Option<Result<WinOut, SolveError>>> = (0..plan.len()).map(|_| None).collect();
+    let mut results: Vec<Option<Result<WindowOut, SolveError>>> = (0..plan.len()).map(|_| None).collect();
     std::thread::scope(|sc| {
         let parts: Vec<Vec<usize>> = (0..threads).map(|t| (t..chains.len()).step_by(threads).collect()).collect();
         let handles: Vec<_> = parts
@@ -367,6 +374,8 @@ pub fn solve_ride_with(r: &Ride, bike: &Bike<f64>, bias_centre: [f64; NG], cfg: 
     });
     let mut sol = Solution {
         q: vec![[f64::NAN; NL]; r.len()],
+        travel_rate: vec![[f64::NAN; 2]; r.len()],
+        sigma: vec![[f64::NAN; 3]; r.len()],
         air: vec![false; r.len()],
         windows: (plan.len(), 0),
         iterations: 0,
@@ -376,17 +385,19 @@ pub fn solve_ride_with(r: &Ride, bike: &Bike<f64>, bias_centre: [f64; NG], cfg: 
     };
     for (&(a, _, ks, ke), res) in plan.iter().zip(results) {
         match res.expect("every window solved") {
-            Ok((q, air, it, states, fo)) => {
-                sol.iterations += it;
-                for t in ks..ke {
-                    sol.q[t] = q[t - a];
-                    sol.air[t] = air.as_ref().is_some_and(|m| m[t - a]);
-                    if !states.is_empty() {
-                        sol.nav[t] = states[t - a];
-                    }
-                    if !fo.is_empty() {
-                        sol.forces[t] = fo[t - a];
-                    }
+            Ok(w) => {
+                sol.iterations += w.iterations;
+                sol.q[ks..ke].copy_from_slice(&w.q[ks - a..ke - a]);
+                sol.travel_rate[ks..ke].copy_from_slice(&w.travel_rate[ks - a..ke - a]);
+                sol.sigma[ks..ke].copy_from_slice(&w.sigma[ks - a..ke - a]);
+                if let Some(air) = &w.air {
+                    sol.air[ks..ke].copy_from_slice(&air[ks - a..ke - a]);
+                }
+                if !w.nav.is_empty() {
+                    sol.nav[ks..ke].copy_from_slice(&w.nav[ks - a..ke - a]);
+                }
+                if !w.forces.is_empty() {
+                    sol.forces[ks..ke].copy_from_slice(&w.forces[ks - a..ke - a]);
                 }
             }
             Err(e) => {
@@ -823,64 +834,32 @@ pub const OUTPUT_CHANNELS: [(&str, &str, usize, f64); 14] = [
 /// One output channel: id, unit, values per grid sample (NaN where not solved).
 pub type Output = (String, String, Vec<f64>);
 
-/// The solution as named channels on the ride's grid ([`OUTPUT_CHANNELS`]),
-/// plus `Physics airborne` (1 where the airtime anchor held).
-pub fn outputs(sol: &Solution) -> Vec<Output> {
+/// The channels of [`Solution::travel_rate`] and [`Solution::sigma`]: id, unit.
+const RATE_CHANNELS: [(&str, &str); 2] = [("Physics front velocity (mm/s)", "mm/s"), ("Physics rear velocity (mm/s)", "mm/s")];
+const SIGMA_CHANNELS: [(&str, &str); 3] = [("Physics steer uncertainty (deg)", "deg"), ("Physics heading uncertainty (deg)", "deg"), ("Physics slip uncertainty (deg)", "deg")];
+
+/// The solution as named channels on the ride's grid ([`OUTPUT_CHANNELS`]), plus the travel
+/// rates, the uncertainties, `Physics airborne` (1 where the airtime anchor held), and the riding
+/// and force channels where they were solved.
+pub fn outputs(sol: &Solution, chassis: &Chassis) -> Vec<Output> {
+    fn push<const N: usize>(out: &mut Vec<Output>, channels: &[(&str, &str); N], rows: &[[f64; N]], scale: f64) {
+        for (k, &(id, unit)) in channels.iter().enumerate() {
+            out.push((id.to_string(), unit.to_string(), rows.iter().map(|r| r[k] * scale).collect()));
+        }
+    }
     let mut out: Vec<Output> =
         OUTPUT_CHANNELS.iter().map(|&(id, unit, lat, k)| (id.to_string(), unit.to_string(), sol.q.iter().map(|q| q[lat] * k).collect())).collect();
     out.push(("Physics airborne".to_string(), String::new(), sol.air.iter().map(|&a| a as u8 as f64).collect()));
+    push(&mut out, &RATE_CHANNELS, &sol.travel_rate, 1000.0);
+    push(&mut out, &SIGMA_CHANNELS, &sol.sigma, 1f64.to_degrees());
     if !sol.forces.is_empty() {
-        for (k, &(id, unit)) in FORCE_CHANNELS.iter().enumerate() {
-            out.push((id.to_string(), unit.to_string(), sol.forces.iter().map(|f| f[k]).collect()));
-        }
+        push(&mut out, &FORCE_CHANNELS, &sol.forces, 1.0);
     }
     if !sol.nav.is_empty() {
-        let per: Vec<[f64; 8]> = sol.nav.iter().map(nav_outputs).collect();
-        for (k, &(id, unit)) in NAV_CHANNELS.iter().enumerate() {
-            out.push((id.to_string(), unit.to_string(), per.iter().map(|p| p[k]).collect()));
-        }
+        let rows: Vec<_> = sol.nav.iter().zip(&sol.q).map(|(s, q)| riding_outputs(s, chassis, q[PSI])).collect();
+        push(&mut out, &RIDING_CHANNELS, &rows, 1.0);
     }
     out
-}
-
-/// The navigation output channels (with [`Config::nav`]): id and unit, in [`nav_outputs`]' order.
-pub const NAV_CHANNELS: [(&str, &str); 8] = [
-    ("Physics roll (deg)", "deg"),
-    ("Physics pitch (deg)", "deg"),
-    ("Physics heading (deg)", "deg"),
-    ("Physics course (deg)", "deg"),
-    ("Physics slip (deg)", "deg"),
-    ("Physics speed (m/s)", "m/s"),
-    ("Physics long accel (g)", "g"),
-    ("Physics lat accel (g)", "g"),
-];
-
-/// Below this ground speed course and slip are blank, m/s.
-const COURSE_MIN_SPEED_MPS: f64 = 3.0;
-
-/// One sample's navigation outputs, in [`NAV_CHANNELS`]' order. Conventions as
-/// the IEKF's (`estimate/attitude.rs`): roll + right side down, pitch + nose
-/// up, heading and course degrees clockwise from north, slip = heading -
-/// course (+ nose right of travel), long accel + speeding up, lat + to the right.
-pub fn nav_outputs(s: &NavState) -> [f64; 8] {
-    if !s.r[0][0].is_finite() {
-        return [f64::NAN; 8];
-    }
-    let m = nalgebra::Matrix3::from_fn(|i, j| s.r[i][j]);
-    let q = nalgebra::UnitQuaternion::from_rotation_matrix(&nalgebra::Rotation3::from_matrix_unchecked(m));
-    let (roll, pitch) = crate::estimate::attitude::roll_pitch_deg(&q);
-    let (_, _, yaw) = q.euler_angles();
-    let heading = (-yaw).to_degrees().rem_euclid(360.0); // yaw is about up, toward west
-    let speed = s.v[0].hypot(s.v[1]);
-    let (course, slip) = if speed > COURSE_MIN_SPEED_MPS {
-        let c = (-s.v[1]).atan2(s.v[0]).to_degrees().rem_euclid(360.0);
-        (c, (heading - c + 540.0).rem_euclid(360.0) - 180.0)
-    } else {
-        (f64::NAN, f64::NAN)
-    };
-    let g = crate::estimate::attitude::G_MPS2;
-    let body: [f64; 3] = std::array::from_fn(|j| (0..3).map(|i| s.r[i][j] * s.vd[i]).sum::<f64>() / g); // R^T a
-    [roll, pitch, heading, course, slip, speed, body[0], -body[1]]
 }
 
 #[cfg(test)]

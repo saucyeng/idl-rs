@@ -88,9 +88,6 @@ pub fn open_library_session(root: &Path, id: &str) -> Result<(SessionHandle, Mat
     let dir = root.join("sessions").join(id);
     let handle = open_session_lazy(&dir)?;
     let json = std::fs::read(dir.join("session.json")).ok().and_then(|b| parse_session_json(&b).ok());
-    if let Some(json) = json.as_ref() {
-        crate::bikelog::apply_session_calibration(root, json, &handle);
-    }
     crate::estimated::apply_estimated_channels(root, id, &handle);
     let bounds = whole_session_bounds(&dir)?;
     Ok((handle, window_lap_context(json.as_ref(), bounds)))

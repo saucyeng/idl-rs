@@ -1,18 +1,5 @@
-//! Per-sample lap-distance normalisation onto a canonical polyline (port of
-//! `lap_distance_accumulator.dart`), confidence-anchor redistribution.
-//!
-//! **Unit correction vs idl0 (ruling R17, and see R27):** `lap_distance_accumulator.dart`
-//! (lines 79-80, 88-89) fed ×1e7-scale latitude straight into
-//! `cos(meanLat · π/180)` and multiplied ×1e7 coordinate deltas by the raw
-//! `111_320` m/deg constant — its "metres" were ~1e7× too large, so the
-//! documented 5 m confidence-anchor residual threshold could never fire and
-//! the projection's longitude scale was the cosine of a meaningless angle.
-//! This port fixed both. Ruling R27 later moved `crate::gps::GpsFix`'s
-//! lat/lon from ×1e7 integers to physical decimal degrees, so the `/ 1e7`
-//! this module once needed on both `M_PER_UNIT` and the mean-latitude angle
-//! is gone — the algorithm's structure (projection, residual, tangent
-//! agreement, anchor selection, arc-fraction redistribution) is otherwise
-//! unchanged.
+//! Per-sample lap-distance normalisation onto a canonical polyline, with
+//! confidence-anchor redistribution.
 
 use crate::gps::GpsFix;
 

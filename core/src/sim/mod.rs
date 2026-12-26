@@ -1,6 +1,6 @@
 //! Drivetrain simulator: chain growth through travel (kinematics) and the
 //! chain loop's dynamics over bumps (chain slap, clutch slip, kickback).
-//! Spec: idl1-app `docs/superpowers/specs/2026-11-19-idl1-drivetrain-sim-DRAFT.md`.
+//! Spec: idl1-app `docs/specs/drivetrain-sim.md`.
 //!
 //! Everything is in the bike side plane seen from the drive side (origin
 //! rear axle, x toward the front axle, y up, metres, angles CCW in radians),

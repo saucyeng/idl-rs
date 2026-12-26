@@ -6,8 +6,7 @@
 //! `tests/fixtures/scipy_goldens.json`, written by `bench/make_goldens.py`.
 //! Each case carries its own tolerance, relative to the largest absolute
 //! expected value of that case. A case with a `known_difference` is expected to
-//! differ, for the reason it gives, until that is settled. Method: idl1-app's
-//! `docs/superpowers/specs/2026-12-20-idl1-engine-benchmarks-DRAFT.md` §3.
+//! differ, for the reason it gives, until that is settled.
 
 use std::sync::Arc;
 

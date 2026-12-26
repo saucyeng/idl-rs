@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 use idl_library::bikelog::{self, BikeLogError, BikeLogErrorKind, Entry};
 use idl_library::catalog_read::{get_session, list_sessions, SessionDetail};
 use idl_rs::calibration::bike::{BikeCalibration, ForwardFrom, SourceWindow};
-use idl_rs::commands::calibration_ops::{fit_bike_calibration, ride_trims, ProtocolWindows};
+use idl_rs::commands::calibration_ops::{fit_bike_calibration, ProtocolWindows};
 
 use super::{changes, opt_integer, opt_path, opt_text, text, Ctx, VerbOutput};
 use crate::envelope::{CliError, ErrorKind};
@@ -258,14 +258,10 @@ pub fn calibrate(ctx: &Ctx, m: &ArgMatches) -> Result<VerbOutput, CliError> {
             return Err(CliError::new(ErrorKind::NotFound, format!("{bike_id} has no calibration to turn; fit one with --still first")));
         };
         let ride = session_by_prefix(root, &ride_id)?;
-        let dir = root.join("sessions").join(&ride.session_id);
-        let handle = idl_rs::store::parquet::open_session_lazy(&dir)
-            .map_err(|e| CliError::io(format!("reading {}: {}", dir.join("data.parquet").display(), e.message)))?;
-        let too_little = || {
-            CliError::new(ErrorKind::InvalidInput, format!("{} has too little straight-line riding with GPS to say which way the bike travels", ride.session_id))
-        };
-        let trims = ride_trims(&handle, &current.fit).ok_or_else(too_little)?;
-        let trim = trims.forward_deg.ok_or_else(too_little)?;
+        let trims = idl_library::physics::ride_trims(root, &ride.session_id, current)?;
+        let trim = trims.forward_deg.ok_or_else(|| {
+            CliError::new(ErrorKind::InvalidInput, format!("{}'s solved riding has under 30 s straight above 15 km/h, or its forward is over 20 deg off: it cannot say which way the bike travels", ride.session_id))
+        })?;
         let mut fit = current.fit.with_forward_turned(trim).map_err(|e| CliError::new(ErrorKind::InvalidInput, e.to_string()))?;
         if let Some(zero) = trims.steer_zero_deg {
             fit = fit.with_steer_zero(zero);

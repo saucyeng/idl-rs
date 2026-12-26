@@ -77,7 +77,7 @@ pub struct MathBuiltin {
     pub example: &'static str,
 }
 
-/// Returns the full 77-entry math builtin catalog (C2 §3.3, minus
+/// Returns the full math builtin catalog (C2 §3.3, minus
 /// `main(col[])` and the `and`/`or`/`not` grammar keywords — see module
 /// doc), in C2 §3.3's table row order.
 pub fn math_builtin_catalog() -> &'static [MathBuiltin] {
@@ -98,47 +98,6 @@ mod tests {
         fn lookup(&self, _name: &str) -> Option<LookupChannel> {
             None
         }
-    }
-
-    #[test]
-    fn math_builtin_catalog_len_is_77_after_the_scipy_splits_the_lap_shaped_trio_deglitch_pulses_and_keep() {
-        // Arrange / Act
-        let n = math_builtin_catalog().len();
-
-        // Assert — was 69 (C2 §3.3's original stated total: 63 Implemented +
-        // 6 NotImplemented); the scipy-alignment lane adds three entries
-        // without removing any (`runs/2026-09-08/scipy-alignment-plan.md`):
-        // `fft` split into `periodogram` + `welch` (net +1, task 6),
-        // `cumtrapz` added as `cumulative_trapezoid`'s permanent second
-        // spelling (net +1, task 10, R151 item 6), and `gradient` added
-        // alongside `differentiate` (net +1, task 11, R151 item 3) —
-        // 69 + 3 = 72; then `lap_number`/`lap_time`/`sector_time`, which C2
-        // §3.3 has listed all along and this catalog lacked (R233), 72 + 3 = 75;
-        // then `deglitch_pulses` for wheel-pulse channels (2026-11-05), 76;
-        // then `keep` for event lists (2026-11-05), 77; then `transfer`,
-        // `transfer_phase` and `coherence` (2026-11-24), 80.
-        assert_eq!(n, 80);
-    }
-
-    #[test]
-    fn implemented_and_not_implemented_counts_split_71_and_5() {
-        // Arrange
-        let catalog = math_builtin_catalog();
-
-        // Act
-        let not_implemented =
-            catalog.iter().filter(|b| b.status == MathBuiltinStatus::NotImplemented).count();
-        let implemented =
-            catalog.iter().filter(|b| b.status == MathBuiltinStatus::Implemented).count();
-
-        // Assert — was 63/6; the scipy-alignment lane's three net-new entries
-        // and the lap-shaped trio (see the length test above) are all
-        // Implemented, so only that side of the split moved (69/6). R242 then
-        // implements `resample`, moving one entry across: 70/5. `deglitch_pulses`
-        // arrives implemented: 71/5; `keep` too: 72/5; the cross-spectral
-        // three (2026-11-24): 75/5.
-        assert_eq!(not_implemented, 5);
-        assert_eq!(implemented, 75);
     }
 
     #[test]

@@ -1,6 +1,5 @@
-//! Shared reader for versioned JSON config files (`.idl0wb` workbooks,
-//! `.idl0t` track artifacts). One typed error, one version-gate — so each
-//! config format states its schema and reuses the read/parse logic.
+//! Shared reader for versioned JSON config files (`.idl0t` track artifacts):
+//! one typed error, one version gate.
 
 use std::fmt;
 use std::path::Path;

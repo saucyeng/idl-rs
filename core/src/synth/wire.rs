@@ -1,5 +1,5 @@
 //! `.idl0` schema-3 byte emission for the synthetic generator (contract C1
-//! §9.5, `docs/IDL0_SPEC.md` §5).
+//! §9.5, `docs/LOGGER_SPEC.md` §5).
 //!
 //! This is the *only* writer of `.idl0` bytes in the engine — the device is
 //! the other one, and it is firmware. Everything here mirrors SPEC §5 field
@@ -9,7 +9,7 @@
 //!
 //! Pure: builds and returns a `Vec<u8>`, touches no filesystem.
 
-/// `docs/IDL0_SPEC.md` §5.1's fixed header prefix length, before the channel
+/// `docs/LOGGER_SPEC.md` §5.1's fixed header prefix length, before the channel
 /// registry: magic 4 + schema 1 + uuid 16 + device id 6 + start ms 8 +
 /// config crc 4 + imu mask 4 + imu count 1 + imu rate 2 + gps rate 1 +
 /// registry count 1.

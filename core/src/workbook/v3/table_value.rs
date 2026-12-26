@@ -1,18 +1,7 @@
 //! A `table` cell evaluated in one window (C2 §4): the planned rows and their
 //! results, with `[name]` resolving to the workbook's definitions first and
-//! the session's channels second (ruling Q6, 2026-10-28).
-//!
-//! **Where Q6 was lost.** idl0's tables saw math channels because the app
-//! evaluated every math channel *into the session's math store*
-//! (`SessionHandle::store_math`, `workbook::apply`) before a table read the
-//! same handle, so `[Name]` found them as channels. Workbook v3 resolves
-//! definitions in their own overlay (`resolve.rs`) and never writes them to
-//! the handle, and the first v3 table wiring (`idl1-bridge`
-//! `table_cell_value`, 2026-09-04, `8d737fe`) evaluated tables against the
-//! bare handle — so from then on a table saw channels only. C2 §4 kept
-//! idl0's "`[Channel]` refs" wording, which read as channels-only once
-//! definitions were no longer channels. This module is the shared fix: the
-//! app's per-window path and the CLI both build table values here.
+//! the session's channels second. The app's per-window path and the CLI both
+//! build table values here.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 

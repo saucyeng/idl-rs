@@ -1,5 +1,4 @@
-//! Synthesises [`LapGateJson`] pairs from a reference polyline (port of
-//! `gate_geometry.dart`). Used by GPX-as-Track import: the user gets two
+//! Synthesises [`LapGateJson`] pairs from a reference polyline. Used by GPX-as-Track import: the user gets two
 //! reasonable default gates at the start and finish, re-placeable later.
 //!
 //! **Unit convention (settled, ruling R8; updated by R27):** every input

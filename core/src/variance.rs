@@ -1,8 +1,6 @@
 //! Variance functions — variance_time and variance_dist.
 //! See lap-delta-rewrite spec §4.2.
 
-use crate::math::eval::ChannelLookup;
-use crate::session::handle::SessionHandle;
 use crate::track_projection::Projector;
 
 /// Compares each main sample against an overlay lap's channel value at the
@@ -175,8 +173,7 @@ pub fn lap_start_time(laps: &[(f64, f64)], n: u32) -> f64 {
 }
 
 /// Returns the 0-based sector index containing the session-relative time
-/// `t`, or `u32::MAX` as an "outside any sector" sentinel. The Dart caller
-/// maps the sentinel to NaN when wrapping the result for a math channel.
+/// `t`, or `u32::MAX` as an "outside any sector" sentinel.
 ///
 /// `sectors`: `(start_s, end_s)` per sector, session-relative seconds. End
 /// boundary is exclusive (`t < end`).
@@ -192,99 +189,6 @@ pub fn sector_number_at(sectors: &[(f64, f64)], t: f64) -> u32 {
 // ============================================================================
 // N-lap variance batch (one reference vs many targets)
 // ============================================================================
-
-/// Alignment for [`variance_traces`].
-pub enum VarianceMode {
-    /// Lap-relative time (no Track required).
-    Time,
-    /// Track-distance (position projected onto the reference polyline).
-    Distance,
-}
-
-/// One lap's session + window for [`variance_traces`]. `lap_*_ms` select the
-/// lap's GPS by epoch; `lap_start_uniform_sec` is the lap start in uniform-time;
-/// `window_*_sec` gate the target channel (set `start >= end` to disable gating,
-/// the same sentinel used by [`variance_time`] / [`variance_dist`]).
-pub struct LapRef<'a> {
-    pub handle: &'a SessionHandle,
-    pub lap_start_ms: f64,
-    pub lap_end_ms: f64,
-    pub lap_start_uniform_sec: f64,
-    pub window_start_sec: f64,
-    pub window_end_sec: f64,
-}
-
-/// One delta series per target: `target[channel] − reference[channel]` at the
-/// matching position. The reference geometry (tangent-plane frame, arc lengths,
-/// subsampled channel) is built ONCE and reused across every target. Series
-/// order matches `targets`; each series is the target channel's length (NaN
-/// outside its lap window or where the match fails, NaN-filled when a target
-/// lacks GPS). Reuses the `variance_geom` helpers — no second variance
-/// implementation. `reference` is the app's Main lap; each `target` is an
-/// overlay lap (the engine/app "main"/"overlay" naming is inverted — see the
-/// N-lap variance design §2).
-pub fn variance_traces(
-    reference: &LapRef,
-    targets: &[LapRef],
-    channel_id: &str,
-    mode: VarianceMode,
-) -> Vec<Vec<f64>> {
-    use crate::math::variance_geom as g;
-
-    // A target's NaN fallback is its channel length (so the series still aligns
-    // to the chart's x-axis), or empty when the channel is absent.
-    let nan_for = |t: &LapRef| -> Vec<f64> {
-        t.handle.lookup(channel_id).map(|c| vec![f64::NAN; c.samples.len()]).unwrap_or_default()
-    };
-
-    // Build the reference frame + channel once.
-    let Some(r) = g::build_overlay_reference(
-        reference.handle,
-        reference.lap_start_ms,
-        reference.lap_end_ms,
-        reference.lap_start_uniform_sec,
-    ) else {
-        return targets.iter().map(nan_for).collect();
-    };
-    let Some(ref_ch) = reference.handle.lookup(channel_id) else {
-        return targets.iter().map(nan_for).collect();
-    };
-
-    // Distance mode reuses one reference arc + subsampled channel for all targets.
-    let overlay_arc = g::cumulative_arc(&r.e, &r.n);
-    let overlay_samples = g::subsample_to_arc(&ref_ch.samples, &overlay_arc);
-
-    targets
-        .iter()
-        .map(|t| {
-            let Some(tc) = t.handle.lookup(channel_id) else { return Vec::new() };
-            let Some(main_pos) =
-                g::build_main_positions(t.handle, r.lat0, r.lon0, r.lat_scale, r.lon_scale)
-            else {
-                return vec![f64::NAN; tc.samples.len()];
-            };
-            let win = (t.window_start_sec, t.window_end_sec);
-            match mode {
-                VarianceMode::Time => g::variance_time_against(
-                    &r,
-                    &ref_ch,
-                    &main_pos,
-                    &tc.samples,
-                    tc.sample_rate_hz,
-                    win,
-                ),
-                VarianceMode::Distance => g::variance_dist_against(
-                    &overlay_arc,
-                    &overlay_samples,
-                    &main_pos,
-                    &tc.samples,
-                    tc.sample_rate_hz,
-                    win,
-                ),
-            }
-        })
-        .collect()
-}
 
 #[cfg(test)]
 mod tests {
@@ -398,70 +302,5 @@ mod tests {
         assert_eq!(current_lap_at(&laps, 5.0), 1);
         assert_eq!(current_lap_at(&laps, 15.0), 2);
         assert_eq!(current_lap_at(&laps, 25.0), 0); // outside
-    }
-
-    #[test]
-    fn variance_traces_zero_for_identical_target_offset_for_shifted() {
-        use crate::session::handle::{ChannelInput, SessionHandle, SessionMetaInput};
-        // A straight east lap at 1 Hz GPS, channel = sample index (+bias). Two
-        // targets: one identical to the reference, one with channel + 5.
-        fn session(id: &str, bias: f64) -> SessionHandle {
-            let meta = SessionMetaInput {
-                session_id: id.into(),
-                device_id: Some("d".into()),
-                timestamp_utc_ms: 0,
-                config_checksum: None,
-            };
-            let lat = vec![0.0; 11];
-            let lon: Vec<f64> = (0..11).map(|i| i as f64 * 0.0001).collect(); // marches east
-            let epoch: Vec<f64> = (0..11).map(|i| i as f64 * 1000.0).collect(); // ms, 1 Hz
-            let fork: Vec<f64> = (0..11).map(|i| i as f64 + bias).collect();
-            let t_us: Vec<i64> = (0..11).map(|i| i * 1_000_000).collect();
-            SessionHandle::from_channels(
-                meta,
-                vec![
-                    ChannelInput { channel_id: "GPS_Latitude".into(), sample_rate_hz: 1.0, samples: lat, t_us: t_us.clone(), source_kind: "gps".into() },
-                    ChannelInput { channel_id: "GPS_Longitude".into(), sample_rate_hz: 1.0, samples: lon, t_us: t_us.clone(), source_kind: "gps".into() },
-                    ChannelInput { channel_id: "GPS_EpochMs".into(), sample_rate_hz: 1.0, samples: epoch, t_us: t_us.clone(), source_kind: "gps".into() },
-                    ChannelInput { channel_id: "Fork".into(), sample_rate_hz: 1.0, samples: fork, t_us, source_kind: "fork".into() },
-                ],
-            )
-        }
-        let reference_s = session("R", 0.0);
-        let same_s = session("S", 0.0);
-        let shifted_s = session("T", 5.0);
-        fn lr(h: &SessionHandle) -> LapRef<'_> {
-            LapRef {
-                handle: h,
-                lap_start_ms: 0.0,
-                lap_end_ms: 10_000.0,
-                lap_start_uniform_sec: 0.0,
-                window_start_sec: 0.0,
-                window_end_sec: 0.0, // gating off (start >= end sentinel)
-            }
-        }
-
-        // Act — Distance mode: each target vs the reference at matching position.
-        let reference = lr(&reference_s);
-        let targets = [lr(&same_s), lr(&shifted_s)];
-        let out = variance_traces(&reference, &targets, "Fork", VarianceMode::Distance);
-
-        // Assert — identical target ≈ 0; shifted target ≈ +5 (ignoring any NaN tail).
-        assert_eq!(out.len(), 2);
-        assert!(
-            out[0].iter().filter(|v| !v.is_nan()).all(|v| v.abs() < 1e-6),
-            "identical target should be ~0, got {:?}",
-            out[0]
-        );
-        assert!(
-            out[1].iter().filter(|v| !v.is_nan()).any(|_| true),
-            "shifted target should have at least one non-NaN sample, got {:?}",
-            out[1]
-        );
-        assert!(
-            out[1].iter().filter(|v| !v.is_nan()).all(|v| (v - 5.0).abs() < 1e-6),
-            "shifted target should be ~+5, got {:?}",
-            out[1]
-        );
     }
 }

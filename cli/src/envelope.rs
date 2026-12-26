@@ -13,7 +13,7 @@
 //! plus an optional `warnings` array on success. The error `kind` is the closed
 //! seven-variant set the engine's house errors map onto.
 //!
-//! See `docs/IDL0_SPEC.md` (CLI section) for the published contract.
+//! The published contract is `docs/CLI-REFERENCE.md`.
 
 use std::process::ExitCode;
 

@@ -1,6 +1,6 @@
 //! Linked video (video spec `2026-10-16-idl1-video-DRAFT.md`, step 1):
 //! ISO-BMFF walking, GPMF telemetry parsing and sync-offset estimation,
-//! recovered from idl0 (idl-rs tag `idl0-video-export`, IDL0_SPEC §33.3)
+//! recovered from idl0 (idl-rs tag `idl0-video-export`)
 //! without its painters (design D9 still holds for those). Pure: `std::fs`
 //! and `std::io` only. The `session.json` side of linking lives in
 //! `idl_library::video`.

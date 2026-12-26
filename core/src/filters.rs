@@ -1,9 +1,8 @@
 //! Butterworth filters — wraps sci-rs butter_dyn + sosfiltfilt_dyn.
 //!
 //! Provides zero-phase high-pass and low-pass filtering for IMU signal
-//! conditioning per IDL0_SPEC.md §10. scipy-equivalent function names.
+//! conditioning. scipy-equivalent function names.
 //!
-//! See docs/signal_pipeline.md and IDL0_SPEC.md §10.
 
 use std::fmt;
 
@@ -59,8 +58,8 @@ fn validate_cutoff(cutoff_hz: f64, sample_rate_hz: f64) -> Result<(), FilterErro
 /// distortion that would corrupt velocity and position output.
 ///
 /// `data`: input signal samples — any units (raw LSB counts, g, dps, etc.)
-/// `order`: filter order; IDL0_SPEC §10 default is 2
-/// `cutoff_hz`: high-pass cutoff in Hz; IDL0_SPEC §10 default range 0.15–0.3 Hz
+/// `order`: filter order; default is 2
+/// `cutoff_hz`: high-pass cutoff in Hz; default range 0.15–0.3 Hz
 /// `sample_rate_hz`: sample rate of `data` in Hz
 ///
 /// Returns filtered signal in same units as `data`, or a [`FilterError`] if
@@ -87,7 +86,7 @@ pub fn highpass(
 /// distortion.
 ///
 /// `data`: input signal samples — any units
-/// `order`: filter order; IDL0_SPEC §10 default is 2
+/// `order`: filter order; default is 2
 /// `cutoff_hz`: low-pass cutoff in Hz
 /// `sample_rate_hz`: sample rate of `data` in Hz
 ///

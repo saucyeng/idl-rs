@@ -22,14 +22,13 @@ use std::path::{Component, Path, PathBuf};
 pub enum IdClass {
     /// Workbook, Track, and Profile ids: a UUID's canonical textual form —
     /// 36 ASCII characters, lowercase hex in `8-4-4-4-12` groups separated
-    /// by `-` (IDL0_SPEC: workbook front matter `id` is "UUIDv4"; track/
-    /// profile ids are documented as `"uuid"`). Uppercase hex is rejected
+    /// by `-`. Uppercase hex is rejected
     /// (canonical form is lowercase; accepting both would let two strings
     /// name the same id, which `find_local_workbook`'s exact string
     /// comparison — and every other id equality check in this crate —
     /// assumes cannot happen).
     Uuid,
-    /// Session ids: lowercase hex, no separators. IDL0_SPEC §24: a
+    /// Session ids: lowercase hex, no separators. A
     /// device-sourced session id is "the 16-byte header UUID as 32
     /// lowercase hex chars (no dashes)"; a non-device session id (C4 §3)
     /// is "the first 16 lowercase hex characters of `blob_sha256`",

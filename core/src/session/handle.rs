@@ -1,6 +1,6 @@
 //! Owned, parsed-session handle. The bridge wraps this in `RustOpaque`; the CLI
 //! uses it directly. Holds the parsed `Session` plus synthesized base channels
-//! and serves FFI-shaped views (metadata, channel list, per-channel samples).
+//! and serves views (metadata, channel list, per-channel samples).
 //! No decimation tile cache this phase — that moves here in Phase 3 alongside
 //! retiring `chart_decimation`'s global registry.
 
@@ -170,10 +170,8 @@ struct Lazy {
 }
 
 /// Owned parsed session. Synthesis runs in every constructor. The `derived`
-/// store is interior-mutable so the math evaluator's resolver can write
-/// resolved dependency outputs back without re-marshalling samples across FFI
-/// (Phase 3a, spec §6). Keyed by [`DerivedKey`] so a lap slice can never
-/// overwrite a math output or shadow a base channel. Parsed+synthesized
+/// store holds channels added after parsing (a solve's outputs), by name; it is
+/// interior-mutable so they can join a shared handle. Parsed+synthesized
 /// `session.channels` stay immutable so the exporter's `channel_data()` borrow
 /// is unaffected.
 ///
@@ -190,11 +188,8 @@ pub struct SessionHandle {
     synthesized_ids: Vec<String>,
     truncation_warning: Option<String>,
     import_warnings: Vec<String>,
-    derived: RwLock<HashMap<DerivedKey, Channel>>,
+    derived: RwLock<HashMap<String, Channel>>,
     lazy: Option<Lazy>,
-    /// The bike's calibration for the estimator builtins, when the opener set
-    /// one ([`SessionHandle::set_bike_calibration`]).
-    calibration: RwLock<Option<crate::calibration::bike::CalibrationFit>>,
 }
 
 impl Clone for SessionHandle {
@@ -205,7 +200,6 @@ impl Clone for SessionHandle {
             truncation_warning: self.truncation_warning.clone(),
             import_warnings: self.import_warnings.clone(),
             derived: RwLock::new(self.derived.read().unwrap().clone()),
-            calibration: RwLock::new(self.calibration.read().unwrap().clone()),
             // The source and the decoded-channel store are shared, not
             // copied — a clone of a lazy handle is for an overlay lap
             // reading the same file (`load_lap_context`'s `MathOverlay`),
@@ -218,91 +212,6 @@ impl Clone for SessionHandle {
                 decoded: Arc::clone(&l.decoded),
             }),
         }
-    }
-}
-
-/// Lap-comparison role of a lap-windowed slice. Half of a
-/// [`DerivedKey::LapSlice`] identity: `Main` is the focused lap, `Overlay` the
-/// comparison lap.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum SliceRole {
-    Main,
-    Overlay,
-}
-
-/// Identity of a derived (runtime-written) channel in a handle's overlay store.
-/// The enum variant is the channel's *kind* — a math-channel output keyed by its
-/// workbook name, or a lap-windowed slice keyed by its `(source, role, lap)`
-/// triple. Because the two are different variants, a lap slice can never occupy
-/// a math output's key (or vice-versa): the cross-kind collision the old flat
-/// string store allowed is impossible by construction.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-enum DerivedKey {
-    /// A math-channel output, addressed by its workbook name.
-    Math(String),
-    /// A lap-windowed, sample-0-rebased slice of `source` (a base or math
-    /// channel name).
-    LapSlice { source: String, role: SliceRole, lap: u32 },
-}
-
-/// Reserved control character prefixing every lap-slice storage token. A
-/// channel name can never contain it, so slice tokens and math/base names form
-/// disjoint string namespaces; the decimation path (`with_channel`) routes on it.
-///
-/// This is a **reserved-character invariant** assumed of every channel name —
-/// firmware base ids, synthesized `Time`/`Distance`, and user math-channel names
-/// are all `U+0001`-free (it is a non-printable SOH control char). The invariant
-/// is not separately enforced: a pathological name that both contained the
-/// sentinel *and* matched the `\u{1}<src>\u{1}<m|o><digits>` token grammar would
-/// be written under `Math(name)` but read back via `from_token` as a `LapSlice`
-/// key, so that one channel would render empty. That is graceful degradation
-/// (one channel blank, no crash, no effect on others — CLAUDE.md §5), reachable
-/// only by deliberately malformed input (e.g. a hand-edited `.idl0wb`), never by
-/// any typed name.
-const SLICE_TOKEN_SENTINEL: char = '\u{1}';
-
-impl DerivedKey {
-    /// The opaque storage token: the `channel_id` string this entry is addressed
-    /// by on the decimation path. A `Math` token is the plain name; a `LapSlice`
-    /// token is `\u{1}<source>\u{1}<m|o><lap>`, so the namespaces never collide.
-    fn token(&self) -> String {
-        match self {
-            DerivedKey::Math(name) => name.clone(),
-            DerivedKey::LapSlice { source, role, lap } => {
-                let r = match role {
-                    SliceRole::Main => 'm',
-                    SliceRole::Overlay => 'o',
-                };
-                format!("{SLICE_TOKEN_SENTINEL}{source}{SLICE_TOKEN_SENTINEL}{r}{lap}")
-            }
-        }
-    }
-
-    /// Parse a storage token back into its key. A token without the sentinel
-    /// prefix is a [`DerivedKey::Math`] name (the base/math addressing path); a
-    /// sentinel-prefixed token parses to its [`DerivedKey::LapSlice`]. A
-    /// malformed sentinel token falls back to `Math` (it simply matches nothing).
-    fn from_token(token: &str) -> DerivedKey {
-        if let Some(rest) = token.strip_prefix(SLICE_TOKEN_SENTINEL) {
-            if let Some((source, role_lap)) = rest.rsplit_once(SLICE_TOKEN_SENTINEL) {
-                let mut chars = role_lap.chars();
-                if let Some(role_char) = chars.next() {
-                    let role = if role_char == 'o' {
-                        SliceRole::Overlay
-                    } else {
-                        SliceRole::Main
-                    };
-                    if let Ok(lap) = chars.as_str().parse::<u32>() {
-                        return DerivedKey::LapSlice {
-                            source: source.to_string(),
-                            role,
-                            lap,
-                        };
-                    }
-                }
-            }
-        }
-        DerivedKey::Math(token.to_string())
     }
 }
 
@@ -333,7 +242,6 @@ impl SessionHandle {
             // reader is `SessionMeta::import_warnings`, text-only).
             import_warnings: import_warnings.into_iter().map(|w| w.message).collect(),
             derived: RwLock::new(HashMap::new()),
-            calibration: RwLock::new(None),
             lazy: None,
         })
     }
@@ -385,7 +293,6 @@ impl SessionHandle {
             // always empty on this path.
             import_warnings: Vec::new(),
             derived: RwLock::new(HashMap::new()),
-            calibration: RwLock::new(None),
             lazy: None,
         }
     }
@@ -405,7 +312,6 @@ impl SessionHandle {
             truncation_warning: None,
             import_warnings: Vec::new(),
             derived: RwLock::new(HashMap::new()),
-            calibration: RwLock::new(None),
             lazy: None,
         }
     }
@@ -419,7 +325,7 @@ impl SessionHandle {
     /// `blob_sha256`) with `channels` **empty**; `index` is every channel the
     /// session has, including the engine-synthesized `Time`/`Distance` —
     /// [`Self::with_channel`] only asks `source` for names that appear in it,
-    /// so a math-store or lap-slice name never costs a source lookup.
+    /// so a derived name never costs a source lookup.
     ///
     /// [`synthesize_base_channels`] is deliberately *not* run here: it needs
     /// every channel's samples, which is the decode this constructor exists
@@ -428,7 +334,7 @@ impl SessionHandle {
     /// comment states that guarantee and its tests pin it.
     ///
     /// Everything reached through [`Self::with_channel`] — `lookup`,
-    /// `channel_samples`, the lap slicers, the estimator —
+    /// `channel_samples`, the estimator —
     /// behaves exactly as on an eager handle. [`Self::channel_data`] does
     /// not: it borrows `session.channels`, which is empty here.
     pub fn lazy(session: Session, index: Vec<LazyChannelInfo>, source: Arc<dyn ChannelSource>) -> Self {
@@ -439,7 +345,6 @@ impl SessionHandle {
             truncation_warning: None,
             import_warnings: Vec::new(),
             derived: RwLock::new(HashMap::new()),
-            calibration: RwLock::new(None),
             lazy: Some(Lazy {
                 index,
                 source,
@@ -470,10 +375,7 @@ impl SessionHandle {
         };
         SessionMeta {
             session_id: self.session.session_id.clone(),
-            // `SessionMeta`'s FFI-facing shape predates C1's `Option<String>`
-            // widening (contract C1 §1 — only the parser's *output* model
-            // changed) — `None` (FIT/GPX/CSV, no device) still reads as the
-            // empty-string "no device" convention this summary already used.
+            // An import with no device (FIT, GPX, CSV) reads as an empty string.
             device_id: self.session.device_id.clone().unwrap_or_default(),
             timestamp_utc_ms: self.session.timestamp_utc_ms,
             config_checksum: self.session.config_checksum.clone().unwrap_or_default(),
@@ -521,7 +423,7 @@ impl SessionHandle {
     }
 
     /// Samples for `channel_id`, or empty when absent. Resolves derived
-    /// (math / lap-slice) channels from the store as well as parsed ones.
+    /// channels from the store as well as parsed ones.
     pub fn channel_samples(&self, channel_id: &str) -> Vec<f64> {
         self.with_channel(channel_id, |c| c.materialize())
             .unwrap_or_default()
@@ -546,107 +448,8 @@ impl SessionHandle {
         .flatten()
     }
 
-    /// Canonical stored names of every estimator output, by id: what one run
-    /// stores, what [`ChannelLookup::estimator_channel`] serves, and what a
-    /// new calibration invalidates. One list, so the three cannot disagree.
-    /// The four wheel names match what `idl-rs-bridge` already writes, so the
-    /// app does not end up with duplicate entries for the same quantity.
-    ///
-    /// [`ChannelLookup::estimator_channel`]: crate::math::eval::ChannelLookup::estimator_channel
-    pub const ESTIMATOR_CHANNELS: [&'static str; 17] = [
-        "IEKF front travel (mm)",
-        "Front velocity (mm/s)",
-        "IEKF rear travel (mm)",
-        "Rear velocity (mm/s)",
-        "IEKF roll (deg)",
-        "IEKF pitch (deg)",
-        "Longitudinal accel (g)",
-        "Lateral accel (g)",
-        "IEKF heading (deg)",
-        "Heading uncertainty (deg)",
-        "IEKF course (deg)",
-        "IEKF slip (deg)",
-        "Slip uncertainty (deg)",
-        "IEKF steer (deg)",
-        "Steer uncertainty (deg)",
-        "Steer needed (deg)",
-        "Understeer (deg)",
-    ];
-
-    /// The estimator builtins' channels the physics solver owns (2026-11-23):
-    /// `wheel_travel` and `attitude("steer")` read these, and they are never
-    /// computed here. The library hands a ride's solves to the handle under
-    /// these names (`idl_library::estimated`); a ride not solved has none.
-    /// The old filter keeps its own as `IEKF front travel (mm)` etc. (legacy).
-    pub const SOLVER_CHANNELS: [&'static str; 3] = ["Front travel (mm)", "Rear travel (mm)", "Steer (deg)"];
-
-    /// Run the suspension/attitude estimator once and cache all of
-    /// [`Self::ESTIMATOR_CHANNELS`] into the derived store. Returns `false`
-    /// when the session cannot drive it (no IMU0).
-    ///
-    /// Idempotence is by store presence rather than a dedicated flag: a second
-    /// call sees `IEKF roll (deg)` already resident and returns immediately. Two
-    /// threads racing the first call would both run it and upsert identical
-    /// values — wasteful but correct, and evaluation is sequential per session.
-    /// Geometry and tuning are [`crate::estimate::run::session_setup`]'s for the
-    /// bike's calibration when one was set ([`Self::set_bike_calibration`]):
-    /// with none, or one that does not apply, `reference_bike()` with IMU0's
-    /// mount fitted from the riding.
-    fn run_estimator_once(&self) -> bool {
-        if self.with_channel("IEKF roll (deg)", |_| ()).is_some() {
-            return true;
-        }
-        let Some(input) = crate::estimate::run::EstimatorInput::from_lookup(self) else {
-            return false;
-        };
-        let (geometry, config) = crate::estimate::run::session_setup(self.calibration.read().unwrap().as_ref());
-        let est = crate::estimate::run::run(&input, &geometry, &config);
-        let rate_hz = if est.dt > 0.0 { 1.0 / est.dt } else { 0.0 };
-        // The outputs live on the estimator's own grid, which starts at IMU0's
-        // first recorded sample and not at 0.
-        let t_us: Vec<i64> =
-            (0..est.len()).map(|i| ((input.t0_s + i as f64 * est.dt) * 1e6).round() as i64).collect();
-        // Travel/velocity cross the boundary in mm and mm/s, matching the
-        // bridge's existing conversion; attitude is already deg and body
-        // acceleration already g.
-        let mm = |v: &[f64]| v.iter().map(|x| x * 1000.0).collect::<Vec<f64>>();
-        let store = |id: &str, v: Vec<f64>| self.store_math_with_times(id, rate_hz, v, t_us.clone());
-        store("IEKF front travel (mm)", mm(&est.front_travel));
-        store("Front velocity (mm/s)", mm(&est.front_velocity));
-        store("IEKF rear travel (mm)", mm(&est.rear_travel));
-        store("Rear velocity (mm/s)", mm(&est.rear_velocity));
-        store("IEKF roll (deg)", est.roll);
-        store("IEKF pitch (deg)", est.pitch);
-        store("Longitudinal accel (g)", est.accel_long);
-        store("Lateral accel (g)", est.accel_lat);
-        store("IEKF heading (deg)", est.heading);
-        store("Heading uncertainty (deg)", est.heading_sigma);
-        store("IEKF course (deg)", est.course);
-        store("IEKF slip (deg)", est.slip);
-        store("Slip uncertainty (deg)", est.slip_sigma);
-        store("IEKF steer (deg)", est.steer);
-        store("Steer uncertainty (deg)", est.steer_sigma);
-        store("Steer needed (deg)", est.steer_needed);
-        store("Understeer (deg)", est.understeer);
-        true
-    }
-
-    /// Gives the estimator builtins (`attitude`, `wheel_travel`, …) the bike's
-    /// calibration, or takes it away with `None`. Estimator outputs already
-    /// computed with a different calibration are dropped, so the next
-    /// evaluation runs the estimator again.
-    pub fn set_bike_calibration(&self, calibration: Option<crate::calibration::bike::CalibrationFit>) {
-        let mut current = self.calibration.write().unwrap();
-        if *current == calibration {
-            return;
-        }
-        *current = calibration;
-        let mut derived = self.derived.write().unwrap();
-        derived.retain(|key, _| !matches!(key, DerivedKey::Math(id) if Self::ESTIMATOR_CHANNELS.contains(&id.as_str())));
-    }
-
-    /// Metadata for one channel by id, **including** derived (math /
-    /// lap-slice) channels held in the store.
+    /// Metadata for one channel by id, **including** derived
+    /// channels held in the store.
     ///
     /// [`Self::channels`] deliberately lists only the parsed + synthesized
     /// set the session was built from — that is the app's channel *library*.
@@ -699,41 +502,6 @@ impl SessionHandle {
         }
     }
 
-    /// Like [`Self::epoch_ms_to_time_secs`], but **extrapolates** linearly
-    /// beyond the `GPS_EpochMs` span instead of clamping to `0.0` /
-    /// `(len - 1) / rate`.
-    ///
-    /// Clamping is right when the epoch is known to belong to this session
-    /// (a lap crossing must not map outside it). It is wrong when the epoch
-    /// comes from *outside* the session — a video's UTC anchor — because the
-    /// saturated value is indistinguishable from a real edge match: footage
-    /// shot hours later silently maps to the session's last second. Callers
-    /// deciding whether two clocks overlap at all need the true (possibly
-    /// negative, possibly past-the-end) mapping. See SPEC §33.3.
-    ///
-    /// Returns seconds, one per input, input order preserved.
-    pub fn epoch_ms_to_time_secs_extrapolated(&self, epochs_ms: &[f64]) -> Vec<f64> {
-        let gps = self
-            .session
-            .channels
-            .iter()
-            .find(|c| c.channel_id == "GPS_EpochMs")
-            .filter(|c| c.nominal_rate_hz > 0.0 && !c.is_empty());
-        match gps {
-            Some(c) => {
-                let samples = c.materialize();
-                epochs_ms
-                    .iter()
-                    .map(|&e| epoch_to_time_one_extrapolated(&samples, c.nominal_rate_hz, e))
-                    .collect()
-            }
-            None => {
-                let origin = self.session.timestamp_utc_ms as f64;
-                epochs_ms.iter().map(|&e| (e - origin) / 1000.0).collect()
-            }
-        }
-    }
-
     /// One value per GPS fix, in the exact order [`crate::gps::build_gps_track`]
     /// returns fixes: `channel_id` resampled (nearest-sample, no interpolation)
     /// to each fix's recording-time instant. `NaN` where the fix falls outside
@@ -746,11 +514,9 @@ impl SessionHandle {
     /// function does not distinguish the two, matching its pre-existing
     /// contract for the absent/empty-channel cases.
     ///
-    /// The resampled vector is small (one f64 per fix; GPS ≈ 10 Hz) and is the
-    /// only thing that crosses FFI — the channel's full sample column stays in
-    /// the handle. Used to colour a GPS polyline by an arbitrary channel.
+    /// One value per fix. Used to colour a GPS polyline by an arbitrary channel.
     ///
-    /// Reaches base, synthesized, and derived (math / lap-slice) channels via
+    /// Reaches base, synthesized, and derived channels via
     /// [`Self::with_channel`].
     pub fn gps_channel_values(&self, channel_id: &str) -> Vec<f64> {
         let fixes = crate::gps::build_gps_track(self);
@@ -850,29 +616,19 @@ impl SessionHandle {
         &self.synthesized_ids
     }
 
-    /// Insert or replace a math-channel result by name (upsert). Takes `&self`
-    /// via interior mutability so the Dart resolver can write back resolved
-    /// dependency channels between `eval_math` calls (spec §6). Fixed-rate
-    /// (no per-sample times); `sample_rate_hz` 0.0 denotes a scalar-as-channel.
-    pub fn store_math(&self, channel_id: &str, sample_rate_hz: f64, samples: Vec<f64>) {
+    /// [`Self::store_math_with_times`] on a uniform time axis.
+    #[cfg(test)]
+    fn store_math(&self, channel_id: &str, sample_rate_hz: f64, samples: Vec<f64>) {
         let ch = Channel::from_f64(channel_id, sample_rate_hz, samples);
         self.derived
             .write()
             .unwrap()
-            .insert(DerivedKey::Math(channel_id.to_string()), ch);
+            .insert(channel_id.to_string(), ch);
     }
 
-    /// Insert or replace a math-channel result by name (upsert), like
-    /// [`Self::store_math`], but with the caller's own `t_us` (µs since the
-    /// session's first sample) rather than a synthesized `i / rate` ramp — so
-    /// a derived math channel keeps its source's real per-sample time (C1 §8
-    /// item 5, L3-R11). `source_kind` is always `"synthesized"` in practice
-    /// (the only caller is [`crate::math::resolve::resolve_dependencies`]);
-    /// taking it as a parameter rather than hardcoding it, unlike
-    /// [`Channel::from_f64`], is deliberate — `crate::store::parquet`'s
-    /// `source_kind == "synthesized"` exclusion is exactly how a derived
-    /// channel avoids leaking into `data.parquet`, so an accidental wrong
-    /// value here is a real bug, not a style choice.
+    /// Insert or replace a derived channel by name. `t_us` is each sample's
+    /// time, µs since the session's first sample. Its source kind is
+    /// `"synthesized"`, which keeps it out of `data.parquet`.
     pub fn store_math_with_times(
         &self,
         channel_id: &str,
@@ -884,7 +640,7 @@ impl SessionHandle {
         self.derived
             .write()
             .unwrap()
-            .insert(DerivedKey::Math(channel_id.to_string()), ch);
+            .insert(channel_id.to_string(), ch);
     }
 
     /// Run `f` against the [`Channel`] for `channel_id`, wherever it lives —
@@ -900,7 +656,7 @@ impl SessionHandle {
         }
         if let Some(lazy) = &self.lazy {
             // Only names the index knows are ever put to the source: a
-            // math-store output or a lap-slice token is not a column of the
+            // derived channel is not a column of the
             // file, and asking for one would cost a footer read per
             // expression that mentions it.
             if lazy.index.iter().any(|i| i.channel_id == channel_id) {
@@ -922,7 +678,7 @@ impl SessionHandle {
             }
         }
         let store = self.derived.read().unwrap();
-        store.get(&DerivedKey::from_token(channel_id)).map(|c| f(c))
+        store.get(channel_id).map(|c| f(c))
     }
 
     /// The shared samples of lazy-handle channel `channel_id`, asked of the
@@ -936,7 +692,7 @@ impl SessionHandle {
             return None;
         }
         // Only names the index knows are ever put to the source: a math-store
-        // output or a lap-slice token is not a column of the file, and asking
+        // output is not a column of the file, and asking
         // for one would cost a footer read per expression that mentions it.
         if !lazy.index.iter().any(|i| i.channel_id == channel_id) {
             return None;
@@ -973,80 +729,16 @@ impl SessionHandle {
     /// Physical samples within the inclusive time window `[t0_secs, t1_secs]`
     /// (master design §4 seam — the lap-window slice). Fixed-rate channels map
     /// seconds→indices via the nominal rate; event-driven channels filter on
-    /// their per-sample times. The seconds↔index conversion lives here in the
-    /// engine, not scattered across Dart widgets. Empty for an absent channel or
+    /// their per-sample times. Empty for an absent channel or
     /// a window that covers no sample.
     pub fn slice_by_time(&self, channel_id: &str, t0_secs: f64, t1_secs: f64) -> Vec<f64> {
         self.with_channel(channel_id, |c| slice_channel_by_time(c, t0_secs, t1_secs))
             .unwrap_or_default()
     }
 
-    /// Slice `channel_id` to `[t0_secs, t1_secs]`, sample-0-rebase it, and upsert
-    /// it into the derived store under a typed [`DerivedKey::LapSlice`]
-    /// (`source = channel_id`). Returns `(token, length)`: the opaque storage
-    /// token the chart decimates by, and the slice length (0 = no sample in the
-    /// window — nothing stored, but the token is still returned). The slice never
-    /// crosses FFI (spec §15.3 seam). The token is stable across edits, so
-    /// re-slicing the same identity *replaces* the entry — no per-edit leak.
-    pub fn slice_lap_into_store(
-        &self,
-        channel_id: &str,
-        role: SliceRole,
-        lap: u32,
-        t0_secs: f64,
-        t1_secs: f64,
-    ) -> (String, usize) {
-        let key = DerivedKey::LapSlice {
-            source: channel_id.to_string(),
-            role,
-            lap,
-        };
-        let token = key.token();
-        // Slice inside with_channel, store after it returns: with_channel holds
-        // the derived-store READ lock when the source lives there, and the insert
-        // below takes the WRITE lock — nesting them deadlocks.
-        let sliced = self.with_channel(channel_id, |c| {
-            (slice_channel_by_time(c, t0_secs, t1_secs), c.nominal_rate_hz)
-        });
-        match sliced {
-            Some((slice, rate)) if !slice.is_empty() => {
-                let n = slice.len();
-                let ch = Channel::from_f64(&token, rate, slice);
-                self.derived.write().unwrap().insert(key, ch);
-                (token, n)
-            }
-            _ => (token, 0),
-        }
-    }
-
-    /// Drop every derived entry not backed by reality: a [`DerivedKey::Math`]
-    /// survives only when its name is in `live_sources` (the current
-    /// math-channel names); a [`DerivedKey::LapSlice`] survives only when its
-    /// `source` is a live math name **or** a base channel. Called on the eval
-    /// path with the live channel-name list, so a deleted/renamed math channel's
-    /// output and slices are reclaimed with no per-name delete wiring (spec §4).
-    pub fn retain_derived(&self, live_sources: &[String]) {
-        use std::collections::HashSet;
-        let live: HashSet<&str> = live_sources.iter().map(String::as_str).collect();
-        let base: HashSet<&str> = self
-            .session
-            .channels
-            .iter()
-            .map(|c| c.channel_id.as_str())
-            .collect();
-        self.derived.write().unwrap().retain(|k, _| match k {
-            DerivedKey::Math(name) => live.contains(name.as_str()),
-            DerivedKey::LapSlice { source, .. } => {
-                live.contains(source.as_str()) || base.contains(source.as_str())
-            }
-        });
-    }
-
     /// Welch PSD/spectrum for `channel_id`, computed entirely in the engine from
-    /// the channel's samples (materialized transiently from the compact column,
-    /// never resident in Dart). Empty [`WelchResult`](crate::fft::WelchResult)
-    /// for an absent channel. Wraps [`crate::fft::welch`] — the FFT input never
-    /// crosses FFI; only the spectrum does (master design §4 seam, Phase D-drain).
+    /// the channel's samples (materialized transiently from the compact column). Empty [`WelchResult`](crate::fft::WelchResult)
+    /// for an absent channel. Wraps [`crate::fft::welch`].
     #[allow(clippy::too_many_arguments)]
     pub fn welch_channel(
         &self,
@@ -1069,8 +761,7 @@ impl SessionHandle {
     /// Welch spectrum for `channel_id` over the inclusive time window
     /// `[t0_secs, t1_secs]`. Slices the channel by time (reusing
     /// [`slice_channel_by_time`]) then runs [`crate::fft::welch`] at the channel's
-    /// rate — the slice never crosses FFI, only the [`WelchResult`](crate::fft::WelchResult)
-    /// does. Empty result for an absent channel or a window covering no sample.
+    /// rate. Empty result for an absent channel or a window covering no sample.
     /// Pass `[0, duration]` for a whole-channel spectrum (identical to `welch_channel`).
     #[allow(clippy::too_many_arguments)]
     pub fn welch_channel_windowed(
@@ -1125,10 +816,7 @@ impl SessionHandle {
 
     /// Value-distribution histogram for `channel_id`, computed in the engine
     /// from the channel's samples (materialized transiently from the compact
-    /// column, never resident in Dart). Wraps [`crate::histogram::histogram`] —
-    /// the samples never cross FFI, only the small
-    /// [`HistogramResult`](crate::histogram::HistogramResult) does (master
-    /// design §4 seam). Empty result for an absent channel. `symmetric` centres
+    /// column). Wraps [`crate::histogram::histogram`]. Empty result for an absent channel. `symmetric` centres
     /// the range on zero (signed velocity distributions); range otherwise the
     /// data min/max.
     ///
@@ -1198,7 +886,6 @@ pub fn time_window_index_range(t_us: &[i64], t0: f64, t1: f64) -> (usize, usize)
 
 /// Maps one epoch-ms `target` to uniform-Time seconds via a bracketing binary
 /// search over the (assumed monotonic) `GPS_EpochMs` `samples`, then `/ rate`.
-/// Faithful port of the Dart `epochToUniformTimeSec` interpolation.
 fn epoch_to_time_one(samples: &[f64], rate: f64, target: f64) -> f64 {
     let last = samples.len() - 1;
     if target <= samples[0] {
@@ -1221,59 +908,7 @@ fn epoch_to_time_one(samples: &[f64], rate: f64, target: f64) -> f64 {
     (lo as f64 + frac) / rate
 }
 
-/// Like [`epoch_to_time_one`] but extrapolates past both ends using the
-/// slope of the nearest sample interval, so an epoch outside the GPS span
-/// maps to a negative time (before the session) or one beyond its end
-/// rather than saturating at the edge.
-///
-/// Slope is seconds-of-session per ms-of-epoch: one sample interval spans
-/// `1 / rate` seconds and `samples[i+1] - samples[i]` ms. A degenerate
-/// (zero or non-finite) edge interval falls back to wall-clock 1:1
-/// (1000 ms = 1 s), which is what `GPS_EpochMs` means anyway.
-fn epoch_to_time_one_extrapolated(samples: &[f64], rate: f64, target: f64) -> f64 {
-    let last = samples.len() - 1;
-    let edge_slope = |a: f64, b: f64| {
-        let span_ms = b - a;
-        if span_ms.is_finite() && span_ms != 0.0 {
-            (1.0 / rate) / span_ms
-        } else {
-            0.001
-        }
-    };
-    if target < samples[0] {
-        let slope = if last == 0 {
-            0.001
-        } else {
-            edge_slope(samples[0], samples[1])
-        };
-        return (target - samples[0]) * slope;
-    }
-    if target > samples[last] {
-        let slope = if last == 0 {
-            0.001
-        } else {
-            edge_slope(samples[last - 1], samples[last])
-        };
-        return last as f64 / rate + (target - samples[last]) * slope;
-    }
-    epoch_to_time_one(samples, rate, target)
-}
-
 impl crate::math::eval::ChannelLookup for SessionHandle {
-    fn estimator_channel(&self, channel_id: &str) -> Option<crate::math::eval::LookupChannel> {
-        if Self::SOLVER_CHANNELS.contains(&channel_id) {
-            // Read, never computed: present only where the ride was solved.
-            return self.lookup(channel_id);
-        }
-        if !Self::ESTIMATOR_CHANNELS.contains(&channel_id) {
-            return None;
-        }
-        if !self.run_estimator_once() {
-            return None;
-        }
-        self.lookup(channel_id)
-    }
-
     fn lookup(&self, name: &str) -> Option<crate::math::eval::LookupChannel> {
         // Base + synthesized channels win over the math store (with_channel
         // checks session.channels first). The evaluator needs the whole array.
@@ -1325,7 +960,7 @@ impl crate::math::eval::ChannelLookup for SessionHandle {
 
     fn best_time_base_dims(&self) -> Option<(usize, f64)> {
         // Highest-rate non-event channel with the most samples, across base +
-        // math store. Mirrors Dart `_resolveTimeBase`'s fallback scan.
+        // math store.
         let mut best: Option<(usize, f64)> = None;
         let mut consider = |len: usize, rate: f64| {
             if rate > 0.0 && best.map_or(true, |(blen, _)| len > blen) {
@@ -1472,42 +1107,6 @@ mod tests {
     }
 
     #[test]
-    fn derived_key_token_round_trips_for_math_and_slice() {
-        // Arrange
-        let math = DerivedKey::Math("Fork velocity".to_string());
-        let main = DerivedKey::LapSlice {
-            source: "Fork velocity".to_string(),
-            role: SliceRole::Main,
-            lap: 7,
-        };
-        let overlay = DerivedKey::LapSlice {
-            source: "IMU0_AccelZ".to_string(),
-            role: SliceRole::Overlay,
-            lap: 12,
-        };
-
-        // Act + Assert — token() then from_token() is the identity.
-        assert_eq!(DerivedKey::from_token(&math.token()), math);
-        assert_eq!(DerivedKey::from_token(&main.token()), main);
-        assert_eq!(DerivedKey::from_token(&overlay.token()), overlay);
-    }
-
-    #[test]
-    fn math_token_is_plain_name_slice_token_is_sentinel_prefixed_and_distinct() {
-        // Arrange / Act / Assert
-        assert_eq!(DerivedKey::Math("Speed".to_string()).token(), "Speed");
-        let slice = DerivedKey::LapSlice {
-            source: "Speed".to_string(),
-            role: SliceRole::Main,
-            lap: 3,
-        };
-        assert!(slice.token().starts_with('\u{1}'));
-        // A math output named "Speed" and a lap slice of "Speed" produce
-        // different tokens — they can never collide in the store.
-        assert_ne!(DerivedKey::Math("Speed".to_string()).token(), slice.token());
-    }
-
-    #[test]
     fn from_channels_runs_synthesis_and_reports_metadata() {
         // Arrange — one 10 Hz channel of 20 samples: t_us spans sample 0 to
         // sample 19 (0 to 1_900_000 µs) — duration_ms is that real span
@@ -1636,93 +1235,6 @@ mod tests {
     }
 
     #[test]
-    fn slice_lap_into_store_stores_under_typed_key_addressable_by_token() {
-        // Arrange — source in the derived store; the slice read and the store
-        // write must not hold the RwLock simultaneously (deadlock regression).
-        let h = SessionHandle::from_channels(test_meta(), vec![]);
-        h.store_math("M", 10.0, (0..100).map(|i| i as f64).collect());
-
-        // Act — slice [1,2] s = indices 10..=20 → 11 samples.
-        let (token, len) = h.slice_lap_into_store("M", SliceRole::Main, 7, 1.0, 2.0);
-
-        // Assert — stored at the source rate, addressable by the returned token.
-        use crate::math::eval::ChannelLookup;
-        assert_eq!(len, 11);
-        assert!(token.starts_with('\u{1}'));
-        let stored = h.lookup(&token).unwrap();
-        assert_eq!(stored.samples, (10..=20).map(|i| i as f64).collect::<Vec<_>>().into());
-        assert_eq!(stored.sample_rate_hz, 10.0);
-    }
-
-    #[test]
-    fn slice_lap_into_store_does_not_collide_with_same_named_math_output() {
-        // Arrange
-        let h = SessionHandle::from_channels(test_meta(), vec![]);
-        h.store_math("M", 10.0, (0..100).map(|i| i as f64).collect());
-
-        // Act — slice M into a lap slice whose source is also "M".
-        let (token, _) = h.slice_lap_into_store("M", SliceRole::Main, 1, 1.0, 2.0);
-
-        // Assert — the math output "M" survives intact; the slice has its own id.
-        assert_eq!(h.channel_min_max("M"), Some((0.0, 99.0)));
-        assert_ne!(token, "M");
-    }
-
-    #[test]
-    fn slice_lap_into_store_replaces_same_identity_in_place() {
-        // Arrange
-        let h = SessionHandle::from_channels(test_meta(), vec![]);
-        h.store_math("M", 10.0, (0..100).map(|i| i as f64).collect());
-
-        // Act — same (source, role, lap), two different windows.
-        let (t1, _) = h.slice_lap_into_store("M", SliceRole::Main, 5, 1.0, 2.0);
-        let b1 = h.channel_min_max(&t1);
-        let (t2, _) = h.slice_lap_into_store("M", SliceRole::Main, 5, 3.0, 4.0);
-        let b2 = h.channel_min_max(&t2);
-
-        // Assert — stable token, content replaced in place (not appended).
-        assert_eq!(t1, t2);
-        assert_ne!(b1, b2);
-    }
-
-    #[test]
-    fn slice_lap_into_store_empty_window_stores_nothing() {
-        // Arrange
-        let h = SessionHandle::from_channels(test_meta(), vec![input_channel("X", 10.0, vec![0.0; 10])]);
-
-        // Act + Assert — window past the data, and an absent channel: length 0,
-        // nothing addressable under the token.
-        let (token, len) = h.slice_lap_into_store("X", SliceRole::Main, 1, 5.0, 6.0);
-        assert_eq!(len, 0);
-        assert!(h.channel_min_max(&token).is_none());
-        let (_, absent) = h.slice_lap_into_store("nope", SliceRole::Main, 1, 0.0, 1.0);
-        assert_eq!(absent, 0);
-    }
-
-    #[test]
-    fn retain_derived_keeps_live_and_base_sources_drops_orphans() {
-        // Arrange — base channel "B"; math outputs "Keep" and "Gone"; a lap
-        // slice of each math output and one of the base channel.
-        let h = SessionHandle::from_channels(test_meta(), vec![input_channel("B", 10.0, vec![1.0; 20])]);
-        h.store_math("Keep", 10.0, vec![3.0; 20]);
-        h.store_math("Gone", 10.0, vec![4.0; 20]);
-        let (keep_slice, _) = h.slice_lap_into_store("Keep", SliceRole::Main, 1, 0.0, 0.5);
-        let (gone_slice, _) = h.slice_lap_into_store("Gone", SliceRole::Main, 1, 0.0, 0.5);
-        let (base_slice, _) = h.slice_lap_into_store("B", SliceRole::Overlay, 2, 0.0, 0.5);
-
-        // Act — only "Keep" remains a live math channel.
-        h.retain_derived(&["Keep".to_string()]);
-
-        // Assert — live output + its slice + the base-sourced slice survive;
-        // the orphaned output and its slice are dropped.
-        assert!(h.channel_min_max("Keep").is_some());
-        assert!(h.channel_min_max(&keep_slice).is_some());
-        assert!(h.channel_min_max(&base_slice).is_some());
-        assert!(h.channel_min_max("Gone").is_none());
-        assert!(h.channel_min_max(&gone_slice).is_none());
-    }
-
-    #[test]
     fn from_path_missing_file_is_io_error() {
         // Act
         let r = SessionHandle::from_path("definitely/not/a/real/file.idl0");
@@ -1797,7 +1309,7 @@ mod tests {
         // And the stored channel is marked "synthesized" so store/parquet.rs
         // excludes it from data.parquet (C1 §4.1) — not optional.
         let store = h.derived.read().unwrap();
-        let stored = store.get(&DerivedKey::Math("Derived".to_string())).unwrap();
+        let stored = store.get("Derived").unwrap();
         assert_eq!(stored.source_kind, "synthesized");
     }
 
@@ -1940,68 +1452,6 @@ mod tests {
         // Assert
         assert!((out[0] - 3.0).abs() < 1e-9);
         assert!((out[1] - 0.0).abs() < 1e-9);
-    }
-
-    #[test]
-    fn epoch_ms_to_time_secs_extrapolated_maps_below_span_to_negative_seconds() {
-        // Arrange — 1 Hz GPS starting at epoch 10_000 ms.
-        let meta = SessionMetaInput {
-            session_id: String::new(),
-            device_id: None,
-            timestamp_utc_ms: 10_000,
-            config_checksum: None,
-        };
-        let epochs: Vec<f64> = (0..5).map(|i| 10_000.0 + i as f64 * 1000.0).collect();
-        let h = SessionHandle::from_channels(meta, vec![input_channel("GPS_EpochMs", 1.0, epochs)]);
-
-        // Act — 3 s before the first fix.
-        let out = h.epoch_ms_to_time_secs_extrapolated(&[7_000.0]);
-
-        // Assert — clamping would give 0.0; the true mapping is -3 s.
-        assert!((out[0] - -3.0).abs() < 1e-9, "got {}", out[0]);
-    }
-
-    #[test]
-    fn epoch_ms_to_time_secs_extrapolated_maps_above_span_past_the_end() {
-        // Arrange — 1 Hz GPS, 5 fixes → span ends at t = 4 s.
-        let meta = SessionMetaInput {
-            session_id: String::new(),
-            device_id: None,
-            timestamp_utc_ms: 10_000,
-            config_checksum: None,
-        };
-        let epochs: Vec<f64> = (0..5).map(|i| 10_000.0 + i as f64 * 1000.0).collect();
-        let h = SessionHandle::from_channels(meta, vec![input_channel("GPS_EpochMs", 1.0, epochs)]);
-
-        // Act — 6 s past the last fix (last fix epoch 14_000 → t = 4).
-        let out = h.epoch_ms_to_time_secs_extrapolated(&[20_000.0]);
-
-        // Assert — clamping would give 4.0; the true mapping is 10 s.
-        assert!((out[0] - 10.0).abs() < 1e-9, "got {}", out[0]);
-    }
-
-    #[test]
-    fn epoch_ms_to_time_secs_extrapolated_matches_clamped_inside_the_span() {
-        // Arrange
-        let meta = SessionMetaInput {
-            session_id: String::new(),
-            device_id: None,
-            timestamp_utc_ms: 1000,
-            config_checksum: None,
-        };
-        let epochs: Vec<f64> = (0..10).map(|i| 1000.0 + i as f64 * 100.0).collect();
-        let h =
-            SessionHandle::from_channels(meta, vec![input_channel("GPS_EpochMs", 10.0, epochs)]);
-
-        // Act — in-range values must be untouched by the extrapolation path.
-        let probes = [1000.0, 1250.0, 1900.0];
-        let clamped = h.epoch_ms_to_time_secs(&probes);
-        let extrapolated = h.epoch_ms_to_time_secs_extrapolated(&probes);
-
-        // Assert
-        for (a, b) in clamped.iter().zip(extrapolated.iter()) {
-            assert!((a - b).abs() < 1e-12, "clamped {a} vs extrapolated {b}");
-        }
     }
 
     #[test]
@@ -2323,133 +1773,6 @@ mod tests {
         assert_eq!(event_times, Some(vec![0.0, 1.5, 3.2]));
         assert_eq!(fixed_times, None);
         assert_eq!(absent_times, None);
-    }
-
-    /// A level, stationary session in `.idl0` channel form: 2 s of IMU0 at
-    /// 800 Hz reading +1 g on Z with no rotation.
-    fn level_parked_handle() -> SessionHandle {
-        let n = 1600;
-        let g = crate::estimate::attitude::G_MPS2;
-        let zeros = vec![0.0; n];
-        SessionHandle::from_channels(
-            SessionMetaInput {
-                session_id: String::new(),
-                device_id: None,
-                timestamp_utc_ms: 0,
-                config_checksum: None,
-            },
-            vec![
-                input_channel("IMU0_AccelX", 800.0, zeros.clone()),
-                input_channel("IMU0_AccelY", 800.0, zeros.clone()),
-                input_channel("IMU0_AccelZ", 800.0, vec![g; n]),
-                input_channel("IMU0_GyroX", 800.0, zeros.clone()),
-                input_channel("IMU0_GyroY", 800.0, zeros.clone()),
-                input_channel("IMU0_GyroZ", 800.0, zeros),
-            ],
-        )
-    }
-
-    #[test]
-    fn estimator_channel_caches_every_output_on_first_call() {
-        // Arrange
-        use crate::math::eval::ChannelLookup;
-        let h = level_parked_handle();
-
-        // Act — ask for one channel.
-        let roll = h.estimator_channel("IEKF roll (deg)");
-
-        // Assert — all of them are now resident, so the run happened once and
-        // populated the whole set rather than one channel at a time.
-        assert!(roll.is_some(), "roll channel missing");
-        for id in SessionHandle::ESTIMATOR_CHANNELS {
-            assert!(
-                h.channel_meta(id).is_some(),
-                "{id} not cached after the estimator ran"
-            );
-        }
-    }
-
-    #[test]
-    fn estimator_channel_every_builtin_selector_is_served() {
-        // Arrange — each selector the estimator builtins accept, by the id it
-        // reads. A stored output the handle does not serve reads as "the
-        // estimator could not run" in a workbook.
-        use crate::math::eval::ChannelLookup;
-        let h = level_parked_handle();
-        let selectors = [
-            ("wheel_velocity", "front"),
-            ("wheel_velocity", "rear"),
-            ("body_accel", "long"),
-            ("body_accel", "lat"),
-            ("attitude", "roll"),
-            ("attitude", "pitch"),
-            ("attitude", "heading"),
-            ("attitude", "heading_sigma"),
-            ("attitude", "course"),
-            ("attitude", "slip"),
-            ("attitude", "slip_sigma"),
-            ("attitude", "steer_sigma"),
-            ("attitude", "steer_needed"),
-            ("attitude", "understeer"),
-        ];
-
-        // Act
-        let missing: Vec<&str> = selectors
-            .iter()
-            .map(|(name, arg)| crate::math::eval::estimator_channel_id(name, arg).unwrap())
-            .filter(|id| h.estimator_channel(id).is_none())
-            .collect();
-
-        // Assert
-        assert!(missing.is_empty(), "not served: {missing:?}");
-    }
-
-    #[test]
-    fn estimator_channel_solver_channel_not_solved_none_and_the_filter_never_runs() {
-        // Arrange
-        use crate::math::eval::ChannelLookup;
-        let h = level_parked_handle();
-
-        // Act
-        let travel = h.estimator_channel("Front travel (mm)");
-
-        // Assert — absent, and asking did not run the old filter.
-        assert!(travel.is_none());
-        assert!(h.channel_meta("IEKF roll (deg)").is_none(), "the IEKF ran for a solver channel");
-    }
-
-    #[test]
-    fn estimator_channel_solver_channel_stored_by_the_library_is_served() {
-        // Arrange
-        use crate::math::eval::ChannelLookup;
-        let h = level_parked_handle();
-        h.store_math_with_times("Steer (deg)", 100.0, vec![1.0, 2.0], vec![0, 10_000]);
-
-        // Act
-        let steer = h.estimator_channel("Steer (deg)");
-
-        // Assert
-        assert_eq!(steer.map(|c| c.samples.to_vec()), Some(vec![1.0, 2.0]));
-    }
-
-    #[test]
-    fn estimator_channel_returns_none_for_a_session_without_imu0() {
-        // Arrange
-        use crate::math::eval::ChannelLookup;
-        let h = handle_with(vec![input_channel("GPS_SpeedKmh", 1.0, vec![0.0; 10])]);
-
-        // Act + Assert — no IMU0 means the estimator cannot run.
-        assert!(h.estimator_channel("IEKF roll (deg)").is_none());
-    }
-
-    #[test]
-    fn estimator_channel_ignores_names_it_does_not_own() {
-        // Arrange
-        use crate::math::eval::ChannelLookup;
-        let h = level_parked_handle();
-
-        // Act + Assert — a base channel is not an estimator output.
-        assert!(h.estimator_channel("IMU0_AccelZ").is_none());
     }
 
 }

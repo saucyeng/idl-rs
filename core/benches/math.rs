@@ -6,8 +6,6 @@
 //! its times out, which would be timed as part of every kernel.)
 //! `bench/bench_numpy.py` times the matching numpy or scipy statement on inputs
 //! built by the same formula, and `bench/report.py` puts the two side by side.
-//! Method: idl1-app's
-//! `docs/superpowers/specs/2026-12-20-idl1-engine-benchmarks-DRAFT.md` §4.
 //!
 //! Run: `cargo bench -p idl-rs --bench math`, or one case with
 //! `cargo bench -p idl-rs --bench math -- 'welch/'`.

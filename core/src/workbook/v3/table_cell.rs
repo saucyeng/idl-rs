@@ -11,8 +11,7 @@ use super::error::{self, WorkbookError};
 // key silently vanishes) and no `#[serde(skip_serializing_if)]` on its
 // `Option` fields (a re-serialized empty `Cell` becomes
 // `{"formula":null,"literal":null,"name":null}` instead of `{}`) — both gaps
-// live in `table/model.rs`, shared with v2's `.idl0wb`, out of this lane's
-// scope. Load-bearing for the save path and for C2 §7's per-cell merge,
+// live in `table/model.rs`. Load-bearing for the save path and for C2 §7's per-cell merge,
 // where every table cell would otherwise read as changed after one no-op
 // save.
 

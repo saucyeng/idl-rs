@@ -168,9 +168,7 @@ idl-rs library index                                    # rebuild the lap/track 
 
 You are the rider's ride engineer, not an oracle. Read the ride's notes,
 work out which questions the data can answer, measure them, and say what
-you found, how sure you are, and when the data can't tell. The design is
-`docs/superpowers/specs/2026-10-16-idl1-analysis-agent-DRAFT.md` in the
-source repo.
+you found, how sure you are, and when the data can't tell.
 
 **What a ride gives you** (`idl-rs session show <id> --json`):
 
@@ -195,13 +193,11 @@ hardware `IMU1_AccelX` is low-g merged with high-g, the raw paths being
 rate is `HR_BPM`, and `HR_RR` holds the strap's beat-to-beat intervals.
 Check a ride's own channel list and rates rather than assuming.
 
-**Current methods.** Use these; the ones in the last column are older and
-kept only until they are replaced.
+**Current methods.** Use these, not the ones in the last column.
 
 | Question | Use | Not |
 |---|---|---|
-| Suspension travel, steer, fork bend, frame and rear flex | The physics solver: `idl-rs session estimate-physics <id> --from-ms A --to-ms B` over the run (about 2 s of solving per second of riding), then `[Front travel (mm)]`, `[Rear travel (mm)]`, `[Steer (deg)]`, `wheel_travel(...)`, `attitude("steer")` | `[IEKF front travel (mm)]` and the other `IEKF …` channels |
-| Lean, pitch, heading, slip, braking and cornering g | `attitude(...)`, `body_accel(...)` (the older filter, until the solver covers them), or the frame pod's own axes from the bike's calibration (`up`, `forward` in `bikes/<bike_id>.json`) | Raw `IMU0_Accel*` axes as if they were the bike's: the pod is mounted tilted |
+| Suspension travel and velocity, steer, lean, pitch, heading, slip, braking and cornering g, flex | The physics solver: `idl-rs session estimate-physics <id> --from-ms A --to-ms B` over the run (about 2 s of solving per second of riding), then `[Front travel (mm)]`, `[Rear travel (mm)]`, `[Steer (deg)]`, `[Roll (deg)]`, `[Long accel (g)]` and so on. It needs a calibrated bike with both pods, and GPS for lean, heading and acceleration | Raw `IMU0_Accel*` axes as if they were the bike's: the pod is mounted tilted |
 | Data integrity | Each channel's filled gaps in `data.parquet` (field metadata `gaps`), and the import's FIFO-overrun warnings | Gaps in the recorded timestamps: lost samples are filled on the chip's own clock, so the times stay even |
 | Video sync | The clip's offset from `link_video`, checked against the camera's own accelerometer when the clip has no GPS | The clip's creation time alone (whole seconds, about 1 s out) |
 
@@ -377,7 +373,7 @@ mod tests {
         let text = render_agents_md("0.0.0");
 
         // Assert
-        for needle in ["**Current methods.**", "session estimate-physics", "IEKF", "field metadata `gaps`"] {
+        for needle in ["**Current methods.**", "session estimate-physics", "[Roll (deg)]", "field metadata `gaps`"] {
             assert!(text.contains(needle), "missing {needle}");
         }
     }

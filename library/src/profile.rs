@@ -1,6 +1,5 @@
 //! Bike-profile persistence (contract C4 §2 — `profiles/<profile_id>.idl0p`,
-//! added post-sign, lead ruling R6). Port of `bike_profile.dart` /
-//! `profile_store.dart`: one JSON file per profile, atomic writes; a
+//! added post-sign, lead ruling R6). One JSON file per profile, atomic writes; a
 //! malformed file is skipped on load and reported to the caller (never
 //! printed — core is PURE, CLAUDE.md §2), not a failure of the whole load.
 
@@ -59,7 +58,7 @@ fn profiles_dir(data_root: &Path) -> PathBuf {
 
 /// The result of [`load_all`]: every profile that parsed, plus every file
 /// that didn't (its path and the reason) — a malformed profile never fails
-/// the whole load (matches `profile_store.dart`'s behaviour).
+/// the whole load.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProfileLoad {
     /// Successfully-parsed profiles, sorted by `profile_name` ascending.

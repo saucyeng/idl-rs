@@ -1,4 +1,4 @@
-//! Pure lap-indexing core (IDL0_SPEC §17.4): load the track library, hash it,
+//! Pure lap-indexing core: load the track library, hash it,
 //! detect this session's track visits and the laps within each, and
 //! session-wide-renumber the top-level lap list. Reads only a
 //! [`SessionHandle`] already in memory and a slice of [`Track`]s already read
@@ -58,11 +58,8 @@ impl fmt::Display for LapIndexError {
 
 impl std::error::Error for LapIndexError {}
 
-/// Opaque stamp over the track library; callers must not parse it. Port of
-/// idl0's `trackLibraryHash` (`track_provider.dart`), with idl0's `sha1`
-/// swapped for this crate's own `sha2` dependency (no `sha1` crate is
-/// vendored here) — same algorithm shape, `"sha256:"` prefix instead of
-/// `"sha1:"`. Builds `"<track_id>:<updated_at_ms>"` per track, sorts the
+/// Opaque stamp over the track library; callers must not parse it.
+/// Builds `"<track_id>:<updated_at_ms>"` per track, sorts the
 /// strings so track order never affects the hash, joins with `'|'`, and
 /// hashes the UTF-8 bytes. An empty library hashes the empty string.
 pub fn track_library_hash(tracks: &[Track]) -> String {
@@ -126,10 +123,10 @@ pub struct LapIndex {
 /// `handle` + `tracks`: no filesystem access, no clock, no RNG. Never an
 /// error — an empty `tracks` slice, no surviving visit window, or a resolved
 /// track with no lap timing all fold into an honest-empty [`LapIndex`]
-/// (IDL0_SPEC §17.4) rather than failing.
+/// rather than failing.
 ///
 /// 1. `detect_visits` runs with `VisitParams::default()` — tuning lives once
-///    in the engine (IDL0_SPEC §17.3), this function takes no overrides.
+///    in the engine, this function takes no overrides.
 ///    Visits come from gate crossings, so a track with `timing: None` never
 ///    has one.
 /// 2. Each window's `Track` is resolved by id (see [`resolve_visit`] for the
@@ -358,7 +355,7 @@ pub fn index_laps_with_tracks(
     })
 }
 
-/// IDL0_SPEC §17.4's "Rescan Tracks": rebuilds the handle from
+/// "Rescan Tracks": rebuilds the handle from
 /// `sessions/<id>/data.parquet` (so a rescan sees the same signal data
 /// import saw, without re-parsing the original source blob), then calls
 /// [`index_laps`] with `force = true` so a rescan always recomputes even
@@ -381,7 +378,7 @@ pub fn reindex_laps(data_root: &Path, session_id: &str) -> Result<LapIndexReport
 /// built from that same slice — kept as documented defence, precedent
 /// `list_math_builtins`'s unreachable branch) or whose matched track has no
 /// lap timing both return an empty `laps` and a warning; the visit is always
-/// returned (IDL0_SPEC §17.4's "visits present, laps absent").
+/// returned (visits present, laps absent).
 fn resolve_visit(handle: &SessionHandle, window: idl_rs::tracks::VisitWindow, tracks: &[Track]) -> (TrackVisitJson, Option<String>) {
     let id = visit_id(&window.track_id, window.start_timestamp_ms, window.end_timestamp_ms);
     let track = tracks.iter().find(|t| t.id == window.track_id);

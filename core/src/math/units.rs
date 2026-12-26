@@ -778,10 +778,6 @@ fn function_unit_rule(name: &str, arg_count: usize) -> (FnUnitRule, Vec<FnUnitCh
         // corrected from the original brief's Fixed(s)/Fixed(m) (lead
         // ruling, this dispatch's message).
         "lap_delta_time" | "lap_delta_dist" => (SameAsArg(0), no_checks),
-        "attitude" => (Fixed("deg"), no_checks),
-        "body_accel" => (Fixed("g"), no_checks),
-        "wheel_travel" => (Fixed("mm"), no_checks),
-        "wheel_velocity" => (Fixed("mm/s"), no_checks),
         "vec" => (AllMatch(vec![0, 1, 2]), no_checks),
         "vx" | "vy" | "vz" => (SameAsArg(0), no_checks),
         "vadd" | "vsub" => (AllMatch(vec![0, 1]), no_checks),
@@ -1693,19 +1689,6 @@ mod tests {
 
         // Assert
         assert_eq!(unit, Unit::Known(UnitExpr::parse("g/Hz^(1/2)").unwrap()));
-    }
-
-    #[test]
-    fn infer_body_accel_is_fixed_g_regardless_of_argument() {
-        // Arrange
-        let ast = parse("body_accel(\"long\")");
-        let lk = units(&[]);
-
-        // Act
-        let (unit, _) = infer(&ast, &lk);
-
-        // Assert
-        assert_eq!(unit, Unit::Known(UnitExpr::atom("g")));
     }
 
     #[test]

@@ -1,5 +1,4 @@
-//! Video↔session sync-offset estimation. See IDL0_SPEC §33.3 and video spec
-//! §4.3; ported from idl0 unchanged in behaviour (Isaac, 2026-10-16: "just
+//! Video↔session sync-offset estimation. Ported from idl0 unchanged in behaviour (Isaac, 2026-10-16: "just
 //! use the architecture from idl0 for now").
 //!
 //! Contract (C1 §6): `session_time_s = video_time_s + offset_s`, where

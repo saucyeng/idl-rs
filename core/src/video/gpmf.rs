@@ -1,5 +1,5 @@
 //! GPMF (GoPro Metadata Format) KLV parsing → camera telemetry.
-//! See IDL0_SPEC §33.3 and GoPro's published gpmf-parser format doc.
+//! See GoPro's published gpmf-parser format doc.
 //!
 //! KLV: 4-byte FourCC key, 1-byte type char, 1-byte struct size, 2-byte BE
 //! repeat count; payload = size × repeat bytes, padded to 4-byte alignment.

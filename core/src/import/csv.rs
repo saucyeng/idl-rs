@@ -1,6 +1,6 @@
 //! Trivial CSV import (design doc D4 — low priority; §15 "CSV beyond a
 //! trivial importer" is explicitly deferred). The input shape here is
-//! `docs/IDL0_SPEC.md` §15a.4's minimal definition: a `t_seconds` column
+//! minimal: a `t_seconds` column
 //! plus one column per channel, comma-separated, no quoting/escaping.
 
 use crate::session::{Channel, Session, SourceFormat, TimestampSource};
@@ -10,7 +10,7 @@ use super::{ImportedSession, Importer, ImporterError, ImporterWarning};
 /// This importer implementation's own version string (C1 §4.3).
 pub const CSV_IMPORTER_VERSION: &str = "0.1.0";
 
-/// Imports the trivial CSV shape documented in `docs/IDL0_SPEC.md` §15a.4:
+/// Imports the trivial CSV shape:
 /// header `t_seconds,<channel>,...`, comma-separated, no quoting/escaping,
 /// an empty cell meaning "no sample for this channel at this row."
 pub struct CsvImporter;

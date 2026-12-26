@@ -1,12 +1,12 @@
 //! Clipping reconstruction — rebuilds IMU acceleration peaks that saturated
-//! at the sensor rail (±32 g on the LSM6DSO32TR, IDL0_SPEC §3.2).
+//! at the sensor rail (±32 g on the LSM6DSO32TR).
 //!
 //! A clipped segment is a run of consecutive samples pinned within `eps` of
 //! the rail. The true peak is reconstructed by fitting a smooth asymmetric
 //! analytic pulse to the segment's unclipped shoulders, so acceleration AND
 //! its derivatives (jerk = a′, jounce = a″) are physically close to truth.
 //!
-//! Pure functions — data in, data out. No Flutter, no I/O.
+//! Pure functions: data in, data out.
 
 use nalgebra::{Matrix2, Vector2};
 
@@ -375,7 +375,7 @@ fn fit_pulse(
 /// Tunable reconstruction configuration. The shipped defaults come from
 /// [default_params], chosen by the dev tuning harness (see the `harness_tests`
 /// module) against real sub-limit events. The ±32 g rail is the LSM6DSO32TR
-/// limit (IDL0_SPEC §3.2); revisit if the hardware moves to a ±64 g part.
+/// limit; revisit if the hardware moves to a ±64 g part.
 #[derive(Clone, Copy, Debug)]
 struct ReconstructParams {
     /// Saturation magnitude in channel units (g). Default 32.0.
@@ -391,12 +391,6 @@ struct ReconstructParams {
 }
 
 /// The shipped reconstruction defaults, baked in from the dev tuning harness.
-///
-/// A plain free function rather than a `Default` impl on purpose: flutter_rust_
-/// bridge special-cases `Default` and would expose `ReconstructParams::default`
-/// (dragging the struct and `KernelKind` across the FFI boundary) even though
-/// the type is private. Keeping this a private `fn` ensures `declip` is the only
-/// symbol that crosses to Dart.
 fn default_params() -> ReconstructParams {
     ReconstructParams {
         rail: 32.0,
@@ -484,8 +478,8 @@ fn reconstruct_clipped(
     out
 }
 
-/// Reconstructs IMU acceleration peaks clipped at the ±32 g rail. FRB entry
-/// point for the `declip(ch)` math-channel function.
+/// Reconstructs IMU acceleration peaks clipped at the ±32 g rail. The
+/// `declip(ch)` workbook function.
 ///
 /// `accel`: acceleration samples in g (a saturating LSM6DSO32TR channel).
 /// `sample_rate_hz`: channel sample rate in Hz.
@@ -576,8 +570,7 @@ struct TuneReport {
 /// sample above `rail` contribute 0 (nothing to reconstruct).
 ///
 /// Dev-only: invoked by the `harness_tests::declip_tune_report` runner to pick
-/// the shipped [ReconstructParams::default]. Compiled only under `cfg(test)`,
-/// so it never reaches the shipped build or the FRB boundary.
+/// the shipped [default_params].
 #[cfg(test)]
 fn tune_shape(
     events: &[Vec<f64>],

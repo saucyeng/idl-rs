@@ -1,6 +1,5 @@
 //! Synthesizes the `Time` and `Distance` base channels appended to a parsed
-//! session, mirroring the Dart `channelDataProvider` synthesis
-//! (app/lib/providers/channel_provider.dart §57-176). One source of truth so
+//! session. One source of truth so
 //! the app and the CLI derive identical base channels.
 
 use crate::integration::integrate;
@@ -148,7 +147,7 @@ pub fn synthesize_base_channels(session: &mut Session) -> Vec<String> {
 /// Cumulative distance (metres) at the GPS rate plus that rate, or `None` when
 /// `GPS_SpeedKmh` is absent/empty. Trapezoidal-integrates speed/3.6 (km/h →
 /// m/s) via [`integrate`]; interpolation onto the Time grid is lazy
-/// ([`RawColumn::Interp`]). Mirrors Dart `_synthesiseDistance` step 1.
+/// ([`RawColumn::Interp`]).
 fn synthesize_distance_base(channels: &[Channel]) -> Option<(Vec<f64>, f64)> {
     let speed = channels.iter().find(|c| {
         c.channel_id == "GPS_SpeedKmh" && c.nominal_rate_hz > 0.0 && !c.is_empty()

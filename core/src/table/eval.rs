@@ -158,10 +158,6 @@ impl ChannelLookup for CellLookup<'_> {
     fn lookup(&self, name: &str) -> Option<LookupChannel> {
         self.row_source.lookup(name)
     }
-    fn estimator_channel(&self, channel_id: &str) -> Option<LookupChannel> {
-        self.row_source.estimator_channel(channel_id)
-    }
-
     fn lookup_cell(&self, body: &str) -> Option<f64> {
         let addr = single_addr(self, body)?;
         self.values.get(&addr).copied()
@@ -197,14 +193,6 @@ impl ChannelLookup for WindowedHandle<'_> {
             sample_rate_hz: 0.0,
             t_us: std::sync::Arc::from(&[] as &[i64]),
         })
-    }
-    /// Populate the estimator's outputs into the session store via the handle,
-    /// then read the channel back through [`Self::lookup`] so a table cell
-    /// still honours its row's time window — a raw forward would hand back the
-    /// whole session regardless of the window.
-    fn estimator_channel(&self, channel_id: &str) -> Option<LookupChannel> {
-        self.handle.estimator_channel(channel_id)?;
-        self.lookup(channel_id)
     }
 }
 
@@ -272,9 +260,6 @@ impl ChannelLookup for DefinitionsOverRow<'_> {
                 t_us: def.t_us.clone(),
             }),
         }
-    }
-    fn estimator_channel(&self, channel_id: &str) -> Option<LookupChannel> {
-        self.base.estimator_channel(channel_id)
     }
 }
 

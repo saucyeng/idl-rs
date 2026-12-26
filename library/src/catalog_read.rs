@@ -140,9 +140,7 @@ pub struct LapDetail {
     pub start_time_secs: f64,
     pub end_time_secs: f64,
     /// C1 §6 `laps[].sectors` — re-exports `session_json`'s landed
-    /// [`SectorJson`], which pins C3 §6 item 11 (closed 2026-09-06): the
-    /// element shape is whatever `session.json` actually contains, not
-    /// IDL0_SPEC §15.2's illustrative `sector_name`/`sector_time_ms` guess.
+    /// [`SectorJson`] as `session.json` holds them.
     pub sectors: Vec<SectorJson>,
     /// C1 §6 `laps[].neutral_zone_visits` — re-exports the landed
     /// [`NeutralZoneVisitJson`] (C3 §6 item 11).

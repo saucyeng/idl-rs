@@ -1,5 +1,4 @@
-//! IMU timing for `.idl1` files (DRAFT spec 2026-10-15
-//! `docs/superpowers/specs/2026-10-15-idl1-file-format-DRAFT.md` §3).
+//! IMU timing for `.idl1` files.
 //!
 //! Pure functions, no I/O. Each LSM6DSV320X has one oscillator that drives
 //! its sample rate and its timestamp counter, so:
@@ -15,6 +14,8 @@
 //!
 //! Chip timestamps are `u32` ticks on the wire; [`unwrap_u32`] makes them a
 //! monotonic `i64` first.
+
+use crate::statistics::median;
 
 /// One `(chip time, ESP32 time)` pair from a drain: the chip's TIMESTAMP
 /// register (unwrapped ticks) and `esp_timer` (µs) read together.
@@ -55,18 +56,6 @@ pub fn unwrap_u32(values: &[u32]) -> Vec<i64> {
         prev = Some(v);
     }
     out
-}
-
-/// The median of `values` (mean of the two middle values for an even
-/// count). `None` when empty. Sorts a copy; NaNs sort last.
-fn median(values: &[f64]) -> Option<f64> {
-    if values.is_empty() {
-        return None;
-    }
-    let mut v = values.to_vec();
-    v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Greater));
-    let n = v.len();
-    Some(if n % 2 == 1 { v[n / 2] } else { (v[n / 2 - 1] + v[n / 2]) / 2.0 })
 }
 
 /// A robust line `esp = slope × chip + intercept` through `pairs`: the slope

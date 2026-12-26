@@ -3,7 +3,6 @@
 //! Equivalent to scipy.signal.cumtrapz(y, dx=1/fs, initial=0).
 //! sci-rs 0.4 does not include cumtrapz; the algorithm is implemented directly.
 //!
-//! See docs/signal_pipeline.md and IDL0_SPEC.md §10.
 
 /// Integrates a signal using the trapezoidal rule, returning a cumulative
 /// integral of the same length as the input.

@@ -1,7 +1,7 @@
 //! A bike's drivetrain for the drivetrain simulator (`sim`): where the
 //! chainring, derailleur, rollers and the surfaces the chain can hit sit, and
 //! the masses, torques and teeth that drive the chain's dynamics. Spec:
-//! idl1-app `docs/superpowers/specs/2026-11-19-idl1-drivetrain-sim-DRAFT.md` §4.
+//! idl1-app `docs/specs/drivetrain-sim.md` §4.
 //!
 //! Bike-level data like [`super::linkage::Linkage`], kept beside it in the
 //! bike's file. Points are in the same frame as

@@ -1,7 +1,5 @@
 //! FIT (Garmin/Wahoo/etc.) `.fit` activity import, via the `fitparser`
-//! crate (`0.9`, promoted from a dev-dependency — L2-R9). Channel mapping
-//! and the record-level duplicate/non-monotonic-timestamp rule are
-//! documented in `docs/IDL0_SPEC.md` §15a.2.
+//! crate.
 //!
 //! **Why record-level, not literally per-channel, deduplication.** C1 §3.4
 //! states the drop rule per *channel*; every FIT `record` message carries

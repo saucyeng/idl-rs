@@ -1,11 +1,8 @@
-//! Math-evaluation error model. Reuses the Phase-1 freezed-free FFI pattern:
-//! a unit-enum `kind` + a `message`. The bridge mirrors this to Dart as
-//! `MathEvalFailure`; the app maps `kind` onto the `MathChannelException`
-//! hierarchy in `app/lib/data/exceptions.dart`.
+//! Math-evaluation errors: a `kind` and a message.
 
 use std::fmt;
 
-/// Discriminant for [`MathEvalError`]. Unit enum → plain Dart enum (no freezed).
+/// Discriminant for [`MathEvalError`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MathEvalErrorKind {
     /// Tokenizer / parser failure (syntax).

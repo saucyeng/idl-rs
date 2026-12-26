@@ -36,7 +36,7 @@ pub struct ChannelSamples {
     pub source_kind: String,
     /// Unit label, e.g. `m/s`. Empty means "no unit recorded" (C1 §4.1).
     pub unit: String,
-    /// Synthesized-sample runs (IDL0_SPEC §15.2), grid-slot coordinates.
+    /// Synthesized-sample runs, grid-slot coordinates.
     pub gaps: Vec<GapSpan>,
 }
 

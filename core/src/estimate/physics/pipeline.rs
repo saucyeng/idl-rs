@@ -1,5 +1,5 @@
 //! A session into the physics estimator: the three IMUs on one uniform grid
-//! (the IEKF's [`EstimatorInput`], each IMU resampled by its own recorded
+//! ([`EstimatorInput`], each IMU resampled by its own recorded
 //! clock), native-rate clip masks, airborne detection, at-rest biases from a
 //! still recording, and the choice of windows. Port of `ml/idlml/data/`.
 
@@ -7,13 +7,12 @@ use super::bike::Bike;
 use super::la::{M3, V3};
 use super::nav::{GpsFix, NavStart};
 use super::objective::{Window, NG};
-use crate::estimate::run::EstimatorInput;
+use crate::calibration::rigid::GRAVITY_M_S2 as G;
+use crate::estimate::input::{fit_gps_latency, EstimatorInput};
 use crate::math::eval::ChannelLookup;
 use crate::session::column::RawColumn;
 use crate::session::handle::SessionHandle;
 
-/// Standard gravity, m/s^2.
-const G: f64 = 9.80665;
 /// A raw int16 sample at or beyond this fraction of full scale (32767) is clipped.
 pub const CLIP_FRAC: f64 = 0.98;
 /// A grid sample within this of a clipped native sample is masked, us: the
@@ -90,7 +89,7 @@ pub fn ride_between(h: &SessionHandle, span: Option<(i64, i64)>) -> Result<Ride,
 }
 
 /// Zero-phase 4th-order Butterworth low-pass of every IMU axis at 0.4 x the
-/// grid rate, as the PyTorch reference's cache does: the IEKF's resampler
+/// grid rate, as the PyTorch reference's cache does: [`EstimatorInput::from_lookup`]
 /// filters only streams faster than the grid, so the pods (about the grid's
 /// rate) would otherwise bring their 60-230 Hz vibration, which the model does
 /// not describe, into the fit.
@@ -496,10 +495,10 @@ pub fn gps_on_grid(r: &Ride, latency_s: f64) -> Vec<Option<GpsFix>> {
 }
 
 /// The ride's GPS latency, s: measured by lining the GPS course up with
-/// IMU0's turning about `bike.up`, else 0.2 s (the IEKF's default).
+/// IMU0's turning about `bike.up`, else 0.2 s.
 pub fn gps_latency(r: &Ride, bike: &Bike<f64>) -> f64 {
     let up = nalgebra::Vector3::new(bike.up.0[0], bike.up.0[1], bike.up.0[2]);
-    crate::estimate::run::fit_gps_latency(&r.input.gps, &r.input.imu0.gyro, up, r.input.t0_s, r.input.dt).unwrap_or(0.2)
+    fit_gps_latency(&r.input.gps, &r.input.imu0.gyro, up, r.input.t0_s, r.input.dt).unwrap_or(0.2)
 }
 
 /// Bike axes (X forward, Y left, Z up) in IMU0's axes, as the columns of a
