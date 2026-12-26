@@ -84,7 +84,7 @@ pub enum LibraryAction {
         json: bool,
     },
     /// Detect track visits and laps for sessions whose index is missing or
-    /// stale, and refresh their catalog rows (ruling R208.1 item 5).
+    /// stale, and refresh their catalog rows.
     Index {
         /// Session ids to index. Mutually exclusive with `--all`; with
         /// neither, every session whose index is stale is indexed.

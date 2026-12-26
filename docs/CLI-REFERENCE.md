@@ -1,6 +1,6 @@
 # idl-rs command reference
 
-Generated from the one command table (`idl_rs_cli::table`, ruling R230).
+Generated from the one command table (`idl_rs_cli::table`).
 Do not edit by hand: run `idl-rs docs cli --out <file>`.
 
 ## Grammar
@@ -145,7 +145,7 @@ Calls `idl_library::import::import_idl0_path (.idl0) or import_file_path (.fit/.
 
 ### `idl-rs session synth`
 
-Generate a synthetic .idl0 session with a ground-truth JSON beside it (ruling R187).
+Generate a synthetic .idl0 session with a ground-truth JSON beside it.
 
 | Flag | Value | Meaning |
 | --- | --- | --- |
@@ -165,7 +165,7 @@ Calls `synth::generate`; `--json` emits `SynthReport`.
 
 ### `idl-rs session calibrate <file>`
 
-Fit the rigid-body IMU calibration to a held-in-the-air session (ruling R238).
+Fit the rigid-body IMU calibration to a held-in-the-air session.
 
 | Argument | Type | Required | Meaning |
 | --- | --- | --- | --- |
@@ -691,7 +691,7 @@ Calls `idl_library::import::reimport_session`; `--json` emits `RebuildSessionsRe
 
 ### `idl-rs docs workbook`
 
-Regenerate the workbook reference from the engine's own catalogs, or its builtin catalog as JSON with --json (ruling R249).
+Regenerate the workbook reference from the engine's own catalogs, or its builtin catalog as JSON with --json.
 
 | Flag | Value | Meaning |
 | --- | --- | --- |

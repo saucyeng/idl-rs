@@ -18,7 +18,7 @@ pub fn render_command_reference() -> String {
     let mut out = String::new();
 
     out.push_str("# idl-rs command reference\n\n");
-    out.push_str("Generated from the one command table (`idl_rs_cli::table`, ruling R230).\n");
+    out.push_str("Generated from the one command table (`idl_rs_cli::table`).\n");
     out.push_str("Do not edit by hand: run `idl-rs docs cli --out <file>`.\n\n");
 
     out.push_str("## Grammar\n\n");
