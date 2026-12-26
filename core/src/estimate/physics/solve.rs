@@ -17,7 +17,7 @@ use super::nav::NNAV;
 
 /// What a group of coefficients is.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Kind {
+pub(super) enum Kind {
     /// A latent row of this spline level.
     Latent(usize),
     /// The frame-rate spline, axis `row`.
@@ -31,22 +31,23 @@ enum Kind {
 }
 
 /// One spline row's place in the unknown vector.
-struct Group {
-    kind: Kind,
-    row: usize,
-    m: usize,
-    scale: f64,
+pub(super) struct Group {
+    pub(super) kind: Kind,
+    pub(super) row: usize,
+    /// Knot spacing, samples.
+    pub(super) m: usize,
+    pub(super) scale: f64,
     /// Smoothness weight, times the objective's.
     smooth: f64,
     /// Local-input columns this row's value, rate and acceleration feed.
-    z: [Option<usize>; 3],
+    pub(super) z: [Option<usize>; 3],
     /// Position in the unknown vector of each of the row's coefficients.
-    pos: Vec<usize>,
+    pub(super) pos: Vec<usize>,
 }
 
 /// Unknowns ordered by the time they act at.
 pub struct Layout {
-    groups: Vec<Group>,
+    pub(super) groups: Vec<Group>,
     /// Local unknowns (spline coefficients).
     pub n_loc: usize,
     /// Band half-width of the normal matrix.
@@ -480,7 +481,7 @@ fn band_forward(l: &[f64], n: usize, bw: usize, x: &mut [f64]) {
 }
 
 /// Solve L^T x = b in place.
-fn band_backward(l: &[f64], n: usize, bw: usize, x: &mut [f64]) {
+pub(super) fn band_backward(l: &[f64], n: usize, bw: usize, x: &mut [f64]) {
     let wd = bw + 1;
     for i in (0..n).rev() {
         x[i] /= l[i * wd + bw];
@@ -508,17 +509,17 @@ pub enum SolveError {
 
 /// One window's damped band factored, with -g_loc and the border forward-substituted:
 /// A = L L^T, y = L^-1 (-g_loc), W = L^-1 B.
-struct Factored {
+pub(super) struct Factored {
     /// The band's Cholesky factor (lower, the band's layout).
-    l: Vec<f64>,
+    pub(super) l: Vec<f64>,
     n: usize,
     bw: usize,
     y: Vec<f64>,
     /// L^-1 B, column-major [ng][n_loc].
-    w: Vec<Vec<f64>>,
+    pub(super) w: Vec<Vec<f64>>,
 }
 
-fn factor(ne: &Normal, lay: &Layout, lam: f64) -> Result<Factored, SolveError> {
+pub(super) fn factor(ne: &Normal, lay: &Layout, lam: f64) -> Result<Factored, SolveError> {
     let (n, bw) = (lay.n_loc, lay.bw);
     let wd = bw + 1;
     let mut l = ne.band.clone();
@@ -538,7 +539,7 @@ fn factor(ne: &Normal, lay: &Layout, lam: f64) -> Result<Factored, SolveError> {
 
 /// This window's share of the globals' Schur system: (C - B^T A^-1 B, -g - B^T A^-1 (-g_loc)),
 /// as C - W^T W and -g - W^T y (symmetric: the upper half computed, rows in parallel).
-fn schur_part(ne: &Normal, f: &Factored, lam: f64) -> (Vec<f64>, Vec<f64>) {
+pub(super) fn schur_part(ne: &Normal, f: &Factored, lam: f64) -> (Vec<f64>, Vec<f64>) {
     let ng = ne.ng;
     let dot = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(x, y)| x * y).sum::<f64>();
     let rows = par_map_n(&(0..ng).collect::<Vec<_>>(), ne.threads, |&i| {
@@ -1002,37 +1003,13 @@ mod tests {
     use crate::estimate::physics::fixture;
     use crate::estimate::physics::objective::{Spec, Weights, Window};
 
-    fn rows(j: &serde_json::Value) -> Vec<[f64; 3]> {
-        serde_json::from_value(j.clone()).unwrap()
-    }
-
     #[test]
     fn solve_of_a_real_window_matches_the_pytorch_solver() {
-        // Arrange: 2 s of the Beacon ride with a jump, as the PyTorch solver saw it
-        let doc: serde_json::Value = serde_json::from_str(include_str!("../../../tests/fixtures/physics_window.json")).unwrap();
+        // Arrange
+        let doc = fixture::window_doc();
         let bike = fixture::bike(&doc["bike"]);
-        let win = Window {
-            rate: doc["rate"].as_f64().unwrap(),
-            frame_gyro: rows(&doc["frame_gyro"]),
-            frame_accel: rows(&doc["frame_accel"]),
-            fork_gyro: rows(&doc["fork_gyro"]),
-            fork_accel: rows(&doc["fork_accel"]),
-            rear_gyro: rows(&doc["rear_gyro"]),
-            rear_accel: rows(&doc["rear_accel"]),
-            mask_fork: serde_json::from_value(doc["mask_fork"].clone()).unwrap(),
-            mask_rear: serde_json::from_value(doc["mask_rear"].clone()).unwrap(),
-            air: Some(serde_json::from_value(doc["air"].clone()).unwrap()),
-            nav: None,
-            forces: None,
-        };
+        let (win, centre) = fixture::window(&doc, 0..800);
         let n = win.frame_gyro.len();
-        let mut centre = [0.0; crate::estimate::physics::objective::NG];
-        for (i, key) in ["frame_bias", "fork.gyro_bias", "fork.accel_bias", "rear.gyro_bias", "rear.accel_bias"].iter().enumerate() {
-            let c = &doc["bias_prior"][key];
-            for a in 0..3 {
-                centre[3 * i + a] = c.as_f64().unwrap_or_else(|| c[a].as_f64().unwrap());
-            }
-        }
         // the PyTorch solver's problem: plain least squares, no fork torsion (both this port's additions)
         let w = Weights { huber: 0.0, fork_twist_sigma: 1e-9, ..Weights::default() };
         let obj = Objective::new(bike, win, Spec::standard(n, 1.0 / 400.0), w, centre);
@@ -1064,7 +1041,7 @@ mod tests {
         use crate::estimate::physics::readings::{pod_readings, Sample};
         use crate::estimate::physics::so3spline::{log, rotation};
         use num_dual::HyperDual;
-        let doc: serde_json::Value = serde_json::from_str(include_str!("../../../tests/fixtures/physics_window.json")).unwrap();
+        let doc = fixture::window_doc();
         let bike = fixture::bike(&doc["bike"]);
         let (n, dt) = (800, 1.0 / 400.0);
         let tau = std::f64::consts::TAU;
