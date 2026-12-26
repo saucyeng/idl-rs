@@ -1,10 +1,4 @@
 //! Parser-output data model for `.idl0` sessions.
-//!
-//! Mirrors the fields the Dart `BinaryParser` produces (see
-//! `app/lib/data/session_model.dart` `Session` / `ChannelData`). Only the
-//! parser-populated fields are modelled here — `bikeProfileSnapshot` and `laps`
-//! in the Dart `Session` come from the `.idl0w` workspace, not the parser, and
-//! are out of scope for the engine's parse output (roadmap Phase 5).
 
 pub mod column;
 pub mod filename;
@@ -24,7 +18,6 @@ use serde::{Deserialize, Serialize};
 
 /// Errors raised while parsing an `.idl0` binary log.
 ///
-/// Mirrors the Dart exception hierarchy in `app/lib/data/exceptions.dart`.
 /// [`ParseError::TruncatedRecord`] is *recoverable*: the parser returns the
 /// data read before the truncation point in [`ParseResult::session`] and
 /// surfaces the error via [`ParseResult::truncation_warning`] rather than

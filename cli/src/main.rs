@@ -94,8 +94,7 @@ enum Command {
     },
     /// Compute the Welch spectrum of one channel (optionally windowed by
     /// `--from` / `--to`) and emit frequency+magnitude pairs. Wraps
-    /// `welch_channel` / `welch_channel_windowed` in the engine; the FFT input
-    /// never crosses FFI — only the `WelchResult` does.
+    /// `welch_channel` / `welch_channel_windowed` in the engine.
     Fft {
         /// Path to an `.idl0` log file.
         file: PathBuf,
@@ -134,7 +133,7 @@ enum Command {
     /// Compute the time×frequency spectrogram of one channel and emit the
     /// flat power matrix. Slices by `--from` / `--to` (required for a useful
     /// heatmap — defaults to the whole session when omitted). Wraps
-    /// `spectrogram_channel` in the engine; samples never cross FFI.
+    /// `spectrogram_channel` in the engine.
     Spectrogram {
         /// Path to an `.idl0` log file.
         file: PathBuf,

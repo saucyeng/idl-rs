@@ -372,10 +372,7 @@ store (`sessions/<id>/derived/<hash>.parquet`, contract C1 §5,
 configuration (including the bike fit) and the engine version, so a new
 estimator version or a new fit gives a new file and an old one is never
 mistaken for current. They are never written into
-`data.parquet` (a pure function of the blob and the importer). **Nothing
-reads them yet**: neither the app nor `workbook eval`. The missing piece is
-a lazy channel source over the newest current physics file, beside
-`data.parquet`'s, in `core/src/session/handle.rs`, so the channels plot
-beside the IEKF's and workbooks can use them. Running the estimator on a
+`data.parquet` (a pure function of the blob and the importer). Workbooks read them
+by plain name (`[Front travel (mm)]`). Running the estimator on a
 phone is the later network step (train a network on this objective, export
 .tflite).

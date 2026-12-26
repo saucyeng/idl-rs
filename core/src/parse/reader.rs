@@ -1,6 +1,6 @@
 //! Sequential little-endian byte reader.
 //!
-//! Mirrors Dart `_ByteReader` in `binary_parser.dart`. Every read is
+//! Every read is
 //! bounds-checked and returns [`ParseError::TruncatedRecord`] when the buffer
 //! ends before the requested number of bytes — the parser catches this to
 //! terminate the record loop and surface a partial session.

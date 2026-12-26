@@ -1,7 +1,6 @@
 //! Recursive-descent parser producing an [`Ast`].
 //!
-//! Precedence ladder mirrors the Dart evaluator's parse functions
-//! (`math_channel_evaluator.dart` `_parseOr`..`_parsePrimary`):
+//! Precedence ladder:
 //! `or → and → comparison → additive → multiplicative → unary → primary`.
 //! Operator semantics (elementwise application, division-by-zero, truthiness)
 //! are NOT here — they live in `eval.rs`. This module only shapes the tree.
@@ -562,13 +561,13 @@ mod tests {
 
     #[test]
     fn parse_trailing_token_after_expression_is_error() {
-        // Arrange / Act / Assert — mirrors Dart "Unexpected token after expression end".
+        // Arrange / Act / Assert
         assert_eq!(parse("1 2").unwrap_err().kind, MathEvalErrorKind::Parse);
     }
 
     #[test]
     fn parse_bare_identifier_without_call_is_error() {
-        // Arrange / Act / Assert — Dart hints "did you mean [name]?".
+        // Arrange / Act / Assert
         let err = parse("Speed").unwrap_err();
         assert_eq!(err.kind, MathEvalErrorKind::Parse);
         assert!(err.message.contains("Speed"));

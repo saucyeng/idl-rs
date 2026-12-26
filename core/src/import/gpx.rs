@@ -1,6 +1,4 @@
-//! GPX (`.gpx`) import — port of the Dart `GpxParser`
-//! (`app/lib/data/gpx_parser.dart`, idl0-app). Channel mapping and
-//! derivation rules are documented in `docs/IDL0_SPEC.md` §15a.3.
+//! GPX (`.gpx`) import.
 
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
@@ -16,7 +14,7 @@ pub const GPX_IMPORTER_VERSION: &str = "0.1.0";
 pub struct GpxImporter;
 
 /// One `<trkpt>`'s raw field values, `None` when the element/attribute was
-/// absent. Mirrors the Dart parser's per-point extraction.
+/// absent.
 #[derive(Debug, Clone, Default)]
 struct TrkPt {
     /// Latitude, decimal degrees (R27 — physical, unscaled).
@@ -186,7 +184,7 @@ fn push_channel(
 
 /// Streams `text` once, collecting every `<trkpt>` into a [`TrkPt`].
 /// Namespace-prefix-agnostic local-name matching (`quick_xml`'s
-/// `local_name()`), matching the Dart parser's approach.
+/// `local_name()`).
 fn parse_trkpts(text: &str) -> Result<Vec<TrkPt>, ImporterError> {
     let mut reader = Reader::from_str(text);
     {

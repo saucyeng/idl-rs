@@ -8,7 +8,7 @@ mod aggregate;
 mod laps;
 mod signal;
 
-use crate::math::eval::{collect_fallible, combine_t_us, dart_sign, elemwise, keep_where, map_value, require_arg_count, require_channel, require_same_shape, require_scalar, value_at, value_t_us, channel, channel_shared, err};
+use crate::math::eval::{collect_fallible, combine_t_us, signum0, elemwise, keep_where, map_value, require_arg_count, require_channel, require_same_shape, require_scalar, value_at, value_t_us, channel, channel_shared, err};
 use crate::math::registry::{BuiltinMeta, Registry, RegistryError};
 use crate::math::value::{ChannelValue, Value};
 use crate::math::vector;
@@ -98,7 +98,7 @@ pub(super) fn register(r: &mut Registry) -> Result<(), RegistryError> {
     r.add(BuiltinMeta { name: "sign", category: "Elementwise", unit_rule: "Dimensionless", shape: "[t]", kwargs: &[],
         signature: "sign(x)",
         description: "-1, 0 or 1 by sign; NaN stays NaN.",
-        example: "sign(differentiate([Fork]))" }, unary(dart_sign))?;
+        example: "sign(differentiate([Fork]))" }, unary(signum0))?;
     r.add(BuiltinMeta { name: "floor", category: "Elementwise", unit_rule: "SameAsArg(0)", shape: "[t]", kwargs: &[],
         signature: "floor(x)",
         description: "Rounds each sample down to the nearest integer.",

@@ -32,8 +32,7 @@ error today.
 - **Logic** — [`keep`](#keep), [`where`](#where)
 - **Lap** — [`current_lap`](#current_lap), [`lap_start_time`](#lap_start_time), [`lap_start_distance`](#lap_start_distance), [`sector_number`](#sector_number), [`lap_number`](#lap_number), [`lap_time`](#lap_time), [`sector_time`](#sector_time)
 - **Lap delta** — [`lap_delta_time`](#lap_delta_time), [`lap_delta_dist`](#lap_delta_dist)
-- **Estimator (diagnostic)** — [`attitude`](#attitude), [`body_accel`](#body_accel)
-- **Estimator** — [`wheel_travel`](#wheel_travel), [`wheel_velocity`](#wheel_velocity)
+- **Estimator** — [`attitude`](#attitude), [`body_accel`](#body_accel), [`wheel_travel`](#wheel_travel), [`wheel_velocity`](#wheel_velocity)
 - **Vector** — [`vec`](#vec), [`vx`](#vx), [`vy`](#vy), [`vz`](#vz), [`vadd`](#vadd), [`vsub`](#vsub), [`vscale`](#vscale), [`cross`](#cross), [`dot`](#dot), [`norm`](#norm), [`normalize`](#normalize), [`angle_between`](#angle_between)
 - **Rotation** — [`rotate_mat`](#rotate_mat), [`rotate_axis`](#rotate_axis), [`rotate_euler`](#rotate_euler)
 
@@ -1350,7 +1349,7 @@ Example:
 result = lap_delta_dist([Speed])
 ```
 
-### Estimator (diagnostic)
+### Estimator
 
 #### attitude
 
@@ -1358,7 +1357,7 @@ result = lap_delta_dist([Speed])
 attitude("roll"|"pitch"|"heading"|"heading_sigma"|"course"|"slip"|"slip_sigma"|"steer"|"steer_sigma"|"steer_needed"|"understeer")
 ```
 
-Bike attitude, in degrees. `steer` is the physics solver's (the same channel as `[Steer (deg)]`), read where the ride was solved and an error elsewhere; every other selector is the older filter (IEKF), legacy until the solver produces it. `roll` and `pitch` are about the bike's own axes. `heading` is where the frame points and `course` where the rear wheel is travelling, both clockwise from north; `slip` is heading minus course (positive = nose right of travel). `heading_sigma` and `slip_sigma` are the estimator's own 1-sigma uncertainties. `steer` is the bar angle about the steering axis, positive to the left, and needs the bike to have a calibration with a steering axis (blank otherwise). `steer_needed` is the bar angle a bike that does not slide needs for its speed and turn rate, and `understeer` is the measured steering angle less that, on the ground and toward the turn: positive = understeer, negative = oversteer (blank going straight); both also need the bike's wheelbase. Heading, course and slip are blank until the bike first moves, and course and slip below 3 m/s.
+Bike attitude, in degrees, from the physics solver: the same channels as `[Roll (deg)]`, `[Heading (deg)]` and so on, read where a ride with GPS was solved (Solve in the app, or `idl-rs session estimate-physics`) and an error elsewhere. `roll` (positive leaning right) and `pitch` (positive nose up) are about the bike's own axes. `heading` is where the frame points and `course` where the rear wheel is travelling, both clockwise from north; `slip` is heading minus course (positive = nose right of travel). `steer` is the bar angle about the steering axis, positive to the left. `steer_needed` is the bar angle a bike that does not slide needs for its speed and turn rate, and `understeer` is the measured steering angle less that, on the ground and toward the turn: positive = understeer, negative = oversteer (blank going straight); both also need the bike's wheelbase. `heading_sigma`, `slip_sigma` and `steer_sigma` are the solver's own 1-sigma uncertainties: a floor on the error, since they leave out errors that last longer than a sample. Course, slip, `steer_needed` and `understeer` are blank below 3 m/s.
 
 | | |
 |---|---|
@@ -1379,7 +1378,7 @@ result = attitude("roll")
 body_accel("long"|"lat")
 ```
 
-Gravity-compensated body-frame acceleration, in g, from the older filter (IEKF, legacy until the physics solver produces it).
+Acceleration of the bike in its own axes with gravity taken out, in g, from the physics solver: positive `long` is speeding up, positive `lat` is toward the right. The same channels as `[Long accel (g)]` and `[Lat accel (g)]`, read where a ride with GPS was solved and an error elsewhere.
 
 | | |
 |---|---|
@@ -1394,15 +1393,13 @@ Example:
 result = body_accel("long")
 ```
 
-### Estimator
-
 #### wheel_travel
 
 ```
 wheel_travel("front"|"rear")
 ```
 
-Suspension travel at the named wheel, in mm, from the physics solver: the same channels as `[Front travel (mm)]` and `[Rear travel (mm)]`, read where the ride was solved (Solve in the app, or `idl-rs session estimate-physics`) and an error elsewhere. The older filter's travel (legacy) is `[IEKF front travel (mm)]` once any other estimator builtin has run.
+Suspension travel at the named wheel, in mm, from the physics solver: the same channels as `[Front travel (mm)]` and `[Rear travel (mm)]`, read where the ride was solved (Solve in the app, or `idl-rs session estimate-physics`) and an error elsewhere.
 
 | | |
 |---|---|
@@ -1423,7 +1420,7 @@ result = wheel_travel("front")
 wheel_velocity("front"|"rear")
 ```
 
-Suspension velocity at the named wheel, in mm/s, from the older filter (IEKF, legacy until the physics solver produces it; `differentiate(wheel_travel("front"))` is the solver's).
+Suspension velocity at the named wheel, in mm/s, positive compressing, from the physics solver: the same channels as `[Front velocity (mm/s)]` and `[Rear velocity (mm/s)]`, read where the ride was solved and an error elsewhere.
 
 | | |
 |---|---|

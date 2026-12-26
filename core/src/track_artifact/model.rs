@@ -1,5 +1,5 @@
-//! Portable Track artifact (`.idl0t`) model. Private serde DTOs mirror the Dart
-//! `Track.toJson` wire format; they convert once at the read boundary into the
+//! Portable Track artifact (`.idl0t`) model. Private serde DTOs mirror the file's
+//! JSON; they convert once at the read boundary into the
 //! public domain [`Track`], and back again (`track_artifact::write`) via the
 //! same DTOs — this module is the single authority on the wire shape in
 //! both directions.
@@ -61,7 +61,7 @@ impl Track {
     }
 }
 
-// ---- private wire DTOs (the `.idl0t` JSON shape == Dart Track.toJson) ----
+// ---- private wire DTOs (the `.idl0t` JSON shape) ----
 
 /// The `.idl0t` track file's JSON document (a `track_artifact_version` and the
 /// track). Public so `idl-library`'s sync tests can serialise a track the way

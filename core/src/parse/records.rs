@@ -1,11 +1,10 @@
 //! Shared record-parsing helpers used by the v2 and v3 parsers.
 //!
-//! Ported from the helper methods in `binary_parser.dart`: the GPS_FIX record
+//! The GPS_FIX record
 //! parser (identical wire format across v2/v3), the registry-entry readers,
 //! typed-value reader, channel-name canonicalization, rate resolution, and the
 //! small `_TimeOrigin` / `_GpsAnchor` state holders. Channel sample collection
-//! uses an insertion-ordered accumulator so the output channel order matches
-//! Dart's `Map<String, List<double>>` (which preserves insertion order).
+//! uses an insertion-ordered accumulator so channels come out in first-seen order.
 
 use std::collections::HashMap;
 
@@ -46,8 +45,7 @@ impl RawBuf {
 
 /// Insertion-ordered, typed channel sample accumulator.
 ///
-/// Mirrors Dart `Map<String, List<double>>.putIfAbsent(..).add(..)` semantics
-/// with guaranteed first-seen ordering of channel names. Each slot is either a
+/// Channel names keep their first-seen order. Each slot is either a
 /// compact `i16` buffer (IMU axes — raw values + `(scale, offset)`) or an `f64`
 /// buffer (GPS, generic channels — already-physical values), so the resident
 /// IMU column is 2 bytes/sample instead of 8.
@@ -173,7 +171,7 @@ impl ChannelAccumulator {
 }
 
 /// Tracks the earliest record `timestamp_us` seen — the session time origin
-/// (t=0) for event-driven channel sample times. Mirrors Dart `_TimeOrigin`.
+/// (t=0) for event-driven channel sample times.
 #[derive(Default)]
 pub struct TimeOrigin {
     pub min_us: Option<i64>,
@@ -189,8 +187,7 @@ impl TimeOrigin {
     }
 }
 
-/// Wall-clock anchor captured from the first non-zero GPS_FIX. Mirrors Dart
-/// `_GpsAnchor`; used to back-fill `session_start_utc_ms` per §5.6.
+/// Wall-clock anchor captured from the first non-zero GPS_FIX. Used to back-fill `session_start_utc_ms` per §5.6.
 #[derive(Default)]
 pub struct GpsAnchor {
     pub gps_epoch_ms: Option<i64>,
@@ -338,7 +335,7 @@ pub fn parse_gps_record(
 /// `imu_nominal` rate (drop reconciliation — design §4.1; the dropped samples
 /// that made each IMU's `(n-1)/span` differ are now filled onto a shared grid).
 /// GPS channels use the header GPS rate; registry channels use their declared
-/// rate; otherwise 0. Mirrors Dart `_resolveRate`.
+/// rate; otherwise 0.
 pub fn resolve_rate(
     channel_id: &str,
     gps_hz: u8,

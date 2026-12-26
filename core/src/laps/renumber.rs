@@ -1,4 +1,4 @@
-//! Session-wide lap renumbering (port of `cached_session_laps.dart`). The
+//! Session-wide lap renumbering. The
 //! engine's lap detector emits **per-visit** numbering (each `TrackVisit`
 //! restarts at 1, `crate::laps::detect_laps`); this assigns the
 //! **session-wide** identity `session.json`'s `ignored_lap_numbers` etc.
@@ -124,8 +124,7 @@ mod tests {
     fn equal_start_timestamps_keep_their_original_visit_order() {
         // Arrange -- two laps with the same start time, from different
         // visits; `sort_by_key` is stable, so ties resolve by original
-        // (visit-then-lap) order rather than being left unspecified the
-        // way Dart's `List.sort` comparator leaves them.
+        // (visit-then-lap) order.
         let visits = vec![visit("track-A", vec![lap(1, 1000)]), visit("track-B", vec![lap(1, 1000)])];
 
         // Act

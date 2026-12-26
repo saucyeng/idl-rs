@@ -58,11 +58,8 @@ impl fmt::Display for LapIndexError {
 
 impl std::error::Error for LapIndexError {}
 
-/// Opaque stamp over the track library; callers must not parse it. Port of
-/// idl0's `trackLibraryHash` (`track_provider.dart`), with idl0's `sha1`
-/// swapped for this crate's own `sha2` dependency (no `sha1` crate is
-/// vendored here) — same algorithm shape, `"sha256:"` prefix instead of
-/// `"sha1:"`. Builds `"<track_id>:<updated_at_ms>"` per track, sorts the
+/// Opaque stamp over the track library; callers must not parse it.
+/// Builds `"<track_id>:<updated_at_ms>"` per track, sorts the
 /// strings so track order never affects the hash, joins with `'|'`, and
 /// hashes the UTF-8 bytes. An empty library hashes the empty string.
 pub fn track_library_hash(tracks: &[Track]) -> String {

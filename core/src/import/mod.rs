@@ -13,7 +13,6 @@
 pub mod csv;
 pub mod fit;
 pub mod gpx;
-pub mod hook;
 #[cfg(test)]
 pub(crate) mod output_gate;
 

@@ -9,7 +9,6 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use idl_rs::import::hook::PostImportHook;
 use idl_rs::import::ImporterError;
 use idl_rs::session::handle::SessionHandle;
 use idl_rs::session::{ParseError, Session};
@@ -345,11 +344,7 @@ pub fn import_file_path(data_root: &Path, extension: &str, path: &Path) -> Resul
 /// Preserves the R18-addendum write-ordering invariant: `bytes` is hashed
 /// and parsed before anything is written to the CAS, so a malformed buffer
 /// leaves nothing behind. Runs [`idl_rs::session::synthesis::synthesize_base_channels`]
-/// on the parsed session (this is what makes the `Time` synthesis fallback,
-/// ledger R23 Q2, actually reach FIT/GPX/CSV sessions) and, on success,
-/// [`idl_rs::import::hook::NoopPostImportHook::on_imported`] — the extension
-/// point a real materialisation hook replaces at a future task; this
-/// function itself takes no hook parameter.
+/// on the parsed session, so FIT, GPX and CSV sessions get `Time` too.
 pub fn import_file(data_root: &Path, extension: &str, bytes: &[u8]) -> Result<ImportReport, ImportError> {
     let Some(importer) = idl_rs::import::importer_for_extension(extension) else {
         return Err(ImportError::new(
@@ -369,7 +364,6 @@ pub fn import_file(data_root: &Path, extension: &str, bytes: &[u8]) -> Result<Im
     // yet (ordering preserved, R18 addendum).
     let mut outcome = importer.import(bytes, &blob_sha256)?;
     idl_rs::session::synthesis::synthesize_base_channels(&mut outcome.session);
-    idl_rs::import::hook::NoopPostImportHook.on_imported(&outcome.session);
 
     // Now writes; its returned digest is guaranteed identical to the one
     // computed above (same bytes, same hash function) — use it as the

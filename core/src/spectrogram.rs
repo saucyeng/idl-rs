@@ -11,7 +11,7 @@ use crate::fft::{stft, Detrend, FftWindow, Scaling};
 /// (Magnitude = `|X|`, the bin's complex modulus (amplitude) in input units;
 /// Density = PSD in input-units²/Hz; Spectrum = power in input-units², scipy's
 /// `scaling="spectrum"`).
-/// 2-D arrays do not cross FRB, hence the flat buffer + explicit dims.
+/// The matrix is a flat buffer with explicit dimensions.
 pub struct SpectrogramResult {
     /// Bin-centre frequencies in Hz (Y axis), length `n_freqs`.
     pub freqs_hz: Vec<f64>,

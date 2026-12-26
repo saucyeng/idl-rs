@@ -1,6 +1,6 @@
 //! Owned, parsed-session handle. The bridge wraps this in `RustOpaque`; the CLI
 //! uses it directly. Holds the parsed `Session` plus synthesized base channels
-//! and serves FFI-shaped views (metadata, channel list, per-channel samples).
+//! and serves views (metadata, channel list, per-channel samples).
 //! No decimation tile cache this phase — that moves here in Phase 3 alongside
 //! retiring `chart_decimation`'s global registry.
 
@@ -514,9 +514,7 @@ impl SessionHandle {
     /// function does not distinguish the two, matching its pre-existing
     /// contract for the absent/empty-channel cases.
     ///
-    /// The resampled vector is small (one f64 per fix; GPS ≈ 10 Hz) and is the
-    /// only thing that crosses FFI — the channel's full sample column stays in
-    /// the handle. Used to colour a GPS polyline by an arbitrary channel.
+    /// One value per fix. Used to colour a GPS polyline by an arbitrary channel.
     ///
     /// Reaches base, synthesized, and derived channels via
     /// [`Self::with_channel`].
@@ -731,8 +729,7 @@ impl SessionHandle {
     /// Physical samples within the inclusive time window `[t0_secs, t1_secs]`
     /// (master design §4 seam — the lap-window slice). Fixed-rate channels map
     /// seconds→indices via the nominal rate; event-driven channels filter on
-    /// their per-sample times. The seconds↔index conversion lives here in the
-    /// engine, not scattered across Dart widgets. Empty for an absent channel or
+    /// their per-sample times. Empty for an absent channel or
     /// a window that covers no sample.
     pub fn slice_by_time(&self, channel_id: &str, t0_secs: f64, t1_secs: f64) -> Vec<f64> {
         self.with_channel(channel_id, |c| slice_channel_by_time(c, t0_secs, t1_secs))
@@ -740,10 +737,8 @@ impl SessionHandle {
     }
 
     /// Welch PSD/spectrum for `channel_id`, computed entirely in the engine from
-    /// the channel's samples (materialized transiently from the compact column,
-    /// never resident in Dart). Empty [`WelchResult`](crate::fft::WelchResult)
-    /// for an absent channel. Wraps [`crate::fft::welch`] — the FFT input never
-    /// crosses FFI; only the spectrum does (master design §4 seam, Phase D-drain).
+    /// the channel's samples (materialized transiently from the compact column). Empty [`WelchResult`](crate::fft::WelchResult)
+    /// for an absent channel. Wraps [`crate::fft::welch`].
     #[allow(clippy::too_many_arguments)]
     pub fn welch_channel(
         &self,
@@ -766,8 +761,7 @@ impl SessionHandle {
     /// Welch spectrum for `channel_id` over the inclusive time window
     /// `[t0_secs, t1_secs]`. Slices the channel by time (reusing
     /// [`slice_channel_by_time`]) then runs [`crate::fft::welch`] at the channel's
-    /// rate — the slice never crosses FFI, only the [`WelchResult`](crate::fft::WelchResult)
-    /// does. Empty result for an absent channel or a window covering no sample.
+    /// rate. Empty result for an absent channel or a window covering no sample.
     /// Pass `[0, duration]` for a whole-channel spectrum (identical to `welch_channel`).
     #[allow(clippy::too_many_arguments)]
     pub fn welch_channel_windowed(
@@ -822,10 +816,7 @@ impl SessionHandle {
 
     /// Value-distribution histogram for `channel_id`, computed in the engine
     /// from the channel's samples (materialized transiently from the compact
-    /// column, never resident in Dart). Wraps [`crate::histogram::histogram`] —
-    /// the samples never cross FFI, only the small
-    /// [`HistogramResult`](crate::histogram::HistogramResult) does (master
-    /// design §4 seam). Empty result for an absent channel. `symmetric` centres
+    /// column). Wraps [`crate::histogram::histogram`]. Empty result for an absent channel. `symmetric` centres
     /// the range on zero (signed velocity distributions); range otherwise the
     /// data min/max.
     ///
@@ -895,7 +886,6 @@ pub fn time_window_index_range(t_us: &[i64], t0: f64, t1: f64) -> (usize, usize)
 
 /// Maps one epoch-ms `target` to uniform-Time seconds via a bracketing binary
 /// search over the (assumed monotonic) `GPS_EpochMs` `samples`, then `/ rate`.
-/// Faithful port of the Dart `epochToUniformTimeSec` interpolation.
 fn epoch_to_time_one(samples: &[f64], rate: f64, target: f64) -> f64 {
     let last = samples.len() - 1;
     if target <= samples[0] {
@@ -970,7 +960,7 @@ impl crate::math::eval::ChannelLookup for SessionHandle {
 
     fn best_time_base_dims(&self) -> Option<(usize, f64)> {
         // Highest-rate non-event channel with the most samples, across base +
-        // math store. Mirrors Dart `_resolveTimeBase`'s fallback scan.
+        // math store.
         let mut best: Option<(usize, f64)> = None;
         let mut consider = |len: usize, rate: f64| {
             if rate > 0.0 && best.map_or(true, |(blen, _)| len > blen) {

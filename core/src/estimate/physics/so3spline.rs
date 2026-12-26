@@ -1,6 +1,5 @@
-//! The chassis attitude as a cumulative uniform cubic B-spline on SO(3)
-//! (spec `2026-11-24-idl1-one-model-estimator-DRAFT.md` §2): between knots k
-//! and k+1, with u in [0, 1) the fraction of the knot span,
+//! The chassis attitude as a cumulative uniform cubic B-spline on SO(3):
+//! between knots k and k+1, with u in [0, 1) the fraction of the knot span,
 //!
 //! ```text
 //! R(u) = R_k Exp(B1(u) W1) Exp(B2(u) W2) Exp(B3(u) W3),   Wj = Log(R_{k+j-1}^T R_{k+j})

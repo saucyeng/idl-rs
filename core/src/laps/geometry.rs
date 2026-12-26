@@ -1,6 +1,6 @@
 //! Gate-crossing geometry: a flat-earth 2D segment intersection — scale-
 //! invariant, so it works on physical decimal-degree coordinates without
-//! conversion. Verbatim port of the Dart `LapDetector._findCrossings`.
+//! conversion.
 
 use crate::gps::GpsFix;
 use crate::laps::model::Gate;

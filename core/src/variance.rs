@@ -173,8 +173,7 @@ pub fn lap_start_time(laps: &[(f64, f64)], n: u32) -> f64 {
 }
 
 /// Returns the 0-based sector index containing the session-relative time
-/// `t`, or `u32::MAX` as an "outside any sector" sentinel. The Dart caller
-/// maps the sentinel to NaN when wrapping the result for a math channel.
+/// `t`, or `u32::MAX` as an "outside any sector" sentinel.
 ///
 /// `sectors`: `(start_s, end_s)` per sector, session-relative seconds. End
 /// boundary is exclusive (`t < end`).

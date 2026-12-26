@@ -1,19 +1,15 @@
 //! GPS tangent-plane geometry for `variance_time`/`variance_dist`.
 //!
-//! Ported verbatim from the Dart evaluator's variance helpers
-//! (`app/lib/data/math_channel_evaluator.dart` `_toDeg`,
-//! `_buildOverlayReference`, `_buildMainPositions`, `_cumulativeArc`, and the
-//! `_callVarianceTimeRust`/`_callVarianceDistRust` assembly). Reads GPS channels
+//! Reads GPS channels
 //! through `ChannelLookup` — main from the primary handle, overlay from the
-//! second handle (spec §6). Pure geometry; data in, data out.
+//! second handle .
 
 use crate::math::eval::{ChannelLookup, LookupChannel, MathOverlay};
 use crate::math::value::{ChannelValue, Value, ValueAxis};
 use crate::math::{MathEvalError, MathEvalErrorKind};
 
 /// Cumulative arc length (metres) along a polyline given by parallel E/N
-/// arrays. `out[0] = 0.0`; length matches `min(e.len(), n.len())`. Mirrors
-/// Dart `_cumulativeArc`.
+/// arrays. `out[0] = 0.0`; length matches `min(e.len(), n.len())`.
 pub fn cumulative_arc(e: &[f64], n: &[f64]) -> Vec<f64> {
     let len = e.len().min(n.len());
     let mut out = vec![0.0; len];
@@ -29,10 +25,9 @@ pub fn cumulative_arc(e: &[f64], n: &[f64]) -> Vec<f64> {
 
 /// Overlay-lap reference polyline + shared tangent-plane parameters.
 /// `e`/`n` are metres-from-origin; `t_lap` is overlay-lap-relative seconds;
-/// `lap_start_sec` is the overlay lap start in uniform-time (passed in,
-/// pre-converted Dart-side). `lat0`/`lon0` (degrees) and `lat_scale`/`lon_scale`
+/// `lap_start_sec` is the overlay lap start in uniform-time (passed in). `lat0`/`lon0` (degrees) and `lat_scale`/`lon_scale`
 /// (metres/degree at the lap's mean latitude) define the frame BOTH sides
-/// project into. Mirrors Dart `_buildOverlayReference`.
+/// project into.
 pub struct OverlayReference {
     pub e: Vec<f64>,
     pub n: Vec<f64>,
@@ -49,8 +44,8 @@ pub struct OverlayReference {
 /// `overlay`: lookup over the overlay session (GPS_Latitude/Longitude/EpochMs).
 /// `lap_start_ms`/`lap_end_ms`: overlay lap window in raw epoch ms (selects GPS
 ///   samples). `overlay_lap_start_uniform_sec`: the overlay lap start in
-///   uniform-time, pre-converted Dart-side.
-/// Returns `None` on missing GPS or a window with < 2 samples (Dart parity).
+///   uniform-time.
+/// Returns `None` on missing GPS or a window with < 2 samples.
 pub fn build_overlay_reference(
     overlay: &dyn ChannelLookup,
     lap_start_ms: f64,
@@ -111,8 +106,7 @@ pub fn build_overlay_reference(
 /// Main-session positions (E, N, heading_rad) in the overlay's tangent plane.
 /// Heading from GPS_Heading when present (compass→math radians:
 /// `(90 - compassDeg) * PI/180`), else finite-differenced from E/N. Returns
-/// `None` when GPS_Latitude/Longitude are missing or < 2 samples. Mirrors Dart
-/// `_buildMainPositions`.
+/// `None` when GPS_Latitude/Longitude are missing or < 2 samples.
 pub struct MainPositions {
     pub e: Vec<f64>,
     pub n: Vec<f64>,
@@ -347,8 +341,7 @@ pub fn subsample_to_arc(overlay_ch: &[f64], overlay_arc: &[f64]) -> Vec<f64> {
 }
 
 // Aligns the (E, N, heading) main positions (one per GPS sample) to the length
-// of the channel under comparison by subsampling at the rate ratio. Mirrors the
-// Dart ratio loop in `_callVarianceTimeRust`.
+// of the channel under comparison by subsampling at the rate ratio.
 fn align_main_positions(channel_len: usize, main_pos: &MainPositions) -> Vec<(f64, f64, f64)> {
     let pos_len = main_pos.e.len();
     let ratio_f =
