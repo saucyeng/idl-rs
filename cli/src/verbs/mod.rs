@@ -14,11 +14,10 @@
 //!
 //! # Uniform behaviour
 //!
-//! - `--json` on every command. Success is one envelope on **stdout**;
-//!   failure is a typed error envelope on **stderr**, so a consumer reading
-//!   stdout never has to distinguish the two streams' shapes. (The
-//!   pre-R230 commands in `envelope.rs` put structured errors on stdout;
-//!   that is the older contract and is left alone.)
+//! - `--json` on every command. Success is one envelope on **stdout**; failure
+//!   is a typed error envelope on **stderr**, so a consumer reading stdout
+//!   never has to distinguish the two streams' shapes. (The noun-less commands
+//!   in `envelope.rs` put structured errors on stdout.)
 //! - `--data-dir`, falling back to `IDL1_DATA_DIR`, on every command that
 //!   works against a data directory.
 //! - `--dry-run` on every writer.
@@ -119,8 +118,7 @@ impl Ctx {
 
 /// Adds one clap subcommand per noun in the table to `cmd`.
 ///
-/// The noun-less legacy verbs that predate R230 are declared by `main.rs`'s derive as before;
-/// this only ever adds.
+/// The noun-less verbs are declared by `main.rs`'s derive; this only ever adds.
 pub fn augment(cmd: ClapCommand) -> ClapCommand {
     let mut cmd = cmd;
     for noun in nouns_in_use() {
@@ -151,8 +149,8 @@ fn noun_about(noun: &str) -> &'static str {
     }
 }
 
-/// Builds one row's clap subcommand: its positionals, its own flags, then
-/// R230 item 3's uniform ones.
+/// Builds one row's clap subcommand: its positionals, its own flags, then the
+/// uniform ones.
 fn clap_for(row: &CommandRow) -> ClapCommand {
     let mut cmd = ClapCommand::new(row.verb).about(row.help);
     for arg in row.args {

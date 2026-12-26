@@ -258,8 +258,8 @@ pub fn run(action: LibraryAction) -> ExitCode {
             });
             // One catalog rebuild for the whole run, not one per file: the
             // catalog is an index, deletable and rebuildable. Incremental by
-            // default (C4 §5 step 1 as amended): a fold-in that added two
-            // files re-hashes two blobs, not the whole library.
+            // default (C4 §5 step 1 ): a fold-in that added two files
+            // re-hashes two blobs, not the whole library.
             let catalog_result = catalog::rebuild_catalog(&data_dir);
             let catalog_counts = catalog_result.as_ref().ok().map(|r| (r.blobs_carried, r.blobs_hashed));
             let catalog_error = catalog_result.err().map(|e| e.to_string());

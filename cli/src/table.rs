@@ -3,29 +3,23 @@
 //!
 //! # Why the vocabularies are two lists, not one
 //!
-//! R230 closes the verb vocabulary and says "a new verb needs a ruling".
-//! [`VERBS`] is that closed list verbatim. [`VERBS_RULED`] holds the verbs a
-//! *later* ruling added, each with the ruling that added it — R229 rules in
-//! `set-start`, `set-meta`, `cells`, `data`, `detect` and `laps` by writing
-//! them out, R222 shipped `docs workbook`, R230 item 2 itself writes
-//! `docs cli`, and R197's `library` verbs keep their names. A verb in
-//! neither list fails [`tests`]' enumeration, which is the check R230 asks
-//! for; adding one means editing [`VERBS_RULED`] and naming the ruling,
-//! which is deliberate rather than accidental.
+//! The verb vocabulary is closed (C6 §1.2). [`VERBS`] is the original list;
+//! [`VERBS_RULED`] holds the verbs added later, each with the ruling that
+//! added it. A verb in neither list fails [`tests`]' enumeration, so adding
+//! one is deliberate.
 //!
 //! # Legacy verbs
 //!
-//! The verbs that predate R230 (`idl-rs info`, `idl-rs fft`, …) are not in
-//! the table: they are noun-less and R230's grammar has no place for them.
-//! The CLI declares them by hand. A row that *is* in the table but
-//! superseded carries [`Status::Deprecated`] and is skipped by the
-//! vocabulary test.
+//! The noun-less verbs (`idl-rs info`, `idl-rs fft`, …) are not in the table:
+//! the grammar has no place for them. The CLI declares them by hand. A row
+//! that *is* in the table but superseded carries [`Status::Deprecated`] and is
+//! skipped by the vocabulary test.
 //!
 //! # Uniform behaviour
 //!
-//! R230 item 3's uniform flags are not repeated on every row. A row declares
-//! what it *is* — [`CommandRow::data_dir`] for a command that works against
-//! a data directory, [`CommandRow::writer`] for one that writes — and
+//! The uniform flags are not repeated on every row. A row declares what it
+//! *is* — [`CommandRow::data_dir`] for a command that works against a data
+//! directory, [`CommandRow::writer`] for one that writes — and
 //! [`CommandRow::all_flags`] materialises `--json`, `--data-dir` and
 //! `--dry-run` from those. Uniformity is then a property of the table, not a
 //! thing each row has to remember.
@@ -78,8 +72,8 @@ pub struct Arg {
     pub help: &'static str,
 }
 
-/// One long flag. Short forms are not in the table: R230's uniform surface
-/// is long flags only, so a flag means the same thing on every command.
+/// One long flag. Short forms are not in the table: the uniform surface is
+/// long flags only, so a flag means the same thing on every command.
 #[derive(Debug, Clone, Copy)]
 pub struct Flag {
     /// Without the leading `--`.
@@ -160,7 +154,7 @@ pub struct CommandRow {
     /// Command-specific flags. The uniform ones come from [`CommandRow::all_flags`].
     pub flags: &'static [Flag],
     /// The `idl_rs` path of the function that does the work, for the
-    /// reference and for reviewers checking "no CLI-only logic".
+    /// reference.
     pub core_fn: &'static str,
     /// The name of the JSON shape `--json` emits, or `None` when the command
     /// writes an artifact rather than a payload. Where a C3 DTO exists the
@@ -198,10 +192,10 @@ impl CommandRow {
         out
     }
 
-    /// This row's own flags followed by R230 item 3's uniform ones, in the
-    /// order the help prints them. Never contains a duplicate `long`: a row
-    /// that declares `--json` itself would shadow the uniform one, so the
-    /// uniform flag is skipped and [`tests`] asserts no row does that.
+    /// This row's own flags followed by the uniform ones, in the order the
+    /// help prints them. Never contains a duplicate `long`: a row that
+    /// declares `--json` itself would shadow the uniform one, so the uniform
+    /// flag is skipped and [`tests`] asserts no row does that.
     pub fn all_flags(&self) -> Vec<Flag> {
         let mut flags: Vec<Flag> = self.flags.to_vec();
         if self.data_dir {
@@ -242,18 +236,17 @@ pub const DRY_RUN_FLAG: Flag =
 /// The environment variable [`DATA_DIR_FLAG`] falls back to.
 pub const DATA_DIR_ENV: &str = "IDL1_DATA_DIR";
 
-/// R230's closed noun vocabulary.
+/// The closed noun vocabulary (C6 §1.1).
 pub const NOUNS: &[&str] =
     &["session", "workbook", "track", "bike", "sim", "catalog", "library", "device", "docs"];
 
-/// R230's closed verb vocabulary, verbatim.
+/// The original closed verb vocabulary (C6 §1.2).
 pub const VERBS: &[&str] = &[
     "list", "show", "new", "check", "eval", "set", "import", "export", "scan", "fold-in", "index",
     "rebuild", "verify", "delete",
 ];
 
-/// Verbs a ruling later than R230's list added, each with that ruling. R230
-/// says "a new verb needs a ruling"; this is where the rulings are recorded.
+/// Verbs added after [`VERBS`], each with the ruling that added it.
 pub const VERBS_RULED: &[(&str, &str)] = &[
     ("set-start", "R229"),
     ("set-meta", "R229"),
@@ -265,17 +258,11 @@ pub const VERBS_RULED: &[(&str, &str)] = &[
     ("workbook", "R222"),
     ("cli", "R230 item 2"),
     ("synth", "R187"),
-    // Not `R192`: that ruling adopted the calibration *design*, and said
-    // nothing about the CLI vocabulary. The verb was granted by the M6.3
-    // task brief and numbered R238 after the fact, so that the app's copy of
-    // this table (which accepts only numbered rulings) agrees with core.
     ("calibrate", "R238"),
     // The bike log's `bike note`: the analysis agent adds setup changes
-    // through the engine's merge, not by hand-editing `bikes/<id>.json`. The
-    // same ruling added the noun `bike`.
+    // through the engine's merge, not by hand-editing `bikes/<id>.json`.
     ("note", "R251"),
-    // The physics estimator's run over a session (in the `ml/` port; numbered
-    // here as the next after R251).
+    // The physics estimator's run over a session.
     ("estimate-physics", "R252"),
     // `bike copy` (whole-bike sim spec §12): a variant or a new bike from
     // another's numbers, with a fresh uid, so an agent making test setups
@@ -399,8 +386,8 @@ const SESSION_PATH_FLAG: Flag = Flag {
     help: "Session to evaluate against: an `.idl0` file, or a session id inside --data-dir (its data.parquet, laps from session.json); repeat it to evaluate the workbook's session tables over those sessions",
 };
 
-/// `--values` on `workbook eval` (engine-gaps N7): print every rank-0 and
-/// `[lap]` result as `name  value  unit`, per session.
+/// `--values` on `workbook eval`: print every rank-0 and `[lap]` result as
+/// `name value unit`, per session.
 const VALUES_FLAG: Flag =
     Flag::switch("values", "Print every reduced (rank-0) and per-lap result as `name  value  unit`");
 
@@ -756,8 +743,7 @@ pub const COMMANDS: &[CommandRow] = &[
         core_fn: "commands::workbook_ops::new_workbook",
         json_shape: Some("WorkbookNewReport"),
         help: "Create a new workbook from a built-in skeleton",
-        // R225 ratified this tier on the app side; the two tables share the
-        // id `workbook.new`, so the tier is that ruling's, not this row's.
+        // The app's table has the same id and tier.
         tier: Tier::Occasional,
         status: Status::Current,
         data_dir: true,
@@ -1254,7 +1240,7 @@ pub const COMMANDS: &[CommandRow] = &[
         core_fn: "idl_library::import::reimport_session",
         json_shape: Some("RebuildSessionsReport"),
         help: "Re-import listed sessions from their own blobs",
-        // Shared id `library.rebuild`: R225 set this tier on the app side.
+        // The app's table has the same id and tier.
         tier: Tier::Occasional,
         status: Status::Current,
         data_dir: true,
@@ -1306,7 +1292,7 @@ mod tests {
         let strays: Vec<&str> =
             rows.iter().filter(|r| !noun_is_known(r.noun)).map(|r| r.noun).collect();
 
-        // Assert — ruling R230's enumeration check, noun half.
+        // Assert — every noun is in the closed list.
         assert!(strays.is_empty(), "nouns outside NOUNS: {strays:?}");
     }
 
@@ -1322,7 +1308,7 @@ mod tests {
             .map(|r| r.usage())
             .collect();
 
-        // Assert — ruling R230's enumeration check, verb half.
+        // Assert — every verb is in one of the two closed lists.
         assert!(strays.is_empty(), "verbs in neither VERBS nor VERBS_RULED: {strays:?}");
     }
 
@@ -1395,7 +1381,7 @@ mod tests {
         // Arrange
         let rows = COMMANDS;
 
-        // Act / Assert — R230 item 3's uniform behaviour.
+        // Act / Assert — the uniform flags.
         for row in rows {
             let flags = row.all_flags();
             let longs: Vec<&str> = flags.iter().map(|f| f.long).collect();
@@ -1544,8 +1530,8 @@ mod tests {
         // Act
         let has_device = in_use.contains(&"device");
 
-        // Assert — `device` is in R230's vocabulary for the transport lane;
-        // no row claims it yet, and that is not a failure.
+        // Assert — `device` is in the vocabulary but no row claims it yet, and
+        // that is not a failure.
         assert!(!has_device);
         assert_eq!(in_use, ["session", "workbook", "track", "bike", "sim", "catalog", "library", "docs"]);
     }

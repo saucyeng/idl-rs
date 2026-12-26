@@ -87,7 +87,7 @@ impl CliError {
     }
 
     /// A `not_found` for an unknown channel, including the available channel
-    /// ids so a consumer can self-correct in one retry (design §4).
+    /// ids so a consumer can self-correct in one retry.
     pub fn unknown_channel(name: &str, available: &[String]) -> Self {
         Self::with_details(
             ErrorKind::NotFound,
@@ -114,7 +114,7 @@ impl Warning {
 }
 
 // ---------------------------------------------------------------------------
-// Engine-error → CliError mappings (design §4).
+// Engine-error → CliError mappings.
 // ---------------------------------------------------------------------------
 
 impl From<idl_library::catalog::CatalogError> for CliError {

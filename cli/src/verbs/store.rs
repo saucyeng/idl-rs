@@ -1,16 +1,13 @@
 //! The `library` and `docs` verbs on the generated clap tree.
 //!
-//! `library` and `docs workbook` already existed as hand-written clap
-//! `Subcommand` enums with their own renderers (`library.rs`, `docs_cmd.rs`).
-//! R230 moves the *declaration* into the table without rewriting those
-//! renderers: [`library`] and [`docs`] rebuild the existing action enum from
-//! the generated `ArgMatches` and hand it to the existing `run`. One
-//! declaration, one implementation, and the tables' flags and the actions'
-//! fields are checked against each other by this module's tests.
+//! `library` and `docs workbook` keep hand-written clap `Subcommand` enums
+//! with their own renderers (`library.rs`, `docs_cmd.rs`). The table declares
+//! them; [`library`] and [`docs`] rebuild the action enum from the generated
+//! `ArgMatches` and hand it to `run`. This module's tests check the tables'
+//! flags against the actions' fields.
 //!
-//! `docs cli` is new, and is the one R230 item 2 asks for: it emits the
-//! command table itself, as Markdown or (with `--json`) as the JSON the
-//! app's checked-in `cliTable.json` holds.
+//! `docs cli` emits the command table itself, as Markdown or (with `--json`)
+//! as the JSON the app's checked-in `cliTable.json` holds.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -117,8 +114,7 @@ pub fn docs(row: &CommandRow, ctx: &Ctx, m: &ArgMatches) -> Result<VerbOutput, C
                 ));
             }
             // `--json`: the builtin catalog as sorted JSON, rather than the
-            // Markdown reference — the same amended-flag shape `docs cli`'s
-            // own `--json` already uses, no new verb.
+            // Markdown reference.
             if ctx.json {
                 return docs_workbook_json(&out);
             }

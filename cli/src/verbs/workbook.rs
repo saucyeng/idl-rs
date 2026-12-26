@@ -5,11 +5,11 @@
 //! [`eval_cells`] is the engine's Tauri-free cell evaluator, so `math` and
 //! `table` cells evaluate here exactly as they do in the app. `js` cells do
 //! not: a `js` cell runs in the app's sandboxed webview, and `core` has no
-//! JavaScript engine — by CLAUDE.md §2 it never will. A `js` cell therefore
-//! reports `evaluated: false` with the reason, rather than silently
-//! producing nothing. `workbook export --format json` says the same.
+//! JavaScript engine. A `js` cell therefore reports `evaluated: false` with
+//! the reason, rather than silently producing nothing. `workbook export
+//! --format json` says the same.
 //!
-//! # Sessions (engine-gaps N6, session-sets spec §6.1)
+//! # Sessions (session-sets spec §6.1)
 //!
 //! `--session` takes an `.idl0` file or a session id inside `--data-dir`; an
 //! id opens that session's `data.parquet` lazily, with laps from its
@@ -346,7 +346,7 @@ pub fn data(ctx: &Ctx, m: &ArgMatches) -> Result<VerbOutput, CliError> {
     }
 
     // A table prints its rows, `[name]` reading this session's definitions
-    // first (C2 §4, ruling Q6).
+    // first (C2 §4).
     if let Some(model) = doc.cells.iter().find(|c| c.id == cell_id).and_then(|c| c.table.as_ref()) {
         let rides = row_sessions(ctx, &doc, &structural, &handle, &lap_ctx);
         let (planned, rows) = evaluate_table_in_window(model, &definition_values(&results), &handle, &lap_ctx, &rides);
@@ -1300,11 +1300,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// The builtin registry end to end (spec 2026-11-13 v2): the committed
-    /// `registry-e2e.idl1wb` (a filter, an RMS, an integration, per-lap
-    /// reductions) over the committed synthetic ride, imported as a library
-    /// session carrying the generator's own three laps, through the real
-    /// `workbook eval --values` path.
+    /// The builtin registry end to end: the committed `registry-e2e.idl1wb` (a
+    /// filter, an RMS, an integration, per-lap reductions) over the committed
+    /// synthetic ride, imported as a library session carrying the generator's
+    /// own three laps, through the real `workbook eval --values` path.
     #[test]
     fn workbook_eval_registry_fixture_over_the_synthetic_ride_matches_the_committed_values() {
         // Arrange

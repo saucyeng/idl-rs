@@ -1,5 +1,5 @@
 //! The `session` verbs: `list`, `show`, `laps`, `set-start`, `set-meta`,
-//! `import`, `synth` and `calibrate` (ruling "M6.3 brief").
+//! `import`, `synth` and `calibrate`.
 //!
 //! Every function here is a wrapper: read the arguments the table declared,
 //! make one `idl_rs` call, project the result into the two renderings
@@ -673,8 +673,7 @@ pub fn synth(ctx: &Ctx, m: &ArgMatches) -> Result<VerbOutput, CliError> {
 /// Every flag carries a table-declared default, so clap always supplies a
 /// value; the fallbacks restate [`SynthConfig::default`] rather than relying
 /// on that. `--noise` is [`crate::verbs::opt_text`] because the command table
-/// has no floating-point [`crate::table::ValueKind`] — adding one
-/// would change a shape every noun shares, which is not this lane's to change.
+/// has no floating-point [`crate::table::ValueKind`].
 fn synth_config(m: &ArgMatches) -> Result<SynthConfig, CliError> {
     let defaults = SynthConfig::default();
 
@@ -833,8 +832,7 @@ pub fn calibrate(_ctx: &Ctx, m: &ArgMatches) -> Result<VerbOutput, CliError> {
     Ok(VerbOutput::new(lines.join("\n"), summary))
 }
 
-/// A measured value at `places` decimals, or an em dash when it is absent —
-/// the text rendering of R190's "blank means not applicable".
+/// A measured value at `places` decimals, or an em dash when it is absent.
 fn decimals(value: Option<f64>, places: usize) -> String {
     match value {
         Some(v) => format!("{v:.places$}"),
@@ -897,10 +895,8 @@ mod tests {
 
     #[test]
     fn session_import_of_an_idl0_log_agrees_with_its_own_dry_run() {
-        // Arrange — P2-1: `--dry-run` answered "would import … as idl0" while
-        // the real path answered "no importer covers file extension idl0",
-        // because `.idl0` has no `Importer` trait entry and this verb did not
-        // route it to `import_idl0_path`.
+        // Arrange — `--dry-run` and the real path must agree on `.idl0`, which
+        // has no `Importer` trait entry and is routed to `import_idl0_path`.
         let out = temp_dir().join("ride.idl0");
         let root = temp_dir().join("library");
         let dry = Ctx { json: false, dry_run: true, data_dir: Some(root.clone()) };

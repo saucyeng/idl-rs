@@ -500,7 +500,7 @@ fn main() -> ExitCode {
 // Structured commands — return a `data` payload (JSON mode) or render text.
 // ---------------------------------------------------------------------------
 
-/// `info` — session metadata (§12 shape). Truncation surfaces in `warnings`.
+/// `info` — session metadata. Truncation surfaces in `warnings`.
 fn cmd_info(file: &Path, format: OutFormat) -> Result<Structured, CliError> {
     let handle = load(file)?;
     let meta = handle.metadata();
@@ -532,7 +532,7 @@ fn cmd_info(file: &Path, format: OutFormat) -> Result<Structured, CliError> {
     }
 }
 
-/// `channels` — per-channel metadata (§12 shape).
+/// `channels` — per-channel metadata.
 fn cmd_channels(file: &Path, format: OutFormat) -> Result<Structured, CliError> {
     let handle = load(file)?;
     let channels = handle.channels();
@@ -563,7 +563,7 @@ fn cmd_channels(file: &Path, format: OutFormat) -> Result<Structured, CliError> 
     }
 }
 
-/// `laps` — detected laps for a track (§12 shape, `Lap` serde form).
+/// `laps` — detected laps for a track (`Lap` serde form).
 fn cmd_laps(file: &Path, track: &Path, format: OutFormat) -> Result<Structured, CliError> {
     let handle = load(file)?;
     let t = track_artifact::read_track(track)?;
@@ -583,7 +583,7 @@ fn cmd_laps(file: &Path, track: &Path, format: OutFormat) -> Result<Structured, 
     }
 }
 
-/// `visits` — track-visit windows over a session (§12 shape).
+/// `visits` — track-visit windows over a session.
 fn cmd_visits(file: &Path, tracks: &[PathBuf], format: OutFormat) -> Result<Structured, CliError> {
     let handle = load(file)?;
     let loaded: Vec<Track> = tracks
