@@ -1,10 +1,9 @@
-//! The navigation rows of the objective (spec `2026-11-24-idl1-one-model-estimator-DRAFT.md`
-//! §2-3): the chassis attitude (a cumulative SO(3) spline, [`super::so3spline`])
+//! The navigation rows of the objective: the chassis attitude (a cumulative SO(3) spline, [`super::so3spline`])
 //! and the nav-frame velocity (a cubic B-spline) explain the frame pod's
 //! specific force, agree with the frame-rate latent the frame gyro measures,
 //! and meet the GPS velocity fixes and the window's starting state.
 //!
-//! The nav frame is the GPS's: X north, Y west, Z up (`run::GpsSample`). The
+//! The nav frame is the GPS's: X north, Y west, Z up (`input::GpsSample`). The
 //! attitude maps IMU0 axes to nav. The frame pod's flex against the chassis
 //! (well under a milliradian and a millimetre) is left out of these rows: the
 //! frame pod's specific force stands for the chassis's.
@@ -18,6 +17,11 @@
 //! | 6..9 | GPS velocity north, west (and up when the fix has it), at the fix's sample |
 //! | 9..12 | start attitude prior (the window's first sample only) |
 //! | 12..15 | start velocity prior (first sample only) |
+//! | 15..18 | angular acceleration of the attitude spline, near zero |
+//!
+//! With a knot at every sample, a spline whose controls swing to and fro by
+//! turns has no rate at any sample, so the rate rows cannot see it and the
+//! start prior cannot tell it from heading. The last rows are what rules it out.
 //!
 //! In the air the specific force is near zero, which says nothing about R and
 //! pins v' to gravity: free fall needs no switch.
@@ -30,7 +34,7 @@ use super::so3spline::{log, rotation_rate_accel};
 /// Gravity in the nav frame (Z up), m/s^2.
 pub const G_NAV: [f64; 3] = [0.0, 0.0, -9.80665];
 /// Navigation rows per sample.
-pub const NNAV: usize = 15;
+pub const NNAV: usize = 18;
 /// Attitude perturbation columns per sample: 4 control rotations x 3 axes.
 pub const NATT: usize = 12;
 
@@ -91,6 +95,9 @@ pub struct NavWeights {
     pub accel_sigma: f64,
     /// Attitude rate vs the frame-rate latent, rad/s.
     pub rate_sigma: f64,
+    /// Angular acceleration of the frame, rad/s^2: far above riding's, so it only rules out what
+    /// the rate rows cannot see.
+    pub turn_accel_sigma: f64,
     /// GPS horizontal velocity sigma, m/s.
     pub gps_sigma: f64,
     /// GPS vertical velocity sigma, m/s.
@@ -99,7 +106,7 @@ pub struct NavWeights {
 
 impl Default for NavWeights {
     fn default() -> Self {
-        NavWeights { accel_sigma: 3.0, rate_sigma: 0.02, gps_sigma: 0.3, gps_up_sigma: 0.5 }
+        NavWeights { accel_sigma: 3.0, rate_sigma: 0.02, turn_accel_sigma: 1000.0, gps_sigma: 0.3, gps_up_sigma: 0.5 }
     }
 }
 
@@ -140,13 +147,14 @@ pub struct NavJac {
 
 /// The rows as a function of the attitude controls (v, v', w0 enter as constants).
 fn rows<S: Real>(ctrl: &[M3<S>; 4], s: &NavSample, w: &NavWeights) -> [S; NNAV] {
-    let (r, rate, _) = rotation_rate_accel(ctrl, c::<S>(s.u), s.span_s);
+    let (r, rate, turn_accel) = rotation_rate_accel(ctrl, c::<S>(s.u), s.span_s);
     let mut out = [c::<S>(0.0); NNAV];
     let a = V3::<S>::from_f64(std::array::from_fn(|i| s.vd[i] - G_NAV[i]));
     let f = r.t() * a;
     for i in 0..3 {
         out[i] = (f.0[i] - s.f_meas[i]) * (1.0 / w.accel_sigma);
         out[3 + i] = (rate.0[i] - s.w0[i]) * (1.0 / w.rate_sigma);
+        out[15 + i] = turn_accel.0[i] * (1.0 / w.turn_accel_sigma);
     }
     if let Some(g) = s.gps {
         for i in 0..2 {

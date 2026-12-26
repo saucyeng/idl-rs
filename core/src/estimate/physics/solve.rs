@@ -1102,13 +1102,16 @@ mod tests {
         let (v, info) = gauss_newton(&obj, obj.initial_vars(), 30, 1e-6).unwrap();
 
         // Assert: tilt within 0.1 deg and yaw within 0.5 deg away from the window's ends; travel undisturbed
-        let (mut tilt, mut yaw) = (0.0f64, 0.0f64);
+        // and no error that alternates from sample to sample, which the rate rows cannot see
+        let (mut tilt, mut yaw, mut zigzag, mut before) = (0.0f64, 0.0f64, 0.0f64, None);
         for t in 20..n - 20 {
             let s = obj.sample(&v, t);
             let ns = obj.nav_sample(&v, &s, t).unwrap();
             let e = log(rotation(&ns.ctrl, ns.u) * truth[t].t()); // nav-frame error
             tilt = tilt.max((e.0[0] * e.0[0] + e.0[1] * e.0[1]).sqrt().to_degrees());
             yaw = yaw.max(e.0[2].abs().to_degrees());
+            zigzag = zigzag.max((e.0[2] - before.unwrap_or(e.0[2])).abs().to_degrees());
+            before = Some(e.0[2]);
         }
         let q = latents(&obj, &v);
         let travel = q.iter().map(|q| (q[D] - 0.045).abs().max((q[S] - 0.045).abs())).fold(0.0, f64::max);
@@ -1116,6 +1119,7 @@ mod tests {
                   info.iterations, info.loss.last().unwrap(), travel * 1e3);
         assert!(tilt < 0.1, "tilt error {tilt} deg");
         assert!(yaw < 0.5, "yaw error {yaw} deg");
+        assert!(zigzag < 1e-3, "yaw error alternates by {zigzag} deg");
         assert!(travel < 1e-3, "travel moved {} mm", travel * 1e3);
     }
 }
