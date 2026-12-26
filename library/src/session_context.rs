@@ -7,8 +7,9 @@
 use std::path::Path;
 
 use idl_rs::math::eval::{LapSpan, MathLapContext};
-use idl_rs::store::parquet::{read_time_axis_bounds, ParquetStoreError};
-use idl_rs::store::session_json::{LapJson, SessionJson};
+use idl_rs::session::handle::SessionHandle;
+use idl_rs::store::parquet::{open_session_lazy, read_time_axis_bounds, ParquetStoreError};
+use idl_rs::store::session_json::{parse_session_json, LapJson, SessionJson};
 
 /// One [`LapJson`] as the `[lap]` axis reads it (C2 §3.6.1, ruling R233).
 /// `lap_time_secs` comes from the recorded `lap_time_ms`, **not** from the
@@ -78,6 +79,21 @@ pub fn whole_session_bounds(session_dir: &Path) -> Result<(f64, f64), ParquetSto
 /// spec §4.2).
 pub fn whole_session_context_without_data(doc: Option<&SessionJson>) -> MathLapContext {
     window_lap_context(doc, (f64::NEG_INFINITY, f64::INFINITY))
+}
+
+/// Opens session `id` of the library at `root` over its whole recording: its
+/// channels read lazily, its bike's calibration and the physics solver's
+/// outputs applied, its laps from `session.json`.
+pub fn open_library_session(root: &Path, id: &str) -> Result<(SessionHandle, MathLapContext), ParquetStoreError> {
+    let dir = root.join("sessions").join(id);
+    let handle = open_session_lazy(&dir)?;
+    let json = std::fs::read(dir.join("session.json")).ok().and_then(|b| parse_session_json(&b).ok());
+    if let Some(json) = json.as_ref() {
+        crate::bikelog::apply_session_calibration(root, json, &handle);
+    }
+    crate::estimated::apply_estimated_channels(root, id, &handle);
+    let bounds = whole_session_bounds(&dir)?;
+    Ok((handle, window_lap_context(json.as_ref(), bounds)))
 }
 
 #[cfg(test)]

@@ -1,4 +1,4 @@
-//! The `bike` verbs (ruling R251): `bike list`, `bike show`, `bike note`.
+//! The `bike` verbs.
 //!
 //! `bike note` is how the analysis agent keeps a bike's setup sheet current
 //! from the rider's notes: each entry goes through `store::bikelog`'s merge,
@@ -6,7 +6,6 @@
 //! survive.
 
 use idl_rs::time::now_ms;
-use std::collections::BTreeMap;
 
 use clap::ArgMatches;
 use serde_json::{json, Value};
@@ -16,7 +15,7 @@ use idl_library::catalog_read::{get_session, list_sessions, SessionDetail};
 use idl_rs::calibration::bike::{BikeCalibration, ForwardFrom, SourceWindow};
 use idl_rs::commands::calibration_ops::{fit_bike_calibration, ride_trims, ProtocolWindows};
 
-use super::{many, opt_integer, opt_path, opt_text, text, Ctx, VerbOutput};
+use super::{changes, opt_integer, opt_path, opt_text, text, Ctx, VerbOutput};
 use crate::envelope::{CliError, ErrorKind};
 
 impl From<BikeLogError> for CliError {
@@ -100,11 +99,7 @@ pub fn note(ctx: &Ctx, m: &ArgMatches) -> Result<VerbOutput, CliError> {
     let root = ctx.data_dir()?;
     let bike_id = text(m, "bike_id")?;
     let note_text = opt_text(m, "text").unwrap_or_default();
-    let mut changes = BTreeMap::new();
-    for spec in many(m, "change") {
-        let (key, value) = bikelog::parse_change(&spec).ok_or_else(|| CliError::usage(format!("--change {spec:?} is not key=value")))?;
-        changes.insert(key, value);
-    }
+    let changes = changes(m, "change")?;
     if note_text.trim().is_empty() && changes.is_empty() {
         return Err(CliError::usage("a note needs --text, --change, or both"));
     }

@@ -244,7 +244,7 @@ pub const DATA_DIR_ENV: &str = "IDL1_DATA_DIR";
 
 /// R230's closed noun vocabulary.
 pub const NOUNS: &[&str] =
-    &["session", "workbook", "track", "bike", "catalog", "library", "device", "docs"];
+    &["session", "workbook", "track", "bike", "sim", "catalog", "library", "device", "docs"];
 
 /// R230's closed verb vocabulary, verbatim.
 pub const VERBS: &[&str] = &[
@@ -281,6 +281,10 @@ pub const VERBS_RULED: &[(&str, &str)] = &[
     // or a new bike from another's numbers, with a fresh uid, so an agent
     // making test setups never hand-copies a bike file.
     ("copy", "R253"),
+    // Simulating a saved bike.
+    ("kinematics", "R254"),
+    ("run", "R254"),
+    ("sag", "R254"),
 ];
 
 /// Whether `verb` is in either vocabulary (the table's own vocabulary tests).
@@ -342,6 +346,27 @@ const BIKE_ID_ARG: Arg = Arg {
     choices: &[],
     help: "Bike id, as `bike list` prints it",
 };
+
+/// `--set` on the `sim` commands.
+const SIM_SET_FLAG: Flag = Flag {
+    long: "set",
+    kind: Some(ValueKind::Text),
+    repeatable: true,
+    choices: &[],
+    default: None,
+    help: "A what-if setup value as `key=value` in the bike log's own keys, e.g. `shock.psi=210`; repeat for several. The answer compares it with the bike as it is. A value the model does not use is an error",
+};
+
+const SIM_AT_FLAG: Flag = Flag::value("at", ValueKind::Integer, "The bike's setup as of this Unix epoch millisecond; default now");
+
+const SIM_VERSUS_FLAG: Flag = Flag::value("versus", ValueKind::Text, "Compare with this bike, e.g. a variant with another linkage or drivetrain");
+
+const SIM_COG_FLAG: Flag = Flag::value("cog", ValueKind::Integer, "The gear, as the cog's teeth; default the middle of the cassette");
+
+/// An integer flag with a default.
+const fn integer_or(long: &'static str, default: &'static str, help: &'static str) -> Flag {
+    Flag { long, kind: Some(ValueKind::Integer), repeatable: false, choices: &[], default: Some(default), help }
+}
 
 const SESSION_ID_ARG: Arg = Arg {
     name: "id",
@@ -963,6 +988,61 @@ pub const COMMANDS: &[CommandRow] = &[
         data_dir: true,
         writer: true,
     },
+    // --- sim --------------------------------------------------------------
+    CommandRow {
+        noun: "sim",
+        verb: "sag",
+        args: &[BIKE_ID_ARG],
+        flags: &[SIM_SET_FLAG, SIM_VERSUS_FLAG, SIM_AT_FLAG],
+        core_fn: "idl_library::simulate::suspension",
+        json_shape: Some("SimReport"),
+        help: "Work out a bike's static sag and spring forces, fork and shock, beside its logged sag measurements",
+        tier: Tier::Occasional,
+        status: Status::Current,
+        data_dir: true,
+        writer: false,
+    },
+    CommandRow {
+        noun: "sim",
+        verb: "kinematics",
+        args: &[BIKE_ID_ARG],
+        flags: &[SIM_VERSUS_FLAG, SIM_COG_FLAG, integer_or("samples", "9", "Travels to print, evenly spaced, 2 to 81")],
+        core_fn: "idl_library::simulate::gear_table",
+        json_shape: Some("SimReport"),
+        help: "Print leverage, chain growth, kickback, cage angle and anti-squat through a bike's rear travel",
+        tier: Tier::Occasional,
+        status: Status::Current,
+        data_dir: true,
+        writer: false,
+    },
+    CommandRow {
+        noun: "sim",
+        verb: "run",
+        args: &[BIKE_ID_ARG],
+        flags: &[
+            SIM_SET_FLAG,
+            SIM_VERSUS_FLAG,
+            SIM_AT_FLAG,
+            SIM_COG_FLAG,
+            integer_or("bump-height-mm", "80", "Each bump's height, mm; negative for a step down"),
+            integer_or("bump-length-mm", "600", "Each bump's length along the trail, mm"),
+            integer_or("count", "4", "Number of bumps, 1 to 200"),
+            integer_or("spacing-ms", "350", "Time from one bump to the next, ms"),
+            integer_or("speed-kmh", "22", "Ground speed, km/h"),
+            integer_or("pedal-nm", "0", "Mean crank torque, N m; 0 coasts"),
+            integer_or("cadence-rpm", "80", "Cadence while pedalling, rpm"),
+            Flag::value("session", ValueKind::Text, "Replay a stretch of this ride instead of bumps: its recorded motion drives the chain, so no setup value can be changed (`--set` is an error)"),
+            Flag::value("from-ms", ValueKind::Integer, "Start of the stretch, ms from the ride's first sample"),
+            Flag::value("to-ms", ValueKind::Integer, "End of the stretch, at most 120 s later"),
+        ],
+        core_fn: "idl_rs::sim::model::Model::run_bumps + run_recorded",
+        json_shape: Some("SimReport"),
+        help: "Ride a bike's rear end over bumps, or its chain over a recorded stretch, and sum up what the suspension and chain did",
+        tier: Tier::Occasional,
+        status: Status::Current,
+        data_dir: true,
+        writer: false,
+    },
     // --- catalog ----------------------------------------------------------
     CommandRow {
         noun: "catalog",
@@ -1163,7 +1243,7 @@ mod tests {
         // Arrange
         let expected = [
             "set-start", "set-meta", "cells", "data", "detect", "laps", "stale", "workbook", "cli",
-            "synth", "calibrate", "note", "estimate-physics", "copy",
+            "synth", "calibrate", "note", "estimate-physics", "copy", "kinematics", "run", "sag",
         ];
 
         // Act
@@ -1378,7 +1458,7 @@ mod tests {
         // Assert — `device` is in R230's vocabulary for the transport lane;
         // no row claims it yet, and that is not a failure.
         assert!(!has_device);
-        assert_eq!(in_use, ["session", "workbook", "track", "bike", "catalog", "library", "docs"]);
+        assert_eq!(in_use, ["session", "workbook", "track", "bike", "sim", "catalog", "library", "docs"]);
     }
 
     #[test]

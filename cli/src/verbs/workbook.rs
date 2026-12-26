@@ -36,6 +36,7 @@ use idl_rs::session::handle::SessionHandle;
 use idl_rs::track_artifact;
 use idl_rs::math::units::UnitLabel;
 use idl_library::set_job::{engine_identity, run_session_set, SetJobOptions, SetJobReport};
+use idl_library::session_context::open_library_session;
 use idl_rs::table::{CellResult, RowSource, TableModel};
 use idl_rs::workbook::v3::session_set::{parse_session_set, SessionSet, SetGroup, SetMember};
 use idl_rs::workbook::v3::set_eval::{MemberResults, MemberValue, PlanScope};
@@ -494,29 +495,6 @@ fn read_workbook(file: &Path) -> Result<(WorkbookDoc, Vec<idl_rs::workbook::v3::
     })
 }
 
-/// Opens session `id` of the library at `root` over its whole recording: its
-/// channels read lazily, its bike's calibration and the physics solver's
-/// outputs applied, its laps from `session.json`.
-fn open_library_session(root: &Path, id: &str) -> Result<(SessionHandle, MathLapContext), CliError> {
-    let dir = root.join("sessions").join(id);
-    let handle = idl_rs::store::parquet::open_session_lazy(&dir)
-        .map_err(|e| CliError::io(format!("reading {}: {}", dir.join("data.parquet").display(), e.message)))?;
-    let json = std::fs::read(dir.join("session.json"))
-        .ok()
-        .and_then(|b| idl_rs::store::session_json::parse_session_json(&b).ok());
-    // The estimator builtins read the bike's calibration, when it has one.
-    if let Some(json) = json.as_ref() {
-        idl_library::bikelog::apply_session_calibration(root, json, &handle);
-    }
-    // The physics solver's outputs, under their plain names (`Front travel (mm)`).
-    if let Some(id) = dir.file_name().and_then(|n| n.to_str()) {
-        idl_library::estimated::apply_estimated_channels(root, id, &handle);
-    }
-    let bounds = idl_library::session_context::whole_session_bounds(&dir)
-        .map_err(|e| CliError::io(format!("sizing {}: {}", dir.display(), e.message)))?;
-    Ok((handle, idl_library::session_context::window_lap_context(json.as_ref(), bounds)))
-}
-
 /// The rides `doc`'s table rows name besides the one being evaluated, opened
 /// from the library (C2 §4 `context`). One that cannot be opened is an error
 /// in its own rows, never a failed run.
@@ -536,7 +514,7 @@ fn row_sessions(
             if !root.join("sessions").join(&id).join("data.parquet").is_file() {
                 return (id.clone(), Err(format!("ride {id} is not on this device")));
             }
-            let opened = open_library_session(root, &id).map_err(|e| e.message).and_then(|(handle, lap_ctx)| {
+            let opened = open_library_session(root, &id).map_err(|e| e.to_string()).and_then(|(handle, lap_ctx)| {
                 let plan = EvalPlan::new(&doc.defs, &doc.constants, &PlanInputs::default(), &Demand::closure(names));
                 let cells = eval_cells_planned(doc, structural, &handle, &lap_ctx, &plan, None)
                     .map_err(|_| "cancelled".to_string())?;
@@ -573,7 +551,7 @@ fn session_context(ctx: &Ctx, m: &ArgMatches) -> Result<Option<(SessionHandle, M
         .filter(|d| !session.is_file() && d.join("sessions").join(&session).join("data.parquet").is_file());
     let (handle, stored_laps) = match in_library {
         Some(root) => {
-            let (handle, laps) = open_library_session(root, &session.to_string_lossy())?;
+            let (handle, laps) = open_library_session(root, &session.to_string_lossy()).map_err(|e| CliError::io(e.to_string()))?;
             (handle, Some(laps))
         }
         None if !session.exists() && ctx.data_dir.is_some() => {

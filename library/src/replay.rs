@@ -3,8 +3,8 @@
 //! the bike's side plane by the calibration the session's bike had then, the
 //! rear travel the physics estimator solves over the stretch, and GPS speed.
 //!
-//! The estimator runs through [`estimate_physics`], so its channels are kept
-//! as the session's derived file too. A bike whose calibration has no current
+//! The estimator runs through [`estimate_physics`], so unless told to write
+//! nothing its channels are kept as the session's derived file too. A bike whose calibration has no current
 //! physics fit is fitted on the whole session first (the fit wants a minute
 //! of riding to pick its windows from); only the stretch is solved.
 
@@ -42,12 +42,13 @@ fn fail(kind: PhysicsErrorKind, message: impl Into<String>) -> PhysicsError {
 }
 
 /// Session `session_id` from `from_s` to `to_s` (s from its first sample) as
-/// an excitation, IMU0 low-passed at `cutoff_hz`. `phase` hears what the run
+/// an excitation, IMU0 low-passed at `cutoff_hz`. With `dry_run` nothing is
+/// written: neither the solved channels nor a new bike fit. `phase` hears what the run
 /// is doing ("estimating travel", "reading IMU0"). Errors: `NotFound` (the
 /// session), `NotCalibrated` (no calibration, or one without a forward
 /// direction), `Unusable` (a bad stretch, no solved travel or no GPS in it),
 /// and the estimator's own.
-pub fn replay(data_root: &Path, session_id: &str, from_s: f64, to_s: f64, cutoff_hz: f64, phase: &mut dyn FnMut(&str)) -> Result<Replay, PhysicsError> {
+pub fn replay(data_root: &Path, session_id: &str, from_s: f64, to_s: f64, cutoff_hz: f64, dry_run: bool, phase: &mut dyn FnMut(&str)) -> Result<Replay, PhysicsError> {
     if !(from_s >= 0.0 && to_s > from_s + 0.1 && to_s - from_s <= MAX_REPLAY_S) {
         return Err(fail(PhysicsErrorKind::Unusable, format!("a replay is 0.1 to {MAX_REPLAY_S} s of a session")));
     }
@@ -62,7 +63,7 @@ pub fn replay(data_root: &Path, session_id: &str, from_s: f64, to_s: f64, cutoff
     // rear travel: fit on the whole session first if the calibration has no current fit
     phase("estimating travel");
     let span_ms = Some(((from_s * 1000.0).floor() as i64, (to_s * 1000.0).ceil() as i64));
-    let physics = estimate_physics(data_root, session_id, &PhysicsOptions { span_ms, fit_whole_session: true, ..PhysicsOptions::default() })?;
+    let physics = estimate_physics(data_root, session_id, &PhysicsOptions { span_ms, fit_whole_session: true, dry_run, ..PhysicsOptions::default() })?;
     let travel: Vec<(f64, f64)> = physics.grid_us.iter().zip(&physics.rear_travel_m).map(|(&t, &s)| (t as f64 / 1e6, s)).collect();
 
     phase("reading IMU0");
@@ -88,8 +89,8 @@ mod tests {
         let root = std::env::temp_dir().join("idl-replay-no-such-root");
 
         // Act
-        let backwards = replay(&root, "x", 5.0, 4.0, 100.0, &mut |_| {});
-        let long = replay(&root, "x", 0.0, MAX_REPLAY_S + 1.0, 100.0, &mut |_| {});
+        let backwards = replay(&root, "x", 5.0, 4.0, 100.0, true, &mut |_| {});
+        let long = replay(&root, "x", 0.0, MAX_REPLAY_S + 1.0, 100.0, true, &mut |_| {});
 
         // Assert
         assert_eq!(backwards.unwrap_err().kind, PhysicsErrorKind::Unusable);
@@ -102,7 +103,7 @@ mod tests {
         let root = std::env::temp_dir().join("idl-replay-no-such-root");
 
         // Act
-        let r = replay(&root, "0123456789abcdef0123456789abcdef", 0.0, 10.0, 100.0, &mut |_| {});
+        let r = replay(&root, "0123456789abcdef0123456789abcdef", 0.0, 10.0, 100.0, true, &mut |_| {});
 
         // Assert
         assert_eq!(r.unwrap_err().kind, PhysicsErrorKind::NotFound);

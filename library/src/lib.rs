@@ -32,6 +32,7 @@ pub mod session_context;
 pub mod session_ops;
 pub mod set_job;
 pub mod settings;
+pub mod simulate;
 pub mod sync;
 pub mod verify;
 /// Linking MP4s to sessions (video spec §3–§4, C1 §6 `videos`).

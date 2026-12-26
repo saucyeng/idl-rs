@@ -27,13 +27,16 @@
 mod bike;
 mod catalog;
 mod session;
+mod sim;
 mod store;
 mod workbook;
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Arg as ClapArg, ArgAction, ArgMatches, Command as ClapCommand};
+use idl_library::bikelog::parse_change;
 use serde_json::{json, Value};
 
 use crate::table::{
@@ -138,6 +141,8 @@ fn noun_about(noun: &str) -> &'static str {
         "session" => "Recorded sessions: list, inspect, import, and edit their metadata",
         "workbook" => "Workbooks: create, validate, evaluate, and export",
         "track" => "Tracks and the lap detection that binds them to sessions",
+        "bike" => "Bikes: their logs and setup sheets",
+        "sim" => "Simulate a saved bike: sag, kinematics, and its rear end and chain over bumps or a ride",
         "catalog" => "The catalog index: verify it, rebuild it",
         "library" => "Bulk library management for a whole data directory",
         "docs" => "Regenerate documentation from the engine's own catalogs",
@@ -190,9 +195,9 @@ fn clap_flag(flag: &Flag) -> ClapArg {
 fn typed(a: ClapArg, kind: ValueKind, choices: &'static [&'static str]) -> ClapArg {
     match kind {
         ValueKind::Path => a.value_parser(clap::value_parser!(PathBuf)),
-        ValueKind::Integer => a.value_parser(clap::value_parser!(i64)),
+        ValueKind::Integer => a.value_parser(clap::value_parser!(i64)).allow_negative_numbers(true),
         ValueKind::Choice => a.value_parser(clap::builder::PossibleValuesParser::new(choices)),
-        ValueKind::Text => a.value_parser(clap::value_parser!(String)),
+        ValueKind::Text => a.value_parser(clap::value_parser!(String)).allow_negative_numbers(true),
     }
 }
 
@@ -231,6 +236,9 @@ pub fn dispatch(noun: &str, matches: &ArgMatches) -> Option<ExitCode> {
         ("bike", "copy") => bike::copy(&ctx, m),
         ("bike", "calibrate") => bike::calibrate(&ctx, m),
         ("bike", "set") => bike::set(&ctx, m),
+        ("sim", "sag") => sim::sag(&ctx, m),
+        ("sim", "kinematics") => sim::kinematics(&ctx, m),
+        ("sim", "run") => sim::run(&ctx, m),
         ("session", "estimate-physics") => session::estimate_physics(&ctx, m),
         ("catalog", "verify") => catalog::verify(&ctx, m),
         ("catalog", "rebuild") => catalog::rebuild(&ctx, m),
@@ -348,6 +356,11 @@ pub fn opt_integer(m: &ArgMatches, name: &str) -> Option<i64> {
 /// A repeatable positional or flag; empty when absent.
 pub fn many(m: &ArgMatches, name: &str) -> Vec<String> {
     m.get_many::<String>(name).map(|v| v.cloned().collect()).unwrap_or_default()
+}
+
+/// Every `key=value` given to the repeatable flag `name`.
+pub fn changes(m: &ArgMatches, name: &str) -> Result<BTreeMap<String, Value>, CliError> {
+    many(m, name).iter().map(|spec| parse_change(spec).ok_or_else(|| CliError::usage(format!("--{name} {spec:?} is not key=value")))).collect()
 }
 
 /// A boolean switch.

@@ -19,6 +19,7 @@
 //! - [`tyre`]: the tyre's radial force (air, casing, insert, rim strike) and the ground it envelops (Pacejka's two-point follower).
 //! - [`laws`]: the force laws (damper, friction, air spring, tyre, stops) generic over the estimator's `Real`, smoothed or exact.
 //! - [`ride`]: the rear end riding over terrain (springs, damper, tyre), giving the travel the chain's dynamics run on.
+//! - [`model`]: a bike's drawing and parameters put together, and the runs the CLI and the app make with them.
 //! - [`dynamics`]: the chain as one point mass per link (XPBD), with the
 //!   cassette, jockeys, rollers and cage as rotating bodies, the freehub
 //!   ratchet, the clutch, and contact with the stays.
@@ -28,6 +29,7 @@ pub mod dynamics;
 pub mod excite;
 pub mod kinematics;
 pub mod laws;
+pub mod model;
 pub mod path;
 pub mod replay;
 pub mod ride;
