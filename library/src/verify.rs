@@ -36,7 +36,7 @@ pub fn verify(data_root: &Path) -> Vec<Finding> {
     let mut findings = Vec::new();
     check_blobs(data_root, &mut findings); // #1
     check_sessions(data_root, &mut findings); // #2, #3, #4
-    check_derived(data_root, &mut findings); // #5 (orphan detection, #6, deferred — see doc comment)
+    check_derived(data_root, &mut findings); // #5 (orphan detection, #6is not implemented)
     check_tracks(data_root, &mut findings); // #8
     check_unexpected_paths(data_root, &mut findings); // #10
     findings

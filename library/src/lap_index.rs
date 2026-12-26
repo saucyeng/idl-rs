@@ -248,7 +248,7 @@ fn session_json_path(data_root: &Path, session_id: &str) -> std::path::PathBuf {
 /// reading only `session.json` (no `data.parquet`, no decode). The
 /// library-wide index job (`index_job`) calls this to skip a session in
 /// microseconds rather than opening it (a restarted job "skips sessions whose
-/// stored `lap_detector_version`/ `track_visits_library_hash` are current").
+/// stored `lap_detector_version`/`track_visits_library_hash` are current").
 ///
 /// A missing or unparseable `session.json` is **not** current — the session
 /// needs indexing (or needs its parse failure surfaced by the index itself),

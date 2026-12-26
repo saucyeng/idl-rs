@@ -205,14 +205,13 @@ pub struct ImportReport {
     /// `true` if this call created `session.json` (it never overwrites an
     /// existing one).
     pub session_json_created: bool,
-    /// `Some` when the `.idl0` buffer ended mid-record (C1 §8's "recover
-    /// what's readable" rule) — the underlying [`ParseError::TruncatedRecord`]'s
-    /// message, not treated as a hard failure.
+    /// `Some` when the `.idl0` buffer ended mid-record — the underlying
+    /// [`ParseError::TruncatedRecord`]'s message, not treated as a hard failure.
     pub truncation_warning: Option<String>,
     /// Non-fatal advisory messages raised while importing — from
-    /// `idl_rs::session::ParseResult::import_warnings` on the `.idl0` path,
-    /// or the importer's own `idl_rs::import::ImporterWarning`s on the
-    /// [`import_file`] path. Never silently dropped (G0.6).
+    /// `idl_rs::session::ParseResult::import_warnings` on the `.idl0` path, or
+    /// the importer's own `idl_rs::import::ImporterWarning`s on the
+    /// [`import_file`] path. Never silently dropped.
     pub import_warnings: Vec<String>,
     /// Outcome of the import-time lap-index step, run on
     /// every plan this function reaches (`Write`/`Regenerate`/`Skip` — not
@@ -225,11 +224,11 @@ pub struct ImportReport {
     /// `idl-rs track detect`.
     pub lap_index_warning: Option<String>,
     /// Set to [`crate::catalog::CatalogError`]'s `Display` when
-    /// `catalog.sqlite` exists but [`crate::catalog::index_session`]
-    /// failed for this session (C4 §5, task L2b T4) — the import itself
-    /// still succeeds; the catalog just falls behind until the next
-    /// successful import or a `rebuild_catalog`. Always `None` when no
-    /// catalog exists yet, since this pipeline never creates one.
+    /// `catalog.sqlite` exists but [`crate::catalog::index_session`] failed
+    /// for this session (C4 §5) — the import itself still succeeds; the
+    /// catalog just falls behind until the next successful import or a
+    /// `rebuild_catalog`. Always `None` when no catalog exists yet, since this
+    /// pipeline never creates one.
     pub catalog_index_warning: Option<String>,
     /// Set to [`crate::derived::DerivedStoreError`]'s `Display` when
     /// [`reimport_session`]'s `derived/` cleanup step failed — the rebuild
@@ -327,7 +326,7 @@ pub fn import_file_path(data_root: &Path, extension: &str, path: &Path) -> Resul
 }
 
 /// Imports one non-`.idl0` source buffer (FIT/GPX/CSV) into `data_root`,
-/// generalising [`import_idl0`]'s blob/parquet/ `session.json` pipeline to any
+/// generalising [`import_idl0`]'s blob/parquet/`session.json` pipeline to any
 /// format [`idl_rs::import::importer_for_extension`] covers. Does not handle
 /// `"idl0"` — that stays [`import_idl0`]'s own entry point, called separately by
 /// whoever routes `.idl0` files.
@@ -368,9 +367,7 @@ pub fn import_file(data_root: &Path, extension: &str, bytes: &[u8]) -> Result<Im
 }
 
 /// Shared tail of [`finish_import`] and [`reimport_session`]: runs lap
-/// indexing then the incremental catalog update (C4 §5,
-/// task L2b T4), both non-fatal exactly as [`finish_import`]'s doc comment
-/// on its own former inline version of these two steps describes — a
+/// indexing then the incremental catalog update (C4 §5), both non-fatal: a
 /// failure in either recovers on the next import/rescan/rebuild rather than
 /// failing the call that reached this point.
 fn index_and_catalog(

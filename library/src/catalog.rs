@@ -94,11 +94,10 @@ pub enum CatalogErrorKind {
     /// distinct from [`CatalogErrorKind::NotFound`], which is "the query
     /// ran fine and found nothing").
     Sql,
-    /// The requested entity (session, lap, track, …) does not exist. Added:
-    /// `idl_rs::store::catalog_read` used to reuse `Sql` for this, which meant
-    /// a corrupt `catalog.sqlite` surfaced as "not found" (inviting a
-    /// re-import) rather than "internal" (pointing at `rebuild_catalog`, the
-    /// actual fix).
+    /// The requested entity (session, lap, track, …) does not exist. Kept
+    /// apart from `Sql`, or a corrupt `catalog.sqlite` would read as "not
+    /// found" (inviting a re-import) rather than "internal" (pointing at
+    /// `rebuild_catalog`).
     NotFound,
 }
 
@@ -394,13 +393,13 @@ pub fn rebuild_catalog(data_root: &Path) -> Result<RebuildReport, CatalogError> 
 /// `rebuild_catalog` is this function with a no-op hook; every word of its own
 /// documentation applies here unchanged.
 ///
-/// **Step 1 is incremental** (C4 §5 step 1 ): a previous `catalog.sqlite`,
-/// when one exists and carries this build's schema version, is opened
-/// read-only and every blob path whose `(sha256, size_bytes, mtime_ms)` still
-/// matches its row is carried across without re-reading the blob's bytes. Only
-/// new paths, and paths whose size or mtime moved, are hashed. The full hash
-/// of every blob is [`crate::verify::verify_data_dir`]'s job (C4 §7 #1), not
-/// the rebuild's — on a 159-session library the hash pass alone took minutes.
+/// **Step 1 is incremental** (C4 §5 step 1): a previous `catalog.sqlite`, when
+/// one exists and carries this build's schema version, is opened read-only and
+/// every blob path whose `(sha256, size_bytes, mtime_ms)` still matches its
+/// row is carried across without re-reading the blob's bytes. Only new paths,
+/// and paths whose size or mtime moved, are hashed. The full hash of every
+/// blob is [`crate::verify::verify_data_dir`]'s job (C4 §7 #1), not the
+/// rebuild's — on a 159-session library the hash pass alone took minutes.
 pub fn rebuild_catalog_with_progress(
     data_root: &Path,
     progress: &dyn Fn(RebuildProgress),
@@ -505,9 +504,9 @@ pub fn rebuild_catalog_with_progress(
         .map_err(|e| CatalogError { kind: CatalogErrorKind::Io, message: e.to_string() })?;
     let _ = std::fs::remove_file(&staging_path);
     // Sidecars belong to the *previous* database — the new file just swapped
-    // in owns none of its own WAL/SHM state yet (checkpointed above). Not a
-    // C4 §5 contract line, just prudence: leaving a stale -wal/-shm next to a
-    // brand-new catalog.sqlite could otherwise be replayed against it.
+    // in owns none of its own WAL/SHM state yet (checkpointed above). Leaving
+    // a stale -wal/-shm next to a brand-new catalog.sqlite could otherwise be
+    // replayed against it.
     let _ = std::fs::remove_file(data_root.join("catalog.sqlite-wal"));
     let _ = std::fs::remove_file(data_root.join("catalog.sqlite-shm"));
     notify_changed();
@@ -1176,7 +1175,7 @@ pub fn update_session_timestamp(conn: &Connection, session_id: &str, timestamp_u
     Ok(rows_updated > 0)
 }
 
-/// Upserts one `tracks` row for `track` (C4 §5— `save_track` calls this only
+/// Upserts one `tracks` row for `track` (C4 §5 — `save_track` calls this only
 /// when `catalog.sqlite` already exists). `full_json` is the exact `.idl0t`
 /// file text just written by
 /// [`write_track`](idl_rs::track_artifact::write::write_track), matching
@@ -1218,7 +1217,7 @@ pub fn delete_track(conn: &Connection, track_id: &str) -> Result<bool, CatalogEr
 /// rename of the file keeps the id, so a later upsert with the same
 /// `workbook_id` but a different `file_name`/`name` updates the existing row
 /// rather than creating a second one. Called by [`rebuild_catalog`]'s step 6
-/// and by `idl1-bridge`'s `create_workbook`/ `save_workbook` commands right
+/// and by `idl1-bridge`'s `create_workbook`/`save_workbook` commands right
 /// after their own atomic write, so `list_workbooks` (C3 §3.2) reflects a
 /// new/edited workbook without waiting for the next rebuild.
 pub fn upsert_workbook(conn: &Connection, row: &WorkbookSummary) -> Result<(), CatalogError> {

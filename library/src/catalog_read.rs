@@ -1,10 +1,9 @@
 //! Catalog read API (contract C3 §3.2) — the seven read queries the
-//! `idl1-bridge` catalog commands wrap. `catalog` is write/rebuild only; this
-//! is a new file so none of it is edited. `get_session`/`get_track` read
-//! canonical files directly, never the catalog (C4 §5: "nothing reads the
-//! catalog for truth"); `list_laps` reads the catalog's cached
-//! `laps`/`lap_summary` tables, as C3 §3.2 states explicitly for that one
-//! command.
+//! `idl1-bridge` catalog commands wrap. `catalog` is write/rebuild only.
+//! `get_session`/`get_track` read canonical files directly, never the catalog
+//! (C4 §5: "nothing reads the catalog for truth"); `list_laps` reads the
+//! catalog's cached `laps`/`lap_summary` tables, as C3 §3.2 states explicitly
+//! for that one command.
 //!
 //! **Not-found encoding:** this module raises [`CatalogErrorKind::NotFound`]
 //! explicitly wherever an id/path has no backing row/file; a genuine

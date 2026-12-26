@@ -7,9 +7,9 @@
 //!
 //! - [`scan_folder`] never reads a file body — one `read_dir`, one `stat` per
 //!   entry and, for `.idl0`, a [`HEADER_PEEK_BYTES`]-byte head read. It leaves
-//!   `already_imported: None`, because deciding it means hashing whole
-//!   files(minutes on a multi-gigabyte folder), and import de-duplicates by
-//!   content hash anyway. This is what C3 §3.3's `scan_folder` command calls.
+//!   `already_imported: None`, because deciding it means hashing whole files
+//!   (minutes on a multi-gigabyte folder), and import de-duplicates by content
+//!   hash anyway. This is what C3 §3.3's `scan_folder` command calls.
 //! - [`scan_folder_with_blob_check`] is the old behaviour, hashing each
 //!   file's bytes against `<data>/blobs`, for callers that are allowed to
 //!   be slow and want the answer up front (the `idl-rs` CLI's `library

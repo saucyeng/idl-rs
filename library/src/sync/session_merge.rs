@@ -1,7 +1,7 @@
 //! `session.json`'s per-field merge (C4 §6; C1 §6 names the user-owned fields)
 //! — the receiving side's pure merge of two full `session.json` documents.
-//! Never touches disk, never merges the L2b lap cache
-//! (`laps`/`track_visits`/`track_visits_library_hash`/ `lap_detector_version`)
+//! Never touches disk, never merges the lap cache
+//! (`laps`/`track_visits`/`track_visits_library_hash`/`lap_detector_version`)
 //! — those are always kept verbatim from `local` (the receiver's own copy),
 //! re-derived locally rather than reconciled from a peer.
 //!
@@ -72,7 +72,7 @@ fn merge_videos(local: &[VideoLink], peer: &[VideoLink]) -> Vec<VideoLink> {
 /// C4 §6's `session.json` per-field merge. `local`/`peer` are each side's full
 /// parsed document; `local_updated_at_ms`/`peer_updated_at_ms` are each side's
 /// file's own last-modified time (see this module's doc comment).
-/// `schema_version`/`session_id` and the L2b lap cache
+/// `schema_version`/`session_id` and the lap cache
 /// (`laps`/`track_visits`/`track_visits_library_hash`/`lap_detector_version`)
 /// are never merged: the result always carries `local`'s verbatim copy. Every
 /// other (user-owned, C1 §6) field merges independently per [`merge_field`].
