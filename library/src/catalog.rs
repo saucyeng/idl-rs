@@ -274,9 +274,8 @@ fn rebuild_live_catalog(
 
 /// Creates the schema and sets `user_version` on an empty database, inside one
 /// write transaction. Idempotent and race-safe: the app's first launch opens
-/// the catalog from several commands at once, and each used to see the empty
-/// file and run the DDL, so all but the first failed with "table blobs already
-/// exists" (Isaac's phone). `BEGIN IMMEDIATE` makes the others wait on the
+/// the catalog from several commands at once, and each could otherwise see the
+/// empty file and run the DDL. `BEGIN IMMEDIATE` makes the others wait on the
 /// lock and then find the schema in place. A database that already has tables
 /// is left alone.
 fn create_schema(conn: &Connection) -> Result<(), CatalogError> {
@@ -395,14 +394,13 @@ pub fn rebuild_catalog(data_root: &Path) -> Result<RebuildReport, CatalogError> 
 /// `rebuild_catalog` is this function with a no-op hook; every word of its own
 /// documentation applies here unchanged.
 ///
-/// **Step 1 is incremental** (C4 §5 step 1 as amended 2026-09-11): a previous
-/// `catalog.sqlite`, when one exists and carries this build's schema version,
-/// is opened read-only and every blob path whose `(sha256, size_bytes,
-/// mtime_ms)` still matches its row is carried across without re-reading the
-/// blob's bytes. Only new paths, and paths whose size or mtime moved, are
-/// hashed. The full hash of every blob is [`crate::verify::verify_data_dir`]'s
-/// job (C4 §7 #1), not the rebuild's — on a 159-session library the hash pass
-/// alone took minutes.
+/// **Step 1 is incremental** (C4 §5 step 1 ): a previous `catalog.sqlite`,
+/// when one exists and carries this build's schema version, is opened
+/// read-only and every blob path whose `(sha256, size_bytes, mtime_ms)` still
+/// matches its row is carried across without re-reading the blob's bytes. Only
+/// new paths, and paths whose size or mtime moved, are hashed. The full hash
+/// of every blob is [`crate::verify::verify_data_dir`]'s job (C4 §7 #1), not
+/// the rebuild's — on a 159-session library the hash pass alone took minutes.
 pub fn rebuild_catalog_with_progress(
     data_root: &Path,
     progress: &dyn Fn(RebuildProgress),
@@ -469,11 +467,9 @@ pub fn rebuild_catalog_with_progress(
     // progress stream at all, with the count it actually produced.
     progress(RebuildProgress { phase: RebuildPhase::Laps, done: report.laps_indexed, total: report.laps_indexed });
 
-    // 6. workbooks — L3 shipped `.idl1wb` front-matter parsing: walk
-    // `workbooks/*.idl1wb`, parse each file's front matter for
-    // `workbook_id`/`name`, and upsert its row. A file that fails to parse is
-    // skipped and reported, not inserted (same non-fatal-per-entity rule as
-    // steps 2/3 above).
+    // 6. workbooks — walk `workbooks/*.idl1wb`, parse each file's front matter
+    // for `workbook_id`/`name`, and upsert its row. A file that fails to parse
+    // is skipped and reported, not inserted.
     let workbooks_dir = data_root.join("workbooks");
     if workbooks_dir.is_dir() {
         let workbook_paths: Vec<std::path::PathBuf> = std::fs::read_dir(&workbooks_dir)
@@ -519,11 +515,10 @@ pub fn rebuild_catalog_with_progress(
     Ok(report)
 }
 
-/// `blobs/sha256/<2>/<62>` file paths, in directory-walk order — collected
-/// up front so C4 §5 step 1 knows its own `total` before it starts (ruling
-/// R219 item 2's progress needs one) and so the walk is one pass, not two.
-/// Shard directories are the only thing under `blobs/sha256/`; a non-directory
-/// there is ignored, exactly as the inline walk this replaces did.
+/// `blobs/sha256/<2>/<62>` file paths, in directory-walk order — collected up
+/// front so C4 §5 step 1 knows its own `total` before it starts (for
+/// progress). Shard directories are the only thing under `blobs/sha256/`; a
+/// non-directory there is ignored.
 fn blob_entry_paths(data_root: &Path) -> Result<Vec<std::path::PathBuf>, CatalogError> {
     let blobs_dir = data_root.join("blobs").join("sha256");
     if !blobs_dir.is_dir() {
@@ -653,13 +648,10 @@ enum SessionBodyOutcome {
     Skipped,
 }
 
-/// C4 §5 steps 3–5 for exactly one session directory: reads `session.json`
-/// and `data.parquet`'s file metadata, inserts the `sessions` row, then each
-/// `laps` row and its `lap_summary` rows. Lifted out of [`rebuild_catalog`]'s
-/// per-session loop body (task L2b T4) so [`index_session`] (incremental,
-/// one session) and `rebuild_catalog` (full tree walk) share one
-/// implementation — the loop's own observable behaviour is unchanged, since
-/// this is the same code that used to run inline. `laps_indexed` and
+/// C4 §5 steps 3–5 for exactly one session directory: reads `session.json` and
+/// `data.parquet`'s file metadata, inserts the `sessions` row, then each
+/// `laps` row and its `lap_summary` rows. Shared by [`index_session`] (one
+/// session) and [`rebuild_catalog`] (full tree walk). `laps_indexed` and
 /// `lap_summary_indexed` are incremented in place rather than returned,
 /// matching how the two call sites already carry running totals
 /// ([`RebuildReport`]'s fields, or [`SessionIndexReport`]'s).
@@ -709,8 +701,7 @@ fn index_session_body(
     };
     let lap_count = doc.laps.len() as i64;
     // TODO: C1 §6 has no imported_at_ms field; created_at_ms cannot mean
-    // "import time" across rebuilds until C1 grows one
-    // (runs/2026-09-03/decisions.md R14 item 3). Interim value:
+    // "import time" across rebuilds until C1 grows one. Interim value:
     // `session.json`'s own filesystem mtime.
     let sj_meta = std::fs::metadata(&sj_path).map_err(io_err)?;
     let created_at_ms = file_mtime_ms(&sj_meta);
@@ -909,10 +900,9 @@ fn index_session_inner(
 /// A blob already present in `blobs` is left alone without re-verifying:
 /// [`verify_blob`] re-hashes the whole file, and re-indexing a session whose
 /// blob was verified when it was first inserted would otherwise re-hash
-/// hundreds of megabytes per session for a row that is already there
-/// (ruling R207's library-wide index job re-indexes every session). The
-/// verification still happens exactly once per blob, on the insert that
-/// creates its row.
+/// hundreds of megabytes per session for a row that is already there (the
+/// library-wide index job re-indexes every session). The verification still
+/// happens exactly once per blob, on the insert that creates its row.
 fn ensure_blob_row(conn: &Connection, data_root: &Path, sha256: &str) -> Result<(), CatalogError> {
     let already_indexed =
         conn.query_row("SELECT 1 FROM blobs WHERE sha256 = ?1", rusqlite::params![sha256], |_| Ok(())).is_ok();
@@ -1005,9 +995,9 @@ fn index_lap_summary(
 
 /// The `sessions` DDL columns that live in `data.parquet`'s own file-level
 /// key-value metadata (C1 §4.3), read once per session. `pub(crate)` (not
-/// private): `verify`'s checks #3 (missing blob) and #4 (session_id
-/// identity) reuse this same read rather than a second, parallel parse of
-/// the same file-level metadata (decisions.md R15 item 4).
+/// private): `verify`'s checks #3 (missing blob) and #4 (session_id identity)
+/// reuse this same read rather than a second, parallel parse of the same
+/// file-level metadata.
 pub(crate) struct DataParquetSessionFields {
     /// `data.parquet`'s own `session_id` metadata key — compared against
     /// the containing directory's name by `verify` check #4.
@@ -1186,9 +1176,9 @@ pub fn update_session_timestamp(conn: &Connection, session_id: &str, timestamp_u
     Ok(rows_updated > 0)
 }
 
-/// Upserts one `tracks` row for `track` (C4 §5, ruling R86 §4 — `save_track`
-/// calls this only when `catalog.sqlite` already exists). `full_json` is the
-/// exact `.idl0t` file text just written by
+/// Upserts one `tracks` row for `track` (C4 §5— `save_track` calls this only
+/// when `catalog.sqlite` already exists). `full_json` is the exact `.idl0t`
+/// file text just written by
 /// [`write_track`](idl_rs::track_artifact::write::write_track), matching
 /// `rebuild_catalog`'s own `full_json` column verbatim.
 ///
@@ -1215,7 +1205,7 @@ pub fn upsert_track(conn: &Connection, track: &idl_rs::track_artifact::Track, fu
 /// row that named this track — the tauri command layer (`idl1-bridge`'s
 /// `delete_track`) calls this after removing `<data>/tracks/<track_id>.idl0t`
 /// from disk. Deliberately a single targeted `DELETE`, not a `rebuild_catalog`
-/// call, matching [`delete_session`]'s own R68 reasoning.
+/// call, as in [`delete_session`].
 ///
 /// Returns `true` if a `tracks` row existed and was removed, `false` if
 /// `track_id` had no row (a no-op, not an error).
@@ -1274,9 +1264,9 @@ pub struct WorkbookRefresh {
     pub skipped: Vec<String>,
 }
 
-/// Brings the `workbooks` table up to date with `workbooks/*.idl1wb` without
-/// a whole rebuild, so a workbook written, edited or deleted outside the app
-/// shows in `list_workbooks` (C3 §3.2) at once (TASKS, found 2026-11-14).
+/// Brings the `workbooks` table up to date with `workbooks/*.idl1wb` without a
+/// whole rebuild, so a workbook written, edited or deleted outside the app
+/// shows in `list_workbooks` (C3 §3.2) at once.
 ///
 /// One `read_dir` and one stat per file: a file is parsed only when no row
 /// has its `file_name`, or that row's `updated_at_ms` (mtime, ms) or
@@ -1506,9 +1496,8 @@ mod tests {
 
     #[test]
     fn open_catalog_a_catalog_of_an_older_schema_version_is_rebuilt_from_data() {
-        // Arrange — a v1 catalog (the CHECK without 'idl1') that never
-        // indexed a session now on disk: the desktop after a sync,
-        // 2026-11-02.
+        // Arrange — a v1 catalog (the CHECK without 'idl1') that never indexed
+        // a session now on disk, as after a sync.
         let root = temp_root();
         write_full_session(&root, "s1", 0, &empty_session_json("s1"));
         let path = root.join("catalog.sqlite");
@@ -1571,7 +1560,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    // -- C4 §5 step 1, incremental (ruling R219 items 1-2) ---------------
+    // -- C4 §5 step 1, incremental --------------------------------------
 
     #[test]
     fn rebuild_catalog_first_run_no_previous_catalog_hashes_every_blob() {

@@ -69,12 +69,12 @@ pub type VersionPair = (String, String);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SyncNoteReason {
     /// `data.parquet`: version pair matches, hashes differ — a last-ulp
-    /// cross-CPU difference (design §5). Keep local, transfer nothing.
+    /// cross-CPU difference. Keep local, transfer nothing.
     EquivalentDataParquet,
     /// `data.parquet`: one side's `importer_version` or
-    /// `seam_correction_version` does not parse under ruling R89's ordering
-    /// rule, so the pair cannot be compared. Neither side is authoritative;
-    /// nothing transfers for this session's `data.parquet`.
+    /// `seam_correction_version` does not parse, so the pair cannot be
+    /// compared. Neither side is authoritative; nothing transfers for this
+    /// session's `data.parquet`.
     IncomparableDataParquetVersion { local: VersionPair, remote: VersionPair },
     /// This item's local copy is a path `build_manifest` skipped as malformed
     /// — it never appears in `local`'s manifest at all, so nothing here may
@@ -92,21 +92,19 @@ pub struct SyncPlan {
 
 /// Computes what a sync between these two sides must move. Pure and
 /// deterministic; `local` is this machine. Never treats "absent from one
-/// side's manifest" as a deletion (Task 2's note) — every class here either
-/// transfers the missing copy (no deletion is ever propagated by this
-/// function) or, for `data.parquet`/workbook/`session.json` present on both
-/// sides, applies that class's own conflict rule.
+/// side's manifest" as a deletion — every class here either transfers the
+/// missing copy (no deletion is ever propagated by this function) or, for
+/// `data.parquet`/workbook/`session.json` present on both sides, applies that
+/// class's own conflict rule.
 ///
 /// `local_skipped` names every path `build_manifest` omitted from `local` as
 /// malformed. Each one is "do not touch": this function never plans a pull
 /// that would overwrite it or a push that would claim it, and instead emits a
-/// [`SyncNoteReason::LocalFileSkipped`] note. Recognised so far (ruling R90's
-/// own two named cases): `sessions/<id>/session.json` and
-/// `workbooks/<file_name>.idl1wb` — the workbook case is keyed by matching
-/// `file_name` against the peer's manifest entry, since a workbook that failed
-/// to parse locally has no recoverable `workbook_id` of its own. A path
-/// matching neither shape produces no note yet — this function has no other
-/// class's path convention to recognise it by until a later task extends it.
+/// [`SyncNoteReason::LocalFileSkipped`] note. Recognised so far:
+/// `sessions/<id>/session.json` and `workbooks/<file_name>.idl1wb` — the
+/// workbook case is keyed by matching `file_name` against the peer's manifest
+/// entry, since a workbook that failed to parse locally has no recoverable
+/// `workbook_id` of its own. A path matching neither shape produces no note.
 pub fn plan_sync(local: &Manifest, remote: &Manifest, local_skipped: &[SkippedEntry]) -> SyncPlan {
     let mut actions = Vec::new();
     let mut notes = Vec::new();
@@ -218,9 +216,9 @@ fn workbook_file_name_from_skip_path(path: &str) -> Option<String> {
     }
 }
 
-/// Bike and bike-log rule (bike-log spec §4): one side only, copy it
-/// across; both, with different bytes, fetch the peer's copy and merge. The
-/// merge is a symmetric union, so the two sides converge once each has run.
+/// Bike and bike-log rule: one side only, copy it across; both, with different
+/// bytes, fetch the peer's copy and merge. The merge is a symmetric union, so
+/// the two sides converge once each has run.
 fn merge_diff(class: SyncClass, key: &str, local: Option<(&str, u64)>, remote: Option<(&str, u64)>) -> Option<SyncAction> {
     let item = |size_bytes| SyncItem { class, key: key.to_string(), session_id: None, size_bytes };
     match (local, remote) {
@@ -297,13 +295,11 @@ fn diff_derived(session_id: &str, local: &[super::manifest::DerivedEntry], remot
     }
 }
 
-/// Ruling R89's `(importer_version, seam_correction_version)` ordering:
-/// `importer_version` compared first as SemVer 2.0.0 core (`major.minor.patch`,
-/// pre-release/build metadata ignored — no fixture in this codebase carries
-/// either); only if equal, `seam_correction_version` compared as the integer
-/// after its leading `v`. A value that fails to parse under its own rule
-/// makes the whole pair incomparable — never falls back to another
-/// comparison.
+/// Orders `(importer_version, seam_correction_version)`: `importer_version`
+/// first, as SemVer 2.0.0 core (`major.minor.patch`, pre-release and build
+/// metadata ignored); only if equal, `seam_correction_version` as the integer
+/// after its leading `v`. A value that fails to parse makes the whole pair
+/// incomparable.
 fn compare_data_parquet_versions(local: &DataParquetEntry, remote: &DataParquetEntry) -> Option<Ordering> {
     let local_importer = parse_semver_core(&local.importer_version)?;
     let remote_importer = parse_semver_core(&remote.importer_version)?;
@@ -377,8 +373,8 @@ fn diff_data_parquet(
                 }),
             ),
             Some(Ordering::Equal) => {
-                // A side built since 2026-11-05 sends no hash (`""`, C4 §6):
-                // equal pairs are then simply equal, with no note.
+                // Current builds send no hash (`""`, C4 §6): equal pairs are
+                // then simply equal, with no note.
                 if l.sha256.is_empty() || r.sha256.is_empty() || l.sha256 == r.sha256 {
                     (None, None)
                 } else {
@@ -600,7 +596,7 @@ mod tests {
 
     #[test]
     fn plan_sync_data_parquet_same_version_pair_one_side_unhashed_no_action_and_no_note() {
-        // Arrange — a 2026-11-05 build sends `""`; an older peer still hashes.
+        // Arrange — a current build sends `""`; an older peer still hashes.
         let mut local = empty_manifest();
         let mut remote = empty_manifest();
         local.sessions.push(SessionEntry { session_id: "s1".to_string(), data_parquet: Some(dp("", "0.3.0", "v1")), derived: Vec::new(), session_json: None });
@@ -758,8 +754,8 @@ mod tests {
 
     #[test]
     fn plan_sync_a_workbook_with_the_same_id_and_a_different_file_name_no_transfer_action() {
-        // Arrange — same bytes (so same hash), different file_name: a
-        // rename, reconciled locally by Task 6, not a sync transfer.
+        // Arrange — same bytes (so same hash), different file_name: a rename,
+        // reconciled locally, not a sync transfer.
         let mut local = empty_manifest();
         let mut remote = empty_manifest();
         local.workbooks.push(WorkbookEntry {
@@ -901,9 +897,9 @@ mod tests {
 
     #[test]
     fn plan_sync_a_skipped_local_session_json_no_merge_or_pull_item_for_it_plus_warning() {
-        // Arrange — local's session.json failed to parse (build_manifest
-        // omits it, ruling R90's fix); remote has a good copy, which
-        // without R90 would look like a plain "remote only" Pull.
+        // Arrange — local's session.json failed to parse (build_manifest omits
+        // it); remote has a good copy, which must not become a plain "remote
+        // only" Pull.
         let mut local = empty_manifest();
         let mut remote = empty_manifest();
         local.sessions.push(SessionEntry { session_id: "s1".to_string(), data_parquet: None, derived: Vec::new(), session_json: None });
@@ -932,11 +928,10 @@ mod tests {
 
     #[test]
     fn plan_sync_a_skipped_local_workbook_no_merge_or_pull_item_for_it_plus_warning() {
-        // Arrange — local's workbook failed to parse (no workbook_id
-        // recoverable, so it has no manifest entry at all); remote holds a
-        // workbook at the same file_name, which without R90 would look
-        // like a plain "remote only" Pull that would overwrite the local
-        // file at install time.
+        // Arrange — local's workbook failed to parse (no workbook_id, so no
+        // manifest entry); remote holds a workbook at the same file_name,
+        // which must not become a plain "remote only" Pull that would
+        // overwrite the local file.
         let local = empty_manifest();
         let mut remote = empty_manifest();
         remote.workbooks.push(WorkbookEntry {

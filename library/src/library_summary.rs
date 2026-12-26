@@ -1,7 +1,7 @@
-//! The library summary a device serves to its paired peers (library tiers
-//! Phase 1, spec 4a; `GET /idl1/v1/library`): one row per catalogued session
-//! and per workbook, enough to browse the other device's library and pick
-//! what to pull, without moving a byte of it.
+//! The library summary a device serves to its paired peers (`GET
+//! /idl1/v1/library`): one row per catalogued session and per workbook, enough
+//! to browse the other device's library and pick what to pull, without moving
+//! a byte of it.
 //!
 //! Built read-only from the serving library's `catalog.sqlite` — the catalog
 //! is an index, so a library whose catalog is missing, mid-rebuild or of

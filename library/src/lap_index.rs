@@ -93,8 +93,8 @@ pub fn load_track_library(data_root: &Path) -> Result<(Vec<Track>, Vec<String>),
 
 /// Deterministic visit identity: lowercase hex of
 /// `sha256("<track_id>:<start_ms>:<end_ms>")`, truncated to 16 characters.
-/// Deterministic (not idl0's random UUID) so a rescan that finds the same
-/// visit again does not churn a synced `session.json`.
+/// Deterministic (not a random UUID) so a rescan that finds the same visit
+/// again does not churn a synced `session.json`.
 pub fn visit_id(track_id: &str, start_ms: i64, end_ms: i64) -> String {
     let digest = Sha256::digest(format!("{track_id}:{start_ms}:{end_ms}").as_bytes());
     format!("{digest:x}")[..16].to_string()

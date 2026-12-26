@@ -1,10 +1,6 @@
-//! App-wide settings persistence — reuses
-//! `app_config_dir()/settings.json`, the bootstrap file contract C4 §1
-//! already fixes for `data_dir` (and, per lead ruling R15, `rider_name` /
-//! `unit_system` too), rather than a second settings file. This module
-//! reads/writes plain `std::fs` — it has no idea where `app_config_dir()`
-//! resolves to on any platform (that's Tauri's path resolver, L5's layer);
-//! it takes the resolved path as a parameter.
+//! App-wide settings persistence in `app_config_dir()/settings.json` (C4 §1):
+//! `data_dir`, `rider_name`, `unit_system`. Takes the resolved path as a
+//! parameter; only the app knows where `app_config_dir()` is.
 
 use std::fmt;
 use std::path::Path;

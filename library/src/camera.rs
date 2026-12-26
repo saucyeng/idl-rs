@@ -10,8 +10,8 @@
 //! solver's outputs, so `[Cam_AccelX]` is a channel like any other.
 //!
 //! [`refine_offset`] sharpens a GPS or creation-time offset by
-//! cross-correlating the camera's accelerometer with the pods' (spec §2).
-//! `std::fs` only.
+//! cross-correlating the camera's accelerometer with the pods'. `std::fs`
+//! only.
 
 use std::path::{Path, PathBuf};
 
@@ -77,9 +77,9 @@ pub fn pod_accel_magnitudes(session_dir: &Path, from_s: f64, to_s: f64) -> Vec<(
     pods
 }
 
-/// Sharpens `estimate` by the camera's motion against the pods (spec §2).
-/// A manual estimate, a camera with no accelerometer, or a sync the pods do
-/// not agree on returns `estimate` unchanged; an accepted one becomes
+/// Sharpens `estimate` by the camera's motion against the pods. A manual
+/// estimate, a camera with no accelerometer, or a sync the pods do not agree
+/// on returns `estimate` unchanged; an accepted one becomes
 /// [`SyncMethod::Imu`] with the pods' median correlation as its confidence.
 pub fn refine_offset(session_dir: &Path, imu: Option<&CameraImu>, duration_s: f64, estimate: SyncEstimate) -> SyncEstimate {
     let Some(imu) = imu else { return estimate };

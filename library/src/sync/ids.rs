@@ -1,16 +1,10 @@
 //! Shared id validation and safe path joining for every id-addressed sync
-//! route (workbook/session/track/profile). `review-task8`'s Critical:
-//! `transport`'s old `is_valid_id` rejected `/`, `\` and `..` but not a
-//! Windows drive-relative segment (`C:evil`) — and `PathBuf::join` on a
-//! component that has a prefix but no root **discards the base path entirely**
-//! (confirmed: `PathBuf::from(r"C:\data").join("tracks").join(
-//! format!("{}.idl0t", "C:evil"))` yields `C:evil.idl0t`, outside
-//! `data_root`). One validator, here in `core`, used by both `idl1-transport`
-//! (routing) and `idl-rs`'s own `sync::apply` (install), so no id-addressed
-//! path is ever built from an unchecked string in either crate — plus
-//! [`safe_join`], a second, independent layer that checks the *result* of a
-//! join is still inside `data_root` regardless of whether the id that produced
-//! it was validated at all.
+//! route (workbook/session/track/profile), used by both `idl1-transport`
+//! (routing) and `sync::apply` (install). Rejecting `/`, `\` and `..` is not
+//! enough: on Windows, `PathBuf::join` with a drive-relative segment
+//! (`C:evil`) **discards the base path entirely**. [`safe_join`] is a second,
+//! independent layer that checks the *result* of a join is still inside
+//! `data_root`.
 
 use std::path::{Component, Path, PathBuf};
 
@@ -98,32 +92,17 @@ fn normalize_lexically(path: &Path) -> PathBuf {
     out
 }
 
-/// Joins `data_root` with `segments` (each pushed as its own path
-/// component — the caller does not pre-format a `/`-joined string) and
-/// returns the joined path only if it is still lexically inside
-/// `data_root` afterwards (R100's "belt and braces": independent of
-/// whether `segments` were validated by [`is_valid_id`] at all — this is
-/// what actually closes the Windows drive-relative-join bug, since
-/// `PathBuf::join` silently discarding `data_root` for a drive-relative
-/// segment means the *joined* path no longer starts with `data_root` once
-/// both sides are lexically normalised). `None` on escape; the caller
-/// answers `404`, never `403` (R100 — nothing about what exists outside
-/// `data_root` should leak).
+/// Joins `data_root` with `segments` (each its own path component) and returns
+/// the joined path only if it is still lexically inside `data_root`, whether
+/// or not `segments` were validated by [`is_valid_id`]. `None` on escape; the
+/// caller answers `404`, never `403`, so nothing about what exists outside
+/// `data_root` leaks.
 ///
-/// **Boundary (amending R100's "canonicalised" wording):** this check is
-/// lexical, not filesystem-canonicalised, and that is intentional — a
-/// canonicalising guard needs its target to exist, which a create path's
-/// target does not yet, and would either be skipped exactly where a new file
-/// is written or need a fragile parent-walk. This means `safe_join` does
-/// **not** defend against a symlink or junction already present *inside*
-/// `data_root` that itself points outside it: a segment that lexically stays
-/// under `data_root` can still resolve, at the filesystem level, to a target
-/// elsewhere. That threat requires an attacker who can already create a link
-/// inside the user's data directory — at which point they have local write
-/// access and this sync server is not the weak point. The case is *detected*,
-/// not defended against: `verify_data_dir` (C4 §7) gains a finding for a
-/// symlink or junction found inside the data directory (an L8-class follow-on,
-/// not this lane's work).
+/// **Boundary:** this check is lexical, not filesystem-canonicalised: a
+/// canonicalising guard needs its target to exist, which a new file's path
+/// does not yet. So `safe_join` does **not** defend against a symlink or
+/// junction already *inside* `data_root` that points outside it; creating one
+/// takes local write access to the data directory.
 pub fn safe_join(data_root: &Path, segments: &[&str]) -> Option<PathBuf> {
     let mut joined = data_root.to_path_buf();
     for segment in segments {
@@ -239,7 +218,7 @@ mod tests {
 
     #[test]
     fn is_valid_id_session_class_accepts_a_thirty_two_char_device_uuid_hex() {
-        // Arrange: SPEC §24's device-sourced shape, 32 lowercase hex, no dashes.
+        // Arrange: the device-sourced shape, 32 lowercase hex, no dashes.
         let id = "0102030405060708090a0b0c0d0e0f10";
 
         // Act
@@ -293,10 +272,8 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn safe_join_catches_a_drive_relative_escape_the_shape_check_would_also_catch() {
-        // Arrange: this segment would already fail `is_valid_id` — safe_join
-        // is checked here on its own, called directly (as R100 requires: a
-        // second, independent layer, not merely a restatement of the shape
-        // check).
+        // Arrange: this segment would already fail `is_valid_id`; safe_join is
+        // checked here on its own.
         let root = Path::new(r"C:\data");
 
         // Act
@@ -309,9 +286,8 @@ mod tests {
     #[test]
     fn safe_join_catches_a_parent_dir_escape_the_shape_check_alone_might_miss_if_ever_skipped() {
         // Arrange: a hypothetical caller that built its segments by
-        // concatenation rather than validated components — safe_join is
-        // the layer that still holds even when a segment reaches it
-        // unchecked (the belt-and-braces R100 asks for).
+        // concatenation rather than validated components — safe_join is the
+        // layer that still holds even when a segment reaches it unchecked.
         let root = Path::new(r"C:\data");
 
         // Act

@@ -56,11 +56,11 @@ pub fn blob_path(data_root: &Path, sha256_hex: &str) -> PathBuf {
 /// `blobs/sha256/`. `None` when no blob's header names it (an imported GPX,
 /// CSV or FIT session, a video, or a blob that never arrived).
 ///
-/// A session's `data.parquet` records its blob; this is how the library
-/// finds the blob when that file is missing (an import that never finished,
-/// a sync cut short: 107 of 179 sessions on 2026-11-25). Reads a few dozen
-/// bytes per blob and never a whole file; a blob that cannot be opened is
-/// skipped. Errors only when `blobs/sha256/` exists and cannot be listed.
+/// A session's `data.parquet` records its blob; this is how the library finds
+/// the blob when that file is missing (an import that never finished, a sync
+/// cut short). Reads a few dozen bytes per blob and never a whole file; a blob
+/// that cannot be opened is skipped. Errors only when `blobs/sha256/` exists
+/// and cannot be listed.
 pub fn find_log_blob_for_session(data_root: &Path, session_id: &str) -> Result<Option<String>, BlobStoreError> {
     use std::io::Read;
     let root = data_root.join("blobs").join("sha256");

@@ -6,29 +6,16 @@
 //! re-derived locally rather than reconciled from a peer.
 //!
 //! `local_updated_at_ms`/`peer_updated_at_ms` are each side's `session.json`
-//! file's own last-modified time
-//! (`sync::manifest::SessionJsonEntry::updated_at_ms` — C1 §6's schema carries
-//! no such field of its own, confirmed by that entry's own doc comment).
-//! [`merge_session_json`] takes them as plain parameters rather than reading
-//! either file's metadata itself, to stay pure (this lane's brief calls this
-//! function out as "Pure"). `apply::install` (this module's caller) reads
-//! `local`'s file mtime from disk before overwriting it; the peer's is carried
-//! down from whichever caller already holds the peer's manifest entry (a
-//! deviation from this task's literal two-parameter interface sketch — see
-//! this task's report).
+//! file's last-modified time (C1 §6's schema has no such field).
+//! [`merge_session_json`] takes them as parameters to stay pure:
+//! `apply::install` reads `local`'s file mtime before overwriting it, and the
+//! peer's comes from its manifest entry.
 //!
 //! **A field's "changed" test.** C1 §6 keeps no per-sync base for
-//! `session.json` (unlike the workbook's `.sync-base` cache, C2 §7) — there
-//! is no prior synced snapshot to diff either side against. This module
-//! reads the brief's own "equal to neither side's default" wording
-//! literally: a user-owned field's *type default* (`""` for a string,
-//! `None` for an option, `[]` for a list — exactly
-//! [`idl_rs::store::session_json::empty_session_json`]'s own values) stands
-//! in for "never touched," since every field's real-world unset state
-//! already coincides with its zero value (C1 §6: "`""` = not set, no null
-//! representation"). This resolves every field without needing the brief's
-//! "differs from the receiver's current value" no-base fallback — noted
-//! here rather than invoked.
+//! `session.json` (unlike the workbook's `.sync-base` cache, C2 §7), so a
+//! user-owned field's *type default* (`""`, `None`, `[]` —
+//! [`idl_rs::store::session_json::empty_session_json`]'s values) stands in for
+//! "never touched".
 
 use idl_rs::store::session_json::SessionJson;
 use idl_rs::video::VideoLink;
@@ -124,10 +111,8 @@ pub fn merge_session_json(
         starred_lap_number: merge_field(local.starred_lap_number, peer.starred_lap_number, local_newer),
         track_visits: local.track_visits.clone(),
         track_visits_library_hash: local.track_visits_library_hash.clone(),
-        // User-owned via `set_session_start` (C3 §3.3), not part of the
-        // never-merged L2b lap cache above — merges like every other C1 §6
-        // user field (R194 doesn't rule on sync merge explicitly; this
-        // follows the existing `merge_field` precedent for user-set data).
+        // User-owned via `set_session_start` (C3 §3.3), not part of the lap
+        // cache above, so it merges like every other C1 §6 user field.
         timestamp_utc_ms: merge_field(local.timestamp_utc_ms, peer.timestamp_utc_ms, local_newer),
         timestamp_source: merge_field(local.timestamp_source, peer.timestamp_source, local_newer),
         lap_detector_version: local.lap_detector_version.clone(),

@@ -1,5 +1,4 @@
-//! Verified install of one received sync item (C4 §6; design §7's "a blob
-//! enters the local catalog only after its hash verifies"). Nothing trusts a
+//! Verified install of one received sync item (C4 §6). Nothing trusts a
 //! manifest's claim about a received file: a content-addressed class is
 //! hashed, a `data.parquet` is checked against its own metadata, and
 //! `session.json`/workbook merges work from full documents. No network, and no
@@ -97,9 +96,7 @@ fn validated_id<'a>(id: &'a str, class: IdClass, what: &str) -> Result<&'a str, 
 }
 
 /// [`safe_join`] wrapped as a typed `SyncError` for this module's
-/// `Result`-returning install functions (R100's post-join guard — see
-/// `safe_join`'s own doc comment for why this check exists independently
-/// of `validated_id`).
+/// `Result`-returning install functions.
 fn joined_or_err(data_root: &Path, segments: &[&str]) -> Result<PathBuf, SyncError> {
     safe_join(data_root, segments)
         .ok_or_else(|| malformed(format!("path {segments:?} would land outside data_root")))
@@ -229,13 +226,9 @@ fn install_session_json(data_root: &Path, item: &SyncItem, bytes: &[u8], ctx: &I
     let merged = merge_session_json(&local_doc, &peer_doc, local_updated_at_ms, peer_updated_at_ms);
     let merged_bytes = serde_json::to_vec_pretty(&merged).map_err(|e| malformed(format!("session.json: serialize merged result: {e}")))?;
 
-    // `outcome` starts `Installed` (the common, no-conflict case) and is
-    // only ever revised to `KeptLocal` by `rederive_session_json_write`'s
-    // own parse-failure fallback below — mirrors `install_workbook`'s
-    // identical `Cell` pattern (this module, workbook branch) rather than
-    // this call site's own previous shortcut of always reporting
-    // `Installed` regardless of what the retry loop actually did (L11 Task
-    // 6 fix re-review Minor, folded into Task 12's sweep).
+    // `outcome` starts `Installed` (the common, no-conflict case) and is only
+    // ever revised to `KeptLocal` by `rederive_session_json_write`'s own
+    // parse-failure fallback below.
     let outcome = std::cell::Cell::new(InstallOutcome::Installed);
     #[cfg(test)]
     fire_sync_race_hook();
@@ -253,11 +246,10 @@ fn install_session_json(data_root: &Path, item: &SyncItem, bytes: &[u8], ctx: &I
 /// last-modified time cannot be read from `current`'s bytes alone (no
 /// `updated_at_ms` field in the schema, see this module's doc comment), so
 /// this treats the moment of the retry as "now" for the tiebreak — the best
-/// available. Malformed
-/// `current` bytes (should not happen for a file this module itself last
-/// wrote) fall back to leaving `current` untouched, reporting `KeptLocal`
-/// rather than the caller's default `Installed` (L11 Task 6 fix re-review
-/// Minor) — nothing was actually written for this retry attempt.
+/// available. Malformed `current` bytes (should not happen for a file this
+/// module itself last wrote) fall back to leaving `current` untouched,
+/// reporting `KeptLocal` rather than the caller's default `Installed`: nothing
+/// was actually written for this retry attempt.
 fn rederive_session_json_write(peer_doc: &SessionJson, peer_updated_at_ms: i64, current: &[u8]) -> (Vec<u8>, InstallOutcome) {
     #[cfg(test)]
     fire_sync_race_hook();
@@ -270,9 +262,7 @@ fn rederive_session_json_write(peer_doc: &SessionJson, peer_updated_at_ms: i64, 
 }
 
 /// Last-modified time of `meta`, milliseconds since the Unix epoch — same
-/// convention as `manifest::file_mtime_ms` (kept as its own private copy;
-/// that function is not `pub(crate)` and `manifest.rs` is outside this
-/// task's file list).
+/// convention as `manifest::file_mtime_ms`.
 fn file_mtime_ms(meta: &std::fs::Metadata) -> i64 {
     meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
@@ -327,13 +317,12 @@ fn empty_workbook_doc(workbook_id: &str) -> WorkbookDoc {
 /// id wins (C4 §6).
 ///
 /// Both writes below go through [`write_atomic_with_retry`] (C4 §4 step 4):
-/// "Workbooks: re-run through the same per-cell merge (design §7) ... a
-/// local self-write race and a sync conflict are the same code path." A
-/// local edit or a second sync landing on the target file between this
-/// function's read and its write is caught by the atomic write's own
-/// optimistic-concurrency check and re-merged by
-/// [`rederive_workbook_write`] against the freshly re-read bytes, rather
-/// than surfacing a bare conflict and dropping the race loser's edit.
+/// "Workbooks: re-run through the same per-cell merge ... a local self-write
+/// race and a sync conflict are the same code path." A local edit or a second
+/// sync landing on the target file between this function's read and its write
+/// is caught by the atomic write's own optimistic-concurrency check and
+/// re-merged by [`rederive_workbook_write`] against the freshly re-read bytes,
+/// rather than surfacing a bare conflict and dropping the race loser's edit.
 fn install_workbook(data_root: &Path, item: &SyncItem, bytes: &[u8], peer_name: &str, ctx: &InstallContext) -> Result<InstallOutcome, SyncError> {
     let workbook_id = validated_id(&item.key, IdClass::Uuid, "workbook")?;
     let peer_text = std::str::from_utf8(bytes).map_err(|e| malformed(format!("workbook: not valid UTF-8: {e}")))?;
@@ -348,11 +337,10 @@ fn install_workbook(data_root: &Path, item: &SyncItem, bytes: &[u8], peer_name: 
                 .peer_workbook_file_name
                 .as_deref()
                 .ok_or_else(|| malformed("workbook: install called with no peer_workbook_file_name in InstallContext"))?;
-            // `file_name` is free-text (the workbook's display name, not an
-            // id shape), so it is not checked against `is_valid_id` — the
-            // post-join guard (R100 belt-and-braces) is this path's only
-            // defence, and it is sufficient regardless of `file_name`'s
-            // content.
+            // `file_name` is free-text (the workbook's display name, not an id
+            // shape), so it is not checked against `is_valid_id` — the
+            // post-join guard is this path's only defence, and it is
+            // sufficient regardless of `file_name`'s content.
             let target = joined_or_err(data_root, &["workbooks", &format!("{file_name}.idl1wb")])?;
 
             let outcome = std::cell::Cell::new(InstallOutcome::Installed);
@@ -412,16 +400,16 @@ fn install_workbook(data_root: &Path, item: &SyncItem, bytes: &[u8], peer_name: 
     }
 }
 
-/// Re-runs the per-cell workbook merge (design §7) against `current` — the
-/// freshly re-read on-disk bytes at a C4 §4 write-conflict retry — as the
-/// new local side, `peer_doc`/`peer_name` unchanged. This is the same "a
-/// local self-write race and a sync conflict are the same code path" rule
-/// C4 §4 names for this class, applied again on each retry attempt.
-/// Malformed `current` bytes, or a merge that itself fails, fall back to
-/// leaving `current` untouched (`KeptLocal`) rather than losing data — this
-/// should not happen for a file this module itself last wrote, but a
-/// `FnMut(&[u8]) -> Vec<u8>` rederive has no typed error channel back to the
-/// caller (see [`write_atomic_with_retry`]).
+/// Re-runs the per-cell workbook merge against `current` — the freshly re-read
+/// on-disk bytes at a C4 §4 write-conflict retry — as the new local side,
+/// `peer_doc`/`peer_name` unchanged. This is the same "a local self-write race
+/// and a sync conflict are the same code path" rule C4 §4 names for this
+/// class, applied again on each retry attempt. Malformed `current` bytes, or a
+/// merge that itself fails, fall back to leaving `current` untouched
+/// (`KeptLocal`) rather than losing data — this should not happen for a file
+/// this module itself last wrote, but a `FnMut(&[u8]) -> Vec<u8>` rederive has
+/// no typed error channel back to the caller (see
+/// [`write_atomic_with_retry`]).
 fn rederive_workbook_write(data_root: &Path, workbook_id: &str, peer_doc: &WorkbookDoc, peer_name: &str, current: &[u8]) -> (Vec<u8>, InstallOutcome) {
     #[cfg(test)]
     fire_sync_race_hook();
@@ -455,8 +443,7 @@ fn install_track(data_root: &Path, bytes: &[u8]) -> Result<InstallOutcome, SyncE
     Ok(InstallOutcome::Installed)
 }
 
-/// Profile: last-write-wins by `updated_at_ms`, same rule as Track (C4 §6,
-/// ruling R6/R88).
+/// Profile: last-write-wins by `updated_at_ms`, same rule as Track (C4 §6).
 fn install_profile(data_root: &Path, bytes: &[u8]) -> Result<InstallOutcome, SyncError> {
     let peer: BikeProfile = serde_json::from_slice(bytes).map_err(|e| malformed(format!("profile: {e}")))?;
     let profile_id = validated_id(&peer.profile_id, IdClass::Uuid, "profile")?;
@@ -478,10 +465,9 @@ fn bikelog_error(e: crate::bikelog::BikeLogError) -> SyncError {
     SyncError { kind, message: e.message }
 }
 
-/// Bike file (bike-log spec §4): merged with the local copy — the bike part
-/// by part, the log as a union of entries and, within each, of versions —
-/// so no note from either side is lost. The bike's id must be the one asked
-/// for.
+/// Bike file: merged with the local copy — the bike part by part, the log as a
+/// union of entries and, within each, of versions — so no note from either
+/// side is lost. The bike's id must be the one asked for.
 fn install_bike(data_root: &Path, item: &SyncItem, bytes: &[u8]) -> Result<InstallOutcome, SyncError> {
     let peer = crate::bikelog::BikeFile::from_slice(bytes).map_err(|e| malformed(format!("bike: {}", e.message)))?;
     if peer.bike.bike_id != item.key || !crate::bikelog::is_valid_id(&peer.bike.bike_id) {
@@ -983,10 +969,8 @@ mod tests {
 
     #[test]
     fn install_session_json_a_concurrent_write_corrupts_the_file_the_race_window_keptlocal_not_installed() {
-        // Arrange — L11 Task 6 fix re-review Minor: the rederive fallback
-        // for malformed `current` bytes must report `KeptLocal` (nothing
-        // was actually written this retry attempt), not the previous
-        // hardcoded `Installed`.
+        // Arrange — the rederive fallback for malformed `current` bytes must
+        // report `KeptLocal`: nothing was written this retry attempt.
         let root = temp_root();
         let initial_local = empty_session_json("0123456789abcdef");
         idl_rs::store::session_json::write_session_json(&root, "0123456789abcdef", &initial_local, None).unwrap();
@@ -1097,9 +1081,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// A UUID (R100 — `IdClass::Uuid` shape) for track-id test fixtures;
-    /// the old plain `"t-1"` fixture no longer passes `install_track`'s
-    /// id validation.
+    /// A UUID-shaped track id, which `install_track`'s id validation requires.
     const TRACK_ID: &str = "6ba7b810-9dad-11d1-80b4-00c04fd430c8";
 
     fn sample_track(id: &str, updated_at_ms: i64) -> Track {

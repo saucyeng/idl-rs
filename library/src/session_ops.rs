@@ -1,5 +1,4 @@
-//! The core operations behind `session list`'s filters and `session set-meta`
-//! (via R230's "no CLI-only logic").
+//! The core operations behind `session list`'s filters and `session set-meta`.
 //!
 //! Filtering and the metadata patch are pure functions over already-read
 //! values, so they are unit-testable without a data directory; only

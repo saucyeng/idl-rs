@@ -13,9 +13,6 @@
 //! any other failure (filesystem, parse) folds to `Io`. `idl1-bridge`'s
 //! `From<CatalogError> for IpcError` maps `NotFound -> not_found`, `Sql ->
 //! internal`, `Io -> io` — matching C3 §3.2's per-command error sets exactly.
-//! (R46 replaced an earlier revision of this module, which reused `Sql` for
-//! both meanings and so surfaced a corrupt catalog as `not_found` instead of
-//! `internal`.)
 
 use std::path::Path;
 
@@ -109,8 +106,7 @@ pub struct SessionDetail {
     pub starred_lap_number: Option<u32>,
     /// Opaque, do not parse (C1 §6).
     pub track_visits_library_hash: Option<String>,
-    /// The bike this session was ridden on (C1 §6, bike-log spec §4); `""`
-    /// = not attached.
+    /// The bike this session was ridden on (C1 §6); `""` = not attached.
     pub bike_id: String,
     /// What the session took from its bike's log: the entries and the
     /// setup sheet at its start (C1 §6).
@@ -139,11 +135,11 @@ pub struct LapDetail {
     /// Seconds, recording-time (t=0-anchored).
     pub start_time_secs: f64,
     pub end_time_secs: f64,
-    /// C1 §6 `laps[].sectors` — re-exports `session_json`'s landed
-    /// [`SectorJson`] as `session.json` holds them.
+    /// C1 §6 `laps[].sectors` — re-exports `session_json`'s [`SectorJson`] as
+    /// `session.json` holds them.
     pub sectors: Vec<SectorJson>,
-    /// C1 §6 `laps[].neutral_zone_visits` — re-exports the landed
-    /// [`NeutralZoneVisitJson`] (C3 §6 item 11).
+    /// C1 §6 `laps[].neutral_zone_visits` — re-exports the
+    /// [`NeutralZoneVisitJson`].
     pub neutral_zone_visits: Vec<NeutralZoneVisitJson>,
 }
 
@@ -234,9 +230,7 @@ pub struct TrackSummary {
 }
 
 /// The full `.idl0t` artifact content (C3 §3.2), decimal-degree domain types
-/// throughout — C3 §6 open question 10 (closed 2026-09-06): the four fields
-/// that used to be lifted as opaque `serde_json::Value` are now
-/// `idl_rs::laps::model`/`idl_rs::gps` types, taken from the same parsed
+/// throughout, taken from the same parsed
 /// [`Track`](idl_rs::track_artifact::model::Track) as the scalars.
 #[derive(Debug, Clone)]
 pub struct TrackDetail {
@@ -355,12 +349,10 @@ pub fn list_stale_sessions(conn: &Connection) -> Result<Vec<StaleSession>, Catal
 /// `session.json` content, read from canonical files only, never the
 /// catalog (C4 §5).
 ///
-/// Reads the file **footer** only: this used to decode every channel of
-/// `data.parquet` to report each one's `sample_count`, which on the largest
-/// sessions meant a multi-gigabyte allocation every time the library
-/// screen opened one (ruling R211.1's incident). [`read_channel_index`]
-/// gives the identity and [`read_channel_sample_counts`] the exact counts,
-/// both from metadata.
+/// Reads the file **footer** only: decoding every channel to report its
+/// `sample_count` would allocate gigabytes on the largest sessions.
+/// [`read_channel_index`] gives the identity and
+/// [`read_channel_sample_counts`] the exact counts, both from metadata.
 pub fn get_session(data_root: &Path, session_id: &str) -> Result<SessionDetail, CatalogError> {
     let session_dir = data_root.join("sessions").join(session_id);
     if !session_dir.is_dir() {
@@ -472,9 +464,8 @@ fn base_channel_summaries(recorded: &[ChannelSummary]) -> Vec<ChannelSummary> {
         .collect()
 }
 
-/// `session.json`'s `LapJson` -> this module's [`LapDetail`] — a plain
-/// field copy now that `sectors`/`neutral_zone_visits` are typed (C3 §6
-/// item 11, closed 2026-09-06).
+/// `session.json`'s `LapJson` -> this module's [`LapDetail`], a plain field
+/// copy.
 fn lap_json_to_detail(lap: &LapJson) -> LapDetail {
     LapDetail {
         lap_number: lap.lap_number,
@@ -625,8 +616,8 @@ mod tests {
 
     /// Writes a session's blob, `session.json` and `data.parquet` (one
     /// fixed-rate channel), then rebuilds the catalog — the same tree shape
-    /// `catalog.rs`'s own tests build (`write_full_session`), reimplemented
-    /// locally per the brief (that helper is `#[cfg(test)]`-private there).
+    /// `catalog.rs`'s own tests build (`write_full_session`; that helper is
+    /// `#[cfg(test)]`-private there).
     fn write_full_session(root: &Path, session_id: &str, timestamp_utc_ms: i64, doc: &idl_rs::store::session_json::SessionJson) {
         let blob_sha256 = write_blob(root, format!("raw bytes for {session_id}").as_bytes()).unwrap();
         write_session_json(root, session_id, doc, None).unwrap();
@@ -1046,7 +1037,7 @@ mod tests {
 
     #[test]
     fn list_workbooks_one_row_field_for_field() {
-        // Arrange — `catalog.rs` step 6 leaves `workbooks` empty until L3's
+        // Arrange — `catalog.rs` step 6 leaves `workbooks` empty until
         // `.idl1wb` front-matter parsing lands, so this test seeds the row
         // directly through the same catalog connection `list_workbooks` reads.
         let root = temp_root();

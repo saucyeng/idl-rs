@@ -51,9 +51,9 @@ pub struct PhysicsOptions {
     /// With `span_ms`, a bike fit (when one is needed) still picks its
     /// windows from the whole session; only the solve is cut to the span.
     pub fit_whole_session: bool,
-    /// Run the force model too (spec force-model F1: tyre loads, suspension forces, the
-    /// rider's wrench; the dampers and the rider identified on a few windows first). Needs
-    /// the bike's linkage with its shock eyes, masses and pressures.
+    /// Run the force model too (tyre loads, suspension forces, the rider's wrench; the
+    /// dampers and the rider identified on a few windows first). Needs the bike's linkage
+    /// with its shock eyes, masses and pressures.
     pub forces: bool,
     /// Parameters on top of the bike's at the ride's date, for this run only (never saved):
     /// a setup the log does not hold yet, or a what-if.
@@ -294,8 +294,8 @@ pub fn estimate_physics_with(
         cfg.threads = t.max(1);
     }
     cfg.only_us = only_us;
-    // the helmet camera (force model F2): its accelerometer and gyro on the grid, each clip
-    // turned into the frame pod's axes
+    // the helmet camera: its accelerometer and gyro on the grid, each clip turned into the
+    // frame pod's axes
     if opts.forces {
         let (chans, _) = crate::estimated::load_estimated_channels(data_root, session_id);
         let names = ["Cam_AccelX", "Cam_AccelY", "Cam_AccelZ", "Cam_GyroX", "Cam_GyroY", "Cam_GyroZ"];
@@ -406,7 +406,7 @@ pub fn estimate_physics_with(
             }
         }
     }
-    // IDL_FORCE_GROUND (prototyping): the ground tie under both tyres (F4), off by default until
+    // IDL_FORCE_GROUND (prototyping): the ground tie under both tyres, off by default until
     // navigation's heights can carry it
     if let (Some(m), Some(_)) = (cfg.forces.as_mut(), std::env::var_os("IDL_FORCE_GROUND")) {
         m.w.ground = Some(idl_rs::estimate::physics::ground::GroundWeights::default());

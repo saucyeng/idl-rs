@@ -5,12 +5,11 @@
 //!
 //! Two entry points, differing only in whether they answer `already_imported`:
 //!
-//! - [`scan_folder`] never reads a file body — one `read_dir`, one `stat`
-//!   per entry and, for `.idl0`, a [`HEADER_PEEK_BYTES`]-byte head read. It
-//!   leaves `already_imported: None`, because deciding it means hashing
-//!   whole files: on the 6.9 GB folder that produced R201 that was minutes
-//!   of a frozen picker, and import de-duplicates by content hash anyway.
-//!   This is what C3 §3.3's `scan_folder` command calls.
+//! - [`scan_folder`] never reads a file body — one `read_dir`, one `stat` per
+//!   entry and, for `.idl0`, a [`HEADER_PEEK_BYTES`]-byte head read. It leaves
+//!   `already_imported: None`, because deciding it means hashing whole
+//!   files(minutes on a multi-gigabyte folder), and import de-duplicates by
+//!   content hash anyway. This is what C3 §3.3's `scan_folder` command calls.
 //! - [`scan_folder_with_blob_check`] is the old behaviour, hashing each
 //!   file's bytes against `<data>/blobs`, for callers that are allowed to
 //!   be slow and want the answer up front (the `idl-rs` CLI's `library
@@ -24,8 +23,8 @@ use idl_rs::parse::peek_session_start_ms;
 use idl_rs::store::atomic::sha256_hex;
 use crate::blob::blob_exists;
 
-/// Discriminant for [`ScanError`] — the C3 §3.3 error kinds `scan_folder`
-/// may return (`internal` is L5's, never raised here).
+/// Discriminant for [`ScanError`] — the C3 §3.3 error kinds `scan_folder` may
+/// return (`internal` is never raised here).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScanErrorKind {
     /// The folder does not exist, or exists but is not a directory.
@@ -92,10 +91,10 @@ pub const HEADER_PEEK_BYTES: usize = 4096;
 /// (non-recursive; sub-directories are skipped, not descended), ordered by
 /// `file_name` for a deterministic preview. Returns from directory metadata
 /// alone: no file body is read, nothing is hashed, and
-/// [`ScanEntry::already_imported`] is always `None` (ruling R201 item 2 —
-/// import de-duplicates by content hash regardless, so the picker does not
-/// need the answer to be correct up front). The only read is the
-/// [`HEADER_PEEK_BYTES`]-byte head of an `.idl0` file, for its start time.
+/// [`ScanEntry::already_imported`] is always `None` (import de-duplicates by
+/// content hash regardless, so the picker does not need the answer to be
+/// correct up front). The only read is the [`HEADER_PEEK_BYTES`]-byte head of
+/// an `.idl0` file, for its start time.
 ///
 /// Files this build has no importer for are still listed (with
 /// `importer_id: None`) so the user can see why the folder's other contents

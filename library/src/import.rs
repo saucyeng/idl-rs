@@ -1,10 +1,9 @@
 //! The `.idl0` import pipeline (blob write → parse → base-channel synthesis →
-//! `data.parquet` → `session.json`): this belongs in core, not the CLI, so
-//! both the CLI and (later) L5's Tauri `import_file` command share one
-//! implementation. Also updates `catalog.sqlite` for this one session,
-//! incrementally, when a catalog already exists (C4 §5's `index_session`, task
-//! L2b T4) — it never creates a catalog itself; a bare data root stays
-//! catalog-less until something rebuilds one.
+//! `data.parquet` → `session.json`), shared by the CLI and the app's
+//! `import_file` command. Also updates `catalog.sqlite` for this one session,
+//! incrementally, when a catalog already exists (C4 §5's `index_session`) — it
+//! never creates a catalog itself; a bare data root stays catalog-less until
+//! something rebuilds one.
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -107,9 +106,8 @@ pub enum ImportErrorKind {
     /// Mirrors `ImporterError::NotUtf8` (C3 §2 `import_not_utf8`).
     ImportNotUtf8,
     /// [`idl_rs::import::importer_for_extension`] returned `None` — no
-    /// importer covers this file extension. Core-internal: no C3 §2 row of
-    /// its own (L5's Tauri layer maps this to C3's cross-cutting
-    /// `invalid_argument` at that layer, not this one).
+    /// importer covers this file extension. The app maps this to C3 §2's
+    /// `invalid_argument`.
     UnknownExtension,
 }
 
@@ -281,13 +279,9 @@ pub fn import_idl0(data_root: &Path, bytes: &[u8]) -> Result<ImportReport, Impor
 
 /// Maps `path` into memory read-only and hands the mapped bytes to `f`.
 ///
-/// An import used to begin with `std::fs::read`, i.e. a heap `Vec<u8>` the
-/// size of the whole `.idl0` file, resident alongside the parsed `Session`
-/// for the rest of the import. A mapping is the OS's page cache instead:
-/// the bytes are still addressable, but they are file-backed pages the
-/// kernel can drop under pressure rather than committed heap the allocator
-/// must find. On a 395 MB log that is the difference between two
-/// session-sized heap allocations and one.
+/// The source is memory-mapped, not read into a heap `Vec<u8>` the size of the
+/// whole file resident beside the parsed `Session`: mapped pages are
+/// file-backed, so the kernel can drop them under pressure.
 ///
 /// A zero-length file cannot be mapped on every platform, so it is passed
 /// through as an empty slice — the parsers reject it on their own terms
@@ -332,17 +326,17 @@ pub fn import_file_path(data_root: &Path, extension: &str, path: &Path) -> Resul
     with_mapped_file(path, |bytes| import_file(data_root, extension, bytes))
 }
 
-/// Imports one non-`.idl0` source buffer (FIT/GPX/CSV, ledger R23 L2-R13)
-/// into `data_root`, generalising [`import_idl0`]'s blob/parquet/
-/// `session.json` pipeline to any format [`idl_rs::import::importer_for_extension`]
-/// covers. Does not handle `"idl0"` — that stays [`import_idl0`]'s own entry
-/// point, called separately by whoever routes `.idl0` files.
+/// Imports one non-`.idl0` source buffer (FIT/GPX/CSV) into `data_root`,
+/// generalising [`import_idl0`]'s blob/parquet/ `session.json` pipeline to any
+/// format [`idl_rs::import::importer_for_extension`] covers. Does not handle
+/// `"idl0"` — that stays [`import_idl0`]'s own entry point, called separately by
+/// whoever routes `.idl0` files.
 ///
-/// `extension` is a lowercase file extension without the dot (e.g. `"gpx"`).
-/// Preserves the R18-addendum write-ordering invariant: `bytes` is hashed
-/// and parsed before anything is written to the CAS, so a malformed buffer
-/// leaves nothing behind. Runs [`idl_rs::session::synthesis::synthesize_base_channels`]
-/// on the parsed session, so FIT, GPX and CSV sessions get `Time` too.
+/// `extension` is a lowercase file extension without the dot (e.g. `"gpx"`). Preserves
+/// the write-ordering invariant: `bytes` is hashed and parsed before anything is
+/// written to the CAS, so a malformed buffer leaves nothing behind. Runs
+/// [`idl_rs::session::synthesis::synthesize_base_channels`] on the parsed session, so
+/// FIT, GPX and CSV sessions get `Time` too.
 pub fn import_file(data_root: &Path, extension: &str, bytes: &[u8]) -> Result<ImportReport, ImportError> {
     let Some(importer) = idl_rs::import::importer_for_extension(extension) else {
         return Err(ImportError::new(
@@ -358,8 +352,7 @@ pub fn import_file(data_root: &Path, extension: &str, bytes: &[u8]) -> Result<Im
     // documented cost of this trait's pure signature.
     let blob_sha256 = idl_rs::store::atomic::sha256_hex(bytes);
 
-    // On `Err`, return immediately — nothing has been written to the CAS
-    // yet (ordering preserved, R18 addendum).
+    // On `Err`, return immediately — nothing has been written to the CAS yet.
     let mut outcome = importer.import(bytes, &blob_sha256)?;
     idl_rs::session::synthesis::synthesize_base_channels(&mut outcome.session);
 
@@ -451,10 +444,10 @@ fn finish_import(
             // C1 §4.3's regeneration rule: delete then rewrite. Explicit
             // because `parquet::write_session_parquet` writes via
             // `write_atomic(.., None)` by design — `data.parquet` is
-            // write-once, so a stale file must be removed first (R16's
-            // audit table). `derived/` is deliberately left untouched: its
-            // hashes include input column hashes, so stale files simply
-            // become orphans, not silently-wrong data.
+            // write-once, so a stale file must be removed first. `derived/` is
+            // deliberately left untouched: its hashes include input column
+            // hashes, so stale files simply become orphans, not silently-wrong
+            // data.
             std::fs::remove_file(&data_parquet_path)
                 .map_err(|e| ImportError::new(ImportErrorKind::Io, format!("removing stale {}: {e}", data_parquet_path.display())))?;
             write_session_parquet(data_root, &session, importer_version)?;
@@ -491,7 +484,7 @@ fn finish_import(
     // recovers on the next import or an explicit `track detect`. Runs with
     // `force = false` on every plan reaching this point (`Collision` already
     // returned above) — on `Skip` this costs one hash + one read and lets a
-    // session imported before this lane pick up laps on its next import.
+    // session without laps pick them up on its next import.
     let session_dir = data_root.join("sessions").join(&session_id);
     let (lap_index, lap_index_warning, catalog_index_warning) = match open_session_lazy(&session_dir) {
         Ok(handle) => index_and_catalog(data_root, &session_id, &handle),
@@ -637,9 +630,9 @@ pub fn reimport_session(data_root: &Path, session_id: &str) -> Result<ImportRepo
     // data (design doc §5).
     let derived_warning = remove_session_derived(data_root, session_id).err().map(|e| e.to_string());
 
-    // Same R211.3 ordering as `finish_import`: the re-parsed session is
-    // dropped before lap indexing, which re-reads the columns it needs out
-    // of the `data.parquet` just written.
+    // Same ordering as `finish_import`: the re-parsed session is dropped
+    // before lap indexing, which re-reads the columns it needs out of the
+    // `data.parquet` just written.
     drop(session);
     let session_dir = data_root.join("sessions").join(session_id);
     let (lap_index, lap_index_warning, catalog_index_warning) = match open_session_lazy(&session_dir) {
@@ -1007,10 +1000,8 @@ mod tests {
 
     #[test]
     fn import_idl0_populates_import_warnings_from_parse_result() {
-        // Arrange — direct unit test on the new plumbing (G0.6): a
-        // `ParseResult` with a non-empty `import_warnings` must survive
-        // into the returned `ImportReport`, not be silently dropped as it
-        // was before this task.
+        // Arrange — a `ParseResult` with a non-empty `import_warnings` must
+        // survive into the returned `ImportReport`.
         let root = temp_root();
         let bytes = synthetic_idl0_bytes();
         let mut parsed = idl_rs::parse::parse(&bytes).unwrap();
@@ -1032,11 +1023,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// A minimal, valid GPX buffer: three trackpoints, the last two sharing
-    /// a `<time>` so the importer drops one with a warning (L2-R7's
-    /// duplicate/non-monotonic rule) — proves `import_file` plumbs
-    /// `ImporterWarning`s into `ImportReport.import_warnings`, not just the
-    /// isolated importer call.
+    /// A minimal, valid GPX buffer: three trackpoints, the last two sharing a
+    /// `<time>` so the importer drops one with a warning — proves
+    /// `import_file` plumbs `ImporterWarning`s into
+    /// `ImportReport.import_warnings`, not just the isolated importer call.
     fn minimal_gpx_with_warning() -> Vec<u8> {
         r#"<gpx><trk><trkseg>
             <trkpt lat="1.0" lon="2.0"><time>2026-01-01T00:00:00Z</time></trkpt>
@@ -1047,10 +1037,8 @@ mod tests {
             .to_vec()
     }
 
-    /// FIT CRC-16 — same table-driven algorithm `import::fit`'s own test
-    /// module uses; duplicated here rather than reached into (Task 5's
-    /// `fit.rs` is under review, out of this task's scope to touch or
-    /// import test-only items from).
+    /// FIT CRC-16 — the same table-driven algorithm `import::fit`'s test
+    /// module uses (private there).
     fn fit_crc16(data: &[u8]) -> u16 {
         const TABLE: [u16; 16] = [
             0x0000, 0xCC01, 0xD801, 0x1400, 0xF001, 0x3C00, 0x2800, 0xE401, 0xA001, 0x6C00, 0x7800, 0xB401, 0x5000,
@@ -1068,12 +1056,10 @@ mod tests {
         crc
     }
 
-    /// A minimal, valid `.fit` buffer: one `record` (global msg 20)
-    /// definition with two fields (`timestamp`, `heart_rate`), and three
-    /// data messages where the last two share a timestamp — the importer
-    /// drops one with a duplicate-timestamp warning, same shape as
-    /// `import::fit`'s own golden fixture, rebuilt minimally here for the
-    /// same out-of-lane-scope reason as `fit_crc16` above.
+    /// A minimal, valid `.fit` buffer: one `record` (global msg 20) definition
+    /// with two fields (`timestamp`, `heart_rate`), and three data messages
+    /// where the last two share a timestamp — the importer drops one with a
+    /// duplicate-timestamp warning.
     fn minimal_fit_with_warning() -> Vec<u8> {
         let mut body = Vec::new();
         body.push(0x40); // definition, local_type 0
@@ -1130,10 +1116,8 @@ mod tests {
         assert!(sj_path.is_file());
         assert!(!report.import_warnings.is_empty());
 
-        // `write_session_parquet` never persists synthesized `Time`/
-        // `Distance` (C1 §2) — re-run the same synthesis the real reader
-        // (`crates/idl1-bridge/src/session_source.rs::load_session`) does on every
-        // read-back, proving Q2's fallback survives the parquet round trip.
+        // `write_session_parquet` never persists synthesized `Time`/`Distance` (C1
+        // §2), so re-run the synthesis as every reader does.
         let mut session = read_session_parquet(&report.data_parquet).unwrap();
         idl_rs::session::synthesis::synthesize_base_channels(&mut session);
         assert!(session.channels.iter().any(|c| c.channel_id == "Time"));
@@ -1150,7 +1134,7 @@ mod tests {
         // Act
         let report = import_file(&root, "gpx", &bytes).unwrap();
 
-        // Assert — the GPX importer always assigns `SourceFile` (Task item 3).
+        // Assert — the GPX importer always assigns `SourceFile`.
         let sj_path = root.join("sessions").join(&report.session_id).join("session.json");
         let doc = read_session_json(&sj_path).unwrap();
         assert_eq!(doc.timestamp_source, Some(idl_rs::session::TimestampSource::SourceFile));
@@ -1174,10 +1158,8 @@ mod tests {
         assert!(sj_path.is_file());
         assert!(!report.import_warnings.is_empty());
 
-        // `write_session_parquet` never persists synthesized `Time`/
-        // `Distance` (C1 §2) — re-run the same synthesis the real reader
-        // (`crates/idl1-bridge/src/session_source.rs::load_session`) does on every
-        // read-back, proving Q2's fallback survives the parquet round trip.
+        // `write_session_parquet` never persists synthesized `Time`/`Distance` (C1
+        // §2), so re-run the synthesis as every reader does.
         let mut session = read_session_parquet(&report.data_parquet).unwrap();
         idl_rs::session::synthesis::synthesize_base_channels(&mut session);
         assert!(session.channels.iter().any(|c| c.channel_id == "Time"));
@@ -1201,10 +1183,8 @@ mod tests {
         assert!(sj_path.is_file());
         assert!(!report.import_warnings.is_empty());
 
-        // `write_session_parquet` never persists synthesized `Time`/
-        // `Distance` (C1 §2) — re-run the same synthesis the real reader
-        // (`crates/idl1-bridge/src/session_source.rs::load_session`) does on every
-        // read-back, proving Q2's fallback survives the parquet round trip.
+        // `write_session_parquet` never persists synthesized `Time`/`Distance` (C1
+        // §2), so re-run the synthesis as every reader does.
         let mut session = read_session_parquet(&report.data_parquet).unwrap();
         idl_rs::session::synthesis::synthesize_base_channels(&mut session);
         assert!(session.channels.iter().any(|c| c.channel_id == "Time"));

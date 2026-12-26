@@ -1,8 +1,7 @@
 //! The C4 §6 sync manifest: the typed document `GET /idl1/v1/manifest`
 //! answers, and the pure `std::fs` walk of `<data>` that builds it. No
 //! network, no async, no clock and no randomness of its own — `now_ms` is
-//! injected by the command layer. The diff/merge logic that consumes this
-//! document is a later task in this lane.
+//! injected by the command layer.
 
 use std::fmt;
 use std::path::Path;
@@ -47,12 +46,11 @@ pub struct DerivedEntry {
 /// is informational provenance only (C1 §4.3), never part of it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DataParquetEntry {
-    /// **Not computed since 2026-11-05: always `""`** (C4 §6). The file is a
-    /// function of its blob and version pair, which sync already compares, so
-    /// hashing it bought nothing and read the whole library on every manifest:
-    /// 8.1 GB, 55 s on the desktop (Beacon ride). Kept on the wire, empty, so
-    /// an older peer still parses this manifest; read by nothing. Defaulted,
-    /// so a newer peer may drop it.
+    /// **Always `""`** (C4 §6). The file is a function of its blob and version
+    /// pair, which sync already compares, and hashing it would read the whole
+    /// library on every manifest. Kept on the wire, empty, so an older peer
+    /// still parses this manifest; read by nothing. Defaulted, so a newer peer
+    /// may drop it.
     #[serde(default)]
     pub sha256: String,
     /// File size in bytes.
@@ -66,11 +64,10 @@ pub struct DataParquetEntry {
     /// Informational provenance only — never part of the conflict key
     /// (C4 §6).
     pub engine_version: String,
-    /// SHA-256 (64 lowercase hex) of the session's source blob, read from
-    /// the `blob_sha256` key of this file's metadata (C1 §4.3). Added
-    /// 2026-10-27 (library tiers, C4 §6); `None` when an older peer's
-    /// manifest omits it (or the key is absent), in which case the blob is
-    /// not part of the session's selective-sync closure.
+    /// SHA-256 (64 lowercase hex) of the session's source blob, read from the
+    /// `blob_sha256` key of this file's metadata (C1 §4.3). `None` when an
+    /// older peer's manifest omits it (or the key is absent), in which case
+    /// the blob is not part of the session's selective-sync closure.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blob_sha256: Option<String>,
 }
@@ -132,7 +129,7 @@ pub struct TrackEntry {
 }
 
 /// One `profiles/<id>.idl0p` manifest entry. Last-write-wins by
-/// `updated_at_ms`, same class as [`TrackEntry`] (C4 §6, ruling R6/R88).
+/// `updated_at_ms`, same class as [`TrackEntry`] (C4 §6).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProfileEntry {
     pub profile_id: String,
@@ -143,9 +140,9 @@ pub struct ProfileEntry {
     pub updated_at_ms: i64,
 }
 
-/// One `bikes/<id>.json` manifest entry: a bike and its whole log
-/// (bike-log spec §4). Two copies that differ are merged by the receiver:
-/// the bike part by part, the log as a union of entries and versions.
+/// One `bikes/<id>.json` manifest entry: a bike and its whole log. Two copies
+/// that differ are merged by the receiver: the bike part by part, the log as a
+/// union of entries and versions.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BikeEntry {
     pub bike_id: String,
@@ -181,8 +178,7 @@ pub struct Manifest {
     pub workbooks: Vec<WorkbookEntry>,
     pub tracks: Vec<TrackEntry>,
     pub profiles: Vec<ProfileEntry>,
-    /// Added 2026-10-16; absent from an older peer's manifest, which reads
-    /// as empty.
+    /// Absent from an older peer's manifest, which reads as empty.
     #[serde(default)]
     pub bikes: Vec<BikeEntry>,
 }
@@ -472,10 +468,9 @@ fn collect_tracks(data_root: &Path) -> (Vec<TrackEntry>, Vec<SkippedEntry>) {
             continue;
         };
         if track.id != stem {
-            // Filename/content-id mismatch — malformed, omitted. Unlike
-            // `WorkbookEntry`, `TrackEntry` carries no `file_name` field to
-            // record a rename against, so this class fails closed rather
-            // than keying on the embedded id (this task's review, Minor #1: covered by the test below).
+            // Filename/content-id mismatch — malformed, omitted. Unlike `WorkbookEntry`,
+            // `TrackEntry` carries no `file_name` field to record a rename against, so this class
+            // fails closed rather than keying on the embedded id.
             skipped.push(SkippedEntry {
                 path: relative_path_str(data_root, &path),
                 reason: "track: file name does not match the track's own id".to_string(),
@@ -517,8 +512,8 @@ fn collect_profiles(data_root: &Path) -> (Vec<ProfileEntry>, Vec<SkippedEntry>) 
         };
         if profile.profile_id != stem {
             // Filename/content-id mismatch — malformed, omitted. Same
-            // fail-closed rule as tracks (this task's review, Minor #1):
-            // `ProfileEntry` carries no `file_name` field either.
+            // fail-closed rule as tracks: `ProfileEntry` carries no
+            // `file_name` field either.
             skipped.push(SkippedEntry {
                 path: relative_path_str(data_root, &path),
                 reason: "profile: file name does not match the profile's own id".to_string(),

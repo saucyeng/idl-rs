@@ -46,10 +46,9 @@ pub struct Bike {
     /// When `fields` last changed, UTC ms.
     #[serde(default)]
     pub fields_updated_at_ms: i64,
-    /// A random tag set when the bike is created, telling two different
-    /// bikes with the same id apart (whole-bike sim spec §12): files merge
-    /// only when their ids match and their uids match or one is empty
-    /// (bikes made before uids).
+    /// A random tag set when the bike is created, telling two different bikes
+    /// with the same id apart (whole-bike sim spec §12): files merge only when
+    /// their ids match and their uids match or one is empty.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub uid: String,
     /// The bike this one is a variant of: an idea for that bike, with no

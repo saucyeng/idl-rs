@@ -1,7 +1,7 @@
 //! Bike-profile persistence (contract C4 §2 — `profiles/<profile_id>.idl0p`,
-//! lead ruling R6). One JSON file per profile, atomic writes; a malformed file
-//! is skipped on load and reported to the caller (never printed — core is PURE),
-//! not a failure of the whole load.
+//! lead). One JSON file per profile, atomic writes; a malformed file is skipped
+//! on load and reported to the caller (never printed — core is PURE), not a
+//! failure of the whole load.
 
 use std::fmt;
 use std::path::{Path, PathBuf};

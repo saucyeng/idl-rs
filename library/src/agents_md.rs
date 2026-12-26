@@ -383,7 +383,7 @@ mod tests {
         // Arrange / Act
         let text = render_agents_md("0.1.0");
 
-        // Assert — the four rules ruling R222 item 4 names by hand.
+        // Assert — the four rules an agent must be told.
         assert!(text.contains("immutable"));
         assert!(text.contains("Never edit `data.parquet`"));
         assert!(text.contains("deletable, rebuildable, never synced"));

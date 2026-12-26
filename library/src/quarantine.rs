@@ -1,12 +1,12 @@
 //! Quarantine store for corrupt content-addressed files pulled out of `<data>`
 //! by `verify`'s repair pass (C4 §7's repair actions).
 //!
-//! A quarantined file lives under `tmp/quarantine/` as two files: the
-//! payload `tmp/quarantine/<entry_id>-<original file name>` and a sidecar
-//! `tmp/quarantine/<entry_id>.json` (C4 §2's 2026-09-06 post-sign
-//! amendment) holding everything the payload's own bytes cannot carry —
-//! where it came from and why it was pulled. Nothing under `tmp/` is ever
-//! read as catalog truth (C4 §2), so no function here touches the catalog.
+//! A quarantined file lives under `tmp/quarantine/` as two files: the payload
+//! `tmp/quarantine/<entry_id>-<original file name>` and a sidecar
+//! `tmp/quarantine/<entry_id>.json` (C4 §2) holding everything the payload's
+//! own bytes cannot carry — where it came from and why it was pulled. Nothing
+//! under `tmp/` is ever read as catalog truth (C4 §2), so no function here
+//! touches the catalog.
 
 use std::fmt;
 use std::io::Write;
@@ -82,9 +82,9 @@ pub enum ResolveAction {
     Discard,
 }
 
-/// The sidecar's on-disk shape (C4 §2's 2026-09-06 amendment). `path` is
-/// never stored in it — it is a filesystem fact ([`quarantine_dir`] plus
-/// the payload's own filename), not duplicated data that could drift.
+/// The sidecar's on-disk shape (C4 §2). `path` is never stored in it — it is a
+/// filesystem fact ([`quarantine_dir`] plus the payload's own filename), not
+/// duplicated data that could drift.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 struct SidecarDoc {
     entry_id: String,
@@ -119,20 +119,15 @@ fn validate_entry_id(entry_id: &str) -> Result<(), QuarantineError> {
 /// randomness, so it is deterministic under test.
 ///
 /// The sidecar is written *before* the payload is moved, through the
-/// landed atomic-write primitive, so a crash never leaves a half-written
-/// sidecar. If the process dies between the sidecar write and the move,
-/// the tree is left with a sidecar and no matching payload —
-/// [`list_quarantine`] treats that shape as a half-finished resolve and
-/// skips it, and the original file is still sitting untouched at `path`
-/// (the move never ran), so nothing is lost: the next `verify_and_repair`
-/// simply quarantines it again under a fresh `entry_id`, leaving the
-/// stale orphan sidecar to be cleaned up the same way a half-finished
-/// resolve is. Ordering it the other way (move first, sidecar second)
-/// would instead risk a bare payload silently losing its `original_path`
-/// and `reason` forever if the crash landed between the two writes —
-/// worse, because a plain "unknown (no sidecar)" listing is the best this
-/// module could ever recover, whereas the sidecar-first order can always
-/// retry the whole thing from scratch.
+/// atomic-write primitive, so a crash never leaves a half-written sidecar. If
+/// the process dies between the sidecar write and the move, the tree is left
+/// with a sidecar and no matching payload — [`list_quarantine`] treats that
+/// shape as a half-finished resolve and skips it, and the original file is
+/// still sitting untouched at `path` (the move never ran), so nothing is lost:
+/// the next `verify_and_repair` simply quarantines it again under a fresh
+/// `entry_id`, leaving the stale orphan sidecar to be cleaned up the same way
+/// a half-finished resolve is. Moving first would risk a payload that has lost
+/// its `original_path` and `reason` for good.
 pub fn quarantine_file(
     data_root: &Path,
     path: &Path,

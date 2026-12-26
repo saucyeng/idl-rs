@@ -22,19 +22,9 @@ pub struct Finding {
 }
 
 /// Runs every C4 §7 check against `<data_root>`, in the contract's order.
-/// Implements #1, #2, #3, #4, #5, #8, #10. Checks #6 (derived-file orphan
-/// detection), #7 (workbook parse) and #9 (catalog-row-points-at-missing-
-/// file) are **not implemented by this task** — #6 needs the session's current
-/// `data.parquet` plus the *live* estimator config to recompute the expected
-/// hash (materialisation-time knowledge this store module has no generic way
-/// to know; left to the estimator glue that calls
-/// `derived::write_derived_parquet`, which already has everything needed to
-/// recompute and compare), #7 needs C2/L3's `.idl1wb` parser (out of L1's
-/// scope), #9 needs a live catalog connection cross-referenced against every
-/// table's file-reference columns (mechanically straightforward once L1's
-/// catalog, is the only writer, but not written here to keep this task's own
-/// scope to what L1 alone can verify without guessing at another lane's
-/// not-yet-existing format).
+/// Implements #1, #2, #3, #4, #5, #8, #10. Not implemented: #6 (derived-file
+/// orphans: needs the live estimator config to recompute the expected hash),
+/// #7 (workbook parse) and #9 (catalog rows pointing at missing files).
 ///
 /// A malformed `blobs/sha256/*/*` filename (not a well-formed 64-hex digest)
 /// can be reported twice: once by #1 ([`check_blobs`], whose reconstructed
@@ -208,13 +198,12 @@ fn matches_layout(rel: &Path) -> bool {
         ["workbooks", name] => name.ends_with(".idl1wb"),
         ["tracks"] => true,
         ["tracks", name] => name.ends_with(".idl1t") || name.ends_with(".idl0t"),
-        // A bike and its log, one file each (bike-log DRAFT spec §4).
+        // A bike and its log, one file each (C4 §2).
         ["bikes"] => true,
         ["bikes", name] => name.ends_with(".json"),
         ["profiles"] => true,
         ["profiles", name] => name.ends_with(".idl0p"),
-        // The agent's orientation file and its engine to-do list
-        // (analysis-agent DRAFT §3).
+        // The agent's orientation file and its engine to-do list (C4 §2).
         ["AGENTS.md"] => true,
         ["agent-gaps.md"] => true,
         ["catalog.sqlite"] => true,
@@ -232,10 +221,10 @@ fn is_lower_hex(s: &str, len: usize) -> bool {
 /// corrupted blob (#1) or a corrupted derived parquet (#5) — by moving each
 /// into quarantine via [`crate::quarantine::quarantine_file`]. `verify` itself
 /// is unchanged and stays read-only; this is the only caller of quarantine's
-/// repair path (C4 §7, ruling R86 Q1/Q8 — `verify_data_dir(repair: true)`, C3
-/// §3.10). `ids` mints one `entry_id` per repair and `now_ms` timestamps every
-/// repair; both are injected so this function has no clock and no randomness
-/// of its own — core never generates uuids or reads the clock.
+/// repair path (C4 §7; `verify_data_dir(repair: true)`, C3 §3.10). `ids` mints
+/// one `entry_id` per repair and `now_ms` timestamps every repair; both are
+/// injected so this function has no clock and no randomness of its own — core
+/// never generates uuids or reads the clock.
 ///
 /// Findings #2, #3, #4, #7, #8, #9, #10 are never quarantined here — C4 §7
 /// names them surfaced-only (structured content, a missing file, a stale

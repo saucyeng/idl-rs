@@ -59,7 +59,7 @@ pub trait BudgetGuard: Send {}
 impl BudgetGuard for () {}
 
 /// A process-wide byte semaphore an indexing worker reserves against before it
-/// decodes (ruling R211's "wait, don't fail").
+/// decodes, waiting rather than failing.
 ///
 /// The app implements this over `idl1-bridge`'s `SessionCache`, so indexing
 /// decodes queue behind the same budget as every command's; the CLI uses
@@ -150,8 +150,7 @@ impl Drop for ByteGuard<'_> {
 }
 
 /// A [`MemoryBudget`] request that can never be granted: it is larger than the
-/// most the budget will ever hand out, so waiting cannot help (Isaac's Q3
-/// answer: "refuse only if it could never fit").
+/// most the budget will ever hand out, so waiting cannot help.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NeverFits {
     /// Bytes asked for.
@@ -496,8 +495,7 @@ pub fn index_sessions(
         session_ids.iter().for_each(run_one);
     } else {
         // A private pool, not the global one: this job must not inherit (or
-        // impose) another caller's width, and `physical cores − 1` is the
-        // whole point of the ruling.
+        // impose) another caller's width.
         match rayon::ThreadPoolBuilder::new().num_threads(workers).build() {
             Ok(pool) => pool.install(|| {
                 use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
@@ -515,9 +513,9 @@ pub fn index_sessions(
     Ok(report)
 }
 
-/// Indexes exactly one session, now, on the calling thread — the path
-/// "opening a workbook or a session needs only that session's index"
-/// (ruling R207/R208.1 item 1) takes when that session's index is missing.
+/// Indexes exactly one session, now, on the calling thread — the path "opening
+/// a workbook or a session needs only that session's index" takes when that
+/// session's index is missing.
 ///
 /// Cheap enough to call before every open, but not free: it reads
 /// `<data>/tracks/` (every `.idl0t`, to compute the hash the stamps are

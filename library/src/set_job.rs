@@ -2,7 +2,7 @@
 //! beside [`crate::index_job`], so the app and the CLI cannot schedule members
 //! differently).
 //!
-//! For each member, in set order, **one at a time** (phase 1, P = 1):
+//! For each member, in set order, **one at a time** (P = 1):
 //!
 //! 1. look its results up in the cache (`<data>/cache/eval/results.sqlite`)
 //!    under its member key — a full hit opens no `data.parquet` at all;
@@ -75,8 +75,8 @@ pub enum MemberStatus {
     Cached,
     /// Served from the cache; its data is not on this device.
     CachedDataElsewhere,
-    /// Its data is not on this device, nothing is cached, and its demand
-    /// reads channels (Q3: its rows show as missing).
+    /// Its data is not on this device, nothing is cached, and its demand reads
+    /// channels (its rows show as missing).
     Missing,
     /// No such session in the library (no `session.json`, no data).
     NotFound,
@@ -205,7 +205,7 @@ pub struct SetJobReport {
     pub results: Vec<Option<MemberResults>>,
     /// Every session-row table, in document order.
     pub tables: Vec<SetTable>,
-    /// Q3 warnings.
+    /// Warnings about members and values.
     pub warnings: Vec<SetWarning>,
     /// True when the run stopped on a cancel; members after the boundary are
     /// absent from `members` and nothing is combined.
