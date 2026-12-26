@@ -64,7 +64,7 @@ impl<'a> Ctx<'a> {
         self.name
     }
 
-    /// The session's channels, estimator outputs and time base.
+    /// The session's channels and time base.
     pub fn lookup(&self) -> &'a dyn ChannelLookup {
         self.lookup
     }
@@ -505,10 +505,6 @@ mod tests {
             self.0.lookup(stand_in)
         }
 
-        fn estimator_channel(&self, channel_id: &str) -> Option<LookupChannel> {
-            self.0.estimator_channel(channel_id)
-        }
-
         fn best_time_base_dims(&self) -> Option<(usize, f64)> {
             self.0.best_time_base_dims()
         }
@@ -530,10 +526,9 @@ mod tests {
     fn fixture() -> ExampleLookup {
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/synth-3lap.idl0");
         let handle = SessionHandle::from_path(path).expect("committed fixture is present");
-        // A solved ride: the physics solver's channels, as a library opener
-        // hands them over (C3 §3.16), so `wheel_travel`'s example has data.
+        // a solved ride: what the estimator functions' examples read
         let t_us = handle.lookup("IMU0_AccelZ").expect("the fixture has IMU0").t_us.to_vec();
-        for id in SessionHandle::SOLVER_CHANNELS {
+        for id in ["Front travel (mm)", "Front velocity (mm/s)", "Roll (deg)", "Long accel (g)"] {
             handle.store_math_with_times(id, 100.0, vec![0.0; t_us.len()], t_us.clone());
         }
         ExampleLookup(handle)

@@ -12,13 +12,12 @@ use crate::calibration::bike::{
     HAND_TUMBLE_MIN_RATE_RAD_S,
 };
 use crate::calibration::rigid::{
-    Body, CalibrationInput, CalibrationRecord, MountOrigin, SensorStream, GRAVITY_M_S2,
+    Body, CalibrationInput, CalibrationRecord, MountOrigin, SensorStream, ImuNoise, GRAVITY_M_S2,
 };
-use crate::estimate::noise::ImuNoise;
 use crate::session::Session;
 use crate::synth::{Truth, ACCEL_SIGMA_M_S2, GYRO_SIGMA_RAD_S};
 
-/// Most IMU indices `IDL0_SPEC.md` §3.2 could ever name. Three are defined
+/// Most IMU indices a log could ever name. Three are defined
 /// today; scanning a few more costs nothing and means a fourth sensor needs no
 /// change here.
 const MAX_IMU_INDEX: u8 = 8;
@@ -332,42 +331,6 @@ pub fn fit_bike_calibration(
         imu0_gyro_bias_rad_s: arr(&imu0.gyro_bias),
         imus,
     })
-}
-
-/// What one ride's straight-line riding says is left to correct in a
-/// calibration.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct RideTrims {
-    /// How far forward is from the direction the bike travels, degrees
-    /// anticlockwise seen from above, for
-    /// [`CalibrationFit::with_forward_turned`]. None with too little straight
-    /// riding to say.
-    pub forward_deg: Option<f64>,
-    /// What the steer angle reads going straight, degrees, for
-    /// [`CalibrationFit::with_steer_zero`]. None likewise, or when the
-    /// calibration has no steering.
-    pub steer_zero_deg: Option<f64>,
-}
-
-/// Runs the estimator over one ride with `fit` as it stands and reads off what
-/// its straight-line riding says is left to correct: the median slip
-/// ([`crate::estimate::run::StateEstimate::forward_trim_deg`]) and the median
-/// steer angle ([`crate::estimate::run::StateEstimate::steer_zero_deg`]). None
-/// when the ride has no IMU0 or the calibration does not apply.
-pub fn ride_trims(ride: &dyn crate::math::eval::ChannelLookup, fit: &CalibrationFit) -> Option<RideTrims> {
-    use crate::estimate::run::{run, EstimatorConfig, EstimatorInput, Imu0Mount};
-    let input = EstimatorInput::from_lookup(ride)?;
-    let geometry = fit.apply_to(&crate::estimate::geometry::BikeGeometry::reference_bike()).ok()?;
-    // Measured, not applied: the answers are what is left to turn.
-    let config = EstimatorConfig {
-        imu0_mount: Imu0Mount::Geometry,
-        trim_forward: false,
-        estimate_steering: fit.has_steering(),
-        smooth: false,
-        ..EstimatorConfig::default()
-    };
-    let est = run(&input, &geometry, &config);
-    Some(RideTrims { forward_deg: est.forward_trim_deg, steer_zero_deg: est.steer_zero_deg })
 }
 
 /// The worst error in each fitted quantity against a `session synth` truth

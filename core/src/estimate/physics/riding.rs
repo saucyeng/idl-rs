@@ -12,9 +12,8 @@ use nalgebra::{Matrix3, Rotation3, UnitQuaternion};
 use super::bike::Bike;
 use super::la::{M3, V3};
 use super::pipeline::bike_axes;
+use crate::calibration::rigid::GRAVITY_M_S2;
 
-/// Standard gravity, m/s^2.
-const G_MPS2: f64 = 9.80665;
 /// Below this speed at the rear wheel, course, slip and steer needed are blank, m/s.
 pub const COURSE_MIN_SPEED_MPS: f64 = 3.0;
 /// Slowest turn (rad/s about the vertical) understeer is given for: below it "toward the turn"
@@ -50,8 +49,7 @@ impl NavState {
 /// The bike's dimensions these outputs need.
 #[derive(Clone, Copy, Debug)]
 pub struct Chassis {
-    /// From IMU0 to the rear pod in the bike's level plane, bike axes, m. Travel direction is read
-    /// there: a yawing frame sweeps its front sideways, and at the rear wheel the angle left is
+    /// From IMU0 to the rear pod in the bike's level plane, bike axes, m. The course is read there: a yawing frame sweeps its front sideways, and at the rear wheel the angle left is
     /// the rear tyre's slide.
     pub rear: V3<f64>,
     /// Steering axis from the bike's vertical, rad.
@@ -85,11 +83,6 @@ pub const RIDING_CHANNELS: [(&str, &str); 10] = [
     ("Physics steer needed (deg)", "deg"),
     ("Physics understeer (deg)", "deg"),
 ];
-/// Places in [`RIDING_CHANNELS`] that [`straight_line_trims`] reads.
-const HEADING: usize = 2;
-const SLIP: usize = 4;
-const SPEED: usize = 5;
-
 /// Degrees into (-180, 180].
 fn wrap_deg(d: f64) -> f64 {
     (d + 540.0).rem_euclid(360.0) - 180.0
@@ -105,7 +98,7 @@ pub fn riding_outputs(s: &NavState, c: &Chassis, steer_rad: f64) -> [f64; 10] {
     let (roll, pitch, yaw) = UnitQuaternion::from_rotation_matrix(&Rotation3::from_matrix_unchecked(m)).euler_angles();
     let heading = (-yaw).to_degrees().rem_euclid(360.0);
     let speed = |v: V3<f64>| v.0[0].hypot(v.0[1]);
-    let accel = s.r.t() * s.vd.scale(1.0 / G_MPS2);
+    let accel = s.r.t() * s.vd.scale(1.0 / GRAVITY_M_S2);
     let mut out = [roll.to_degrees(), -pitch.to_degrees(), heading, f64::NAN, f64::NAN, speed(s.v), accel.0[0], -accel.0[1], f64::NAN, f64::NAN];
     let rear = s.v + s.w.cross(s.r * c.rear);
     if speed(rear) >= COURSE_MIN_SPEED_MPS {
@@ -148,27 +141,37 @@ pub struct StraightLineTrims {
     pub steer_zero_deg: Option<f64>,
 }
 
-/// The trims from each sample's [`riding_outputs`] and steer (deg), `dt` s apart: medians, so
-/// slides and crosswind in a few straights do not move them.
-pub fn straight_line_trims(riding: &[[f64; 10]], steer_deg: &[f64], dt: f64) -> StraightLineTrims {
-    let half = ((0.5 / dt).round() as usize).max(1);
-    let stride = ((0.02 / dt).round() as usize).max(1); // 50 a second is plenty for a median
-    let straight: Vec<usize> = (half..riding.len().saturating_sub(half))
+/// Channels of one solved ride, sample for sample (NaN where not solved): degrees and m/s.
+pub struct SolvedRiding<'a> {
+    pub heading_deg: &'a [f64],
+    pub slip_deg: &'a [f64],
+    pub speed_mps: &'a [f64],
+    pub steer_deg: &'a [f64],
+    /// Sample period, s.
+    pub dt: f64,
+}
+
+/// The trims from a solved ride: medians, so slides and crosswind in a few straights do not
+/// move them.
+pub fn straight_line_trims(r: &SolvedRiding) -> StraightLineTrims {
+    let half = ((0.5 / r.dt).round() as usize).max(1);
+    let stride = ((0.02 / r.dt).round() as usize).max(1); // 50 a second is plenty for a median
+    let straight: Vec<usize> = (half..r.heading_deg.len().saturating_sub(half))
         .step_by(stride)
         .filter(|&i| {
-            let turned = wrap_deg(riding[i + half][HEADING] - riding[i - half][HEADING]).to_radians();
-            (turned / (2.0 * half as f64 * dt)).abs() <= STRAIGHT_MAX_TURN_RATE && riding[i][SPEED] >= STRAIGHT_MIN_SPEED_MPS
+            let turned = wrap_deg(r.heading_deg[i + half] - r.heading_deg[i - half]).to_radians();
+            (turned / (2.0 * half as f64 * r.dt)).abs() <= STRAIGHT_MAX_TURN_RATE && r.speed_mps[i] >= STRAIGHT_MIN_SPEED_MPS
         })
         .collect();
-    let median = |value: &dyn Fn(usize) -> f64| {
-        let mut v: Vec<f64> = straight.iter().map(|&i| value(i)).filter(|x| x.is_finite()).collect();
-        if (v.len() * stride) as f64 * dt < STRAIGHT_MIN_S {
+    let median = |values: &[f64]| {
+        let mut v: Vec<f64> = straight.iter().map(|&i| values[i]).filter(|x| x.is_finite()).collect();
+        if (v.len() * stride) as f64 * r.dt < STRAIGHT_MIN_S {
             return None;
         }
         v.sort_by(f64::total_cmp);
         Some(v[v.len() / 2])
     };
-    StraightLineTrims { forward_deg: median(&|i| riding[i][SLIP]).filter(|d| d.abs() <= FORWARD_MAX_DEG), steer_zero_deg: median(&|i| steer_deg[i]) }
+    StraightLineTrims { forward_deg: median(r.slip_deg).filter(|d| d.abs() <= FORWARD_MAX_DEG), steer_zero_deg: median(r.steer_deg) }
 }
 
 #[cfg(test)]
@@ -207,7 +210,7 @@ mod tests {
     fn riding_outputs_acceleration_is_forward_and_to_the_right_whatever_the_heading() {
         // Arrange: heading west; speeding up at 0.5 g and turning right (toward north) at 0.3 g
         let mut s = state(about(2, 90.0), [0.0, 8.0, 0.0]);
-        s.vd = V3([0.3 * G_MPS2, 0.5 * G_MPS2, 0.0]);
+        s.vd = V3([0.3 * GRAVITY_M_S2, 0.5 * GRAVITY_M_S2, 0.0]);
 
         // Act
         let o = riding_outputs(&s, &CHASSIS, 0.0);
@@ -276,28 +279,25 @@ mod tests {
         assert_eq!(kinematic_steer(1.2, 0.01, 6.0, 0.0, 0.45, 0.02).1, None);
     }
 
-    /// 100 Hz riding at `speed`: 40 s straight reading `slip` and `steer`, then 40 s turning at
-    /// 20 deg/s reading 30 deg of both.
-    fn ride(slip: f64, steer: f64, speed: f64) -> (Vec<[f64; 10]>, Vec<f64>) {
-        (0..8000)
-            .map(|i| {
-                let turning = i >= 4000;
-                let mut o = [0.0; 10];
-                o[HEADING] = if turning { (355.0 + (i - 4000) as f64 * 0.2).rem_euclid(360.0) } else { 355.0 };
-                o[SLIP] = if turning { 30.0 } else { slip };
-                o[SPEED] = speed;
-                (o, if turning { 30.0 } else { steer })
-            })
-            .unzip()
+    /// The trims of 100 Hz riding at `speed`: `straight_s` straight reading `slip` and `steer`,
+    /// then 40 s turning at 20 deg/s reading 30 deg of both.
+    fn trims(slip: f64, steer: f64, speed: f64, straight_s: usize) -> StraightLineTrims {
+        let n = straight_s * 100;
+        let pick = |i: usize, straight: f64, turning: f64| if i < n { straight } else { turning };
+        let at = |f: &dyn Fn(usize) -> f64| (0..n + 4000).map(f).collect::<Vec<f64>>();
+        straight_line_trims(&SolvedRiding {
+            heading_deg: &at(&|i| (355.0 + i.saturating_sub(n) as f64 * 0.2).rem_euclid(360.0)),
+            slip_deg: &at(&|i| pick(i, slip, 30.0)),
+            speed_mps: &at(&|_| speed),
+            steer_deg: &at(&|i| pick(i, steer, 30.0)),
+            dt: 0.01,
+        })
     }
 
     #[test]
     fn straight_line_trims_are_the_medians_riding_straight_and_ignore_the_corners() {
-        // Arrange
-        let (riding, steer) = ride(-4.0, 1.5, 8.0);
-
         // Act
-        let t = straight_line_trims(&riding, &steer, 0.01);
+        let t = trims(-4.0, 1.5, 8.0, 40);
 
         // Assert
         assert_eq!(t, StraightLineTrims { forward_deg: Some(-4.0), steer_zero_deg: Some(1.5) });
@@ -305,15 +305,10 @@ mod tests {
 
     #[test]
     fn straight_line_trims_too_slow_too_short_or_too_far_off_are_absent() {
-        // Arrange
-        let (slow, steer) = ride(-4.0, 1.5, 3.5);
-        let (riding, _) = ride(-4.0, 1.5, 8.0);
-        let (sideways, _) = ride(45.0, 1.5, 8.0);
-
         // Act + Assert
         let none = StraightLineTrims { forward_deg: None, steer_zero_deg: None };
-        assert_eq!(straight_line_trims(&slow, &steer, 0.01), none);
-        assert_eq!(straight_line_trims(&riding[2000..], &steer[2000..], 0.01), none);
-        assert_eq!(straight_line_trims(&sideways, &steer, 0.01).forward_deg, None);
+        assert_eq!(trims(-4.0, 1.5, 3.5, 40), none);
+        assert_eq!(trims(-4.0, 1.5, 8.0, 20), none);
+        assert_eq!(trims(45.0, 1.5, 8.0, 40).forward_deg, None);
     }
 }

@@ -11,7 +11,7 @@
 use std::path::Path;
 
 use idl_rs::estimate::physics::pipeline::Cropped;
-use idl_rs::estimate::run::EstimatorInput;
+use idl_rs::estimate::input::EstimatorInput;
 use idl_rs::sim::excite::Excitation;
 use idl_rs::sim::replay::{excitation, Mount, Recording};
 use idl_rs::store::parquet::open_session_lazy;

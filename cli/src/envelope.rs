@@ -200,6 +200,7 @@ impl From<MathEvalError> for CliError {
             MathEvalErrorKind::Runtime => (ErrorKind::Eval, "runtime"),
             MathEvalErrorKind::NotImplemented => (ErrorKind::Unsupported, "not_implemented"),
             MathEvalErrorKind::NoLapContext => (ErrorKind::Unsupported, "no_lap_context"),
+            MathEvalErrorKind::NotSolved => (ErrorKind::Unsupported, "not_solved"),
         };
         CliError::with_details(kind, e.message, json!({ "eval_kind": eval_kind }))
     }

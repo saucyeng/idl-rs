@@ -10,7 +10,7 @@ use super::la::{M3, V3};
 use super::nav::{GpsFix, NavSpec, NavStart, NavWindow};
 use super::objective::{Ctx, Objective, Spec, Vars, Weights, NG};
 use super::pipeline::{airtime_score, bike_axes, first_start, gps_latency, gps_on_grid, moving, pick_windows, rotation_score, window, Ride};
-use super::riding::{riding_outputs, straight_line_trims, Chassis, NavState, StraightLineTrims, RIDING_CHANNELS};
+use super::riding::{riding_outputs, Chassis, NavState, RIDING_CHANNELS};
 use super::so3spline::rotation;
 use super::setup::{geometry, with_geometry, Geometry};
 use super::solve::{gauss_newton, gauss_newton_multi, warm_start, SolveError, SolveInfo};
@@ -19,7 +19,7 @@ use super::uncertainty::{sigmas, Sigmas};
 /// Version of the estimator's output. Bump when the same inputs give
 /// different channels (a model or solver change); stored in the output file
 /// so an older file can be shown as stale.
-pub const PHYSICS_ESTIMATOR_VERSION: u32 = 5; // 2: IMUs low-passed at 0.4 x the grid rate; 3: Huber (k 3) on the sensor rows; 4: fork torsional vibration; 5: attitude and velocity by default, course at the rear wheel
+pub const PHYSICS_ESTIMATOR_VERSION: u32 = 5;
 
 /// How a run is set up.
 #[derive(Clone, Debug)]
@@ -40,9 +40,6 @@ pub struct Config {
     pub tol: f64,
     /// Anchor travel near 0 in free fall.
     pub air_anchor: bool,
-    /// Estimate attitude and velocity too, on a ride with GPS: each riding
-    /// stretch's windows then solve in order, each starting from the last.
-    pub nav: bool,
     /// The force model (spec force-model F1; None: off): its parameters are identified on
     /// [`Config::force_id_windows`] windows together, then every window solves with them frozen.
     pub forces: Option<ForceModel>,
@@ -76,7 +73,6 @@ impl Default for Config {
             iters: 20,
             tol: 1.0,
             air_anchor: true,
-            nav: true,
             forces: None,
             force_id_windows: 6,
             force_id_window_s: 6.0,
@@ -146,7 +142,7 @@ pub struct Solution {
     pub windows: (usize, usize),
     /// Gauss-Newton iterations, summed.
     pub iterations: usize,
-    /// Attitude and velocity per grid sample (empty unless [`Config::nav`] and the ride has GPS).
+    /// Attitude and velocity per grid sample (empty on a ride without GPS).
     pub nav: Vec<NavState>,
     /// The force outputs per grid sample, in [`FORCE_CHANNELS`]' units (empty unless
     /// [`Config::forces`]; NaN where not solved).
@@ -252,7 +248,9 @@ pub fn solve_ride_with(r: &Ride, bike: &Bike<f64>, bias_centre: [f64; NG], cfg: 
     }
     // the ground tie (F4) needs navigation in every force window, with or without its outputs
     let ground = cfg.forces.as_ref().is_some_and(|m| m.w.ground.is_some());
-    let use_nav = cfg.nav && !r.input.gps.is_empty();
+    // attitude and velocity need GPS; a riding stretch's windows then solve in order, each
+    // starting from the last
+    let use_nav = !r.input.gps.is_empty();
     let gps_all: Option<Vec<Option<GpsFix>>> = (use_nav || ground).then(|| gps_on_grid(r, gps_latency(r, bike)));
     let gps = if use_nav { gps_all.clone() } else { None };
     let axes = bike_axes(bike);
@@ -858,20 +856,10 @@ pub fn outputs(sol: &Solution, chassis: &Chassis) -> Vec<Output> {
         push(&mut out, &FORCE_CHANNELS, &sol.forces, 1.0);
     }
     if !sol.nav.is_empty() {
-        push(&mut out, &RIDING_CHANNELS, &riding(sol, chassis), 1.0);
+        let rows: Vec<_> = sol.nav.iter().zip(&sol.q).map(|(s, q)| riding_outputs(s, chassis, q[PSI])).collect();
+        push(&mut out, &RIDING_CHANNELS, &rows, 1.0);
     }
     out
-}
-
-fn riding(sol: &Solution, chassis: &Chassis) -> Vec<[f64; 10]> {
-    sol.nav.iter().zip(&sol.q).map(|(s, q)| riding_outputs(s, chassis, q[PSI])).collect()
-}
-
-/// What the ride's straight-line riding leaves to correct in the calibration (`dt`: the grid's
-/// sample period, s).
-pub fn trims(sol: &Solution, chassis: &Chassis, dt: f64) -> StraightLineTrims {
-    let steer: Vec<f64> = sol.q.iter().map(|q| q[PSI].to_degrees()).collect();
-    straight_line_trims(&riding(sol, chassis), &steer, dt)
 }
 
 #[cfg(test)]

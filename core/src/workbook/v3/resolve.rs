@@ -1,23 +1,14 @@
 //! Cross-cell resolver for workbook v3's flat namespace (C2 §2.4). Every
 //! `def_line`, in any `math` cell, evaluates deps-first — a definition
 //! referenced by two others is computed once — and gets its own entry in the
-//! returned map **regardless of whether anything else references it**. This
-//! is the behavioral difference from [`crate::math::resolve::resolve_dependencies`]
-//! (v2's resolver): that function's "best-effort, swallowed, cycle-guarded by
-//! silent skip" contract is exactly right for a math expression's own
-//! transparent dependency needs, but wrong here — v3 needs one
-//! `CellOutput`-worthy result per definition, always, and a failure must be
-//! *visible* per-definition (C2 §3.5.B, CLAUDE.md §5), never swallowed. This
-//! is therefore a genuinely new function, not a v3-mode branch of the
-//! existing one.
+//! returned map whether or not anything references it, so every failure is
+//! visible against its own definition.
 //!
 //! **Definitions win over session channels** (L3-R18a) — deliberately the
-//! *inverse* of [`crate::session::handle::SessionHandle::lookup`]'s "base +
-//! synthesized channels win over the math store" precedent: in v2, the math
-//! store is a cache the base session always shadows; in v3, the workbook
-//! document is the source of truth, so a definition named after a base
-//! channel overrides it, not the other way around. A consequence
-//! (L3-R18/R21 addition): a definition that references itself under a base
+//! *inverse* of [`crate::session::handle::SessionHandle::lookup`], where the
+//! session's own channels win: the document is the source of truth, so a
+//! definition named after a base channel overrides it. A consequence: a
+//! definition that references itself under a base
 //! channel's own name (e.g. `IMU0_AccelZ = [IMU0_AccelZ] * 9.81`) is a
 //! **cycle**, not a read-through to the base channel — it never resolves and
 //! surfaces as the same leftover `UnknownChannel` every other cycle member
@@ -53,10 +44,6 @@ impl ChannelLookup for OverlayLookup<'_> {
             });
         }
         self.base.lookup(name)
-    }
-
-    fn estimator_channel(&self, channel_id: &str) -> Option<LookupChannel> {
-        self.base.estimator_channel(channel_id)
     }
 
     fn best_time_base_dims(&self) -> Option<(usize, f64)> {
@@ -97,10 +84,7 @@ pub type DefKey = (String, String);
 /// map, keyed by [`DefKey`] (`(cell_id, name)`, ledger R47 — not `name`
 /// alone, which would collapse two same-named definitions in different
 /// cells to one entry and silently drop the other), regardless of whether
-/// anything else references it (the property that makes this a new
-/// function rather than a v3-mode branch of
-/// [`crate::math::resolve::resolve_dependencies`]; see the module doc
-/// comment).
+/// anything else references it.
 ///
 /// **Cross-referencing is still by bare name**, via the internal `resolved`
 /// overlay: a `[Name]` reference from a third definition can only ever name

@@ -257,9 +257,7 @@ impl Channel {
     /// pointwise from a real channel should prefer
     /// [`Channel::from_f64_with_times`] with the source's own `t_us` so its
     /// samples stay aligned to real recorded time; `from_f64` remains for
-    /// callers (today: `SessionHandle::store_math`'s legacy call sites,
-    /// synthesized test channels) where no source `t_us` is at hand. See
-    /// this plan's Open questions for the reasoning.
+    /// callers where no source `t_us` is at hand.
     pub fn from_f64(channel_id: impl Into<String>, nominal_rate_hz: f64, samples: Vec<f64>) -> Self {
         let t_us = if nominal_rate_hz > 0.0 {
             (0..samples.len())

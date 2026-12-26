@@ -261,32 +261,19 @@ pub(super) fn cumulative_trapezoid(ctx: &Ctx, ch: ChannelValue) -> Result<Value,
     ))
 }
 
-/// The estimator-backed virtual sensors (`wheel_travel`, `wheel_velocity`,
-/// `attitude`, `body_accel`). Travel and steer are the physics solver's
-/// ([`crate::session::handle::SessionHandle::SOLVER_CHANNELS`], read where the
-/// ride was solved); the rest are store reads of the older filter (IEKF,
-/// legacy), which the lookup runs once per session and caches.
+/// `wheel_travel`, `wheel_velocity`, `attitude`, `body_accel`: the physics solver's channels, read
+/// where the ride was solved and never computed here.
 pub(super) fn estimator(ctx: &Ctx, arg: String) -> Result<Value, MathEvalError> {
     let name = ctx.name();
-    let channel_id = estimator_channel_id(name, &arg)?;
-    let ch = ctx.lookup().estimator_channel(channel_id).ok_or_else(|| {
-        if crate::session::handle::SessionHandle::SOLVER_CHANNELS.contains(&channel_id) {
-            err(
-                MathEvalErrorKind::Runtime,
-                format!(
-                    "{name}(\"{arg}\"): this ride has not been solved here — run the physics \
-                     solver over it (Solve in the app, or `idl-rs session estimate-physics`)"
-                ),
-            )
+    let ch = ctx.lookup().lookup(estimator_channel_id(name, &arg)?).ok_or_else(|| {
+        // every solve gives travel; attitude and what follows from it need GPS
+        let solved = ctx.lookup().lookup("Front travel (mm)").is_some();
+        let why = if solved {
+            "this ride's solve does not have it: it needs GPS and a current solve; run the physics solver over the ride again"
         } else {
-            err(
-                MathEvalErrorKind::Runtime,
-                format!(
-                    "{name}(\"{arg}\"): the suspension/attitude estimator could not run for \
-                     this session — it needs IMU0 accel and gyro channels"
-                ),
-            )
-        }
+            "this ride has not been solved here; run the physics solver over it"
+        };
+        err(MathEvalErrorKind::NotSolved, format!("{name}(\"{arg}\"): {why} (Solve in the app, or `idl-rs session estimate-physics`)"))
     })?;
     Ok(channel(ch.samples.to_vec(), ch.sample_rate_hz, ch.t_us))
 }

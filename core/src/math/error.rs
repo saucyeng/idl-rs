@@ -22,6 +22,8 @@ pub enum MathEvalErrorKind {
     DivisionByZero,
     /// Lap-aware function called with no lap context available.
     NoLapContext,
+    /// A physics-solver output read on a ride (or a stretch) that has no solve giving it.
+    NotSolved,
     /// A deferred function stub (`spectrogram`, `envelope`, …).
     NotImplemented,
     /// Any other runtime failure (mismatched rates/lengths, bad window, …).

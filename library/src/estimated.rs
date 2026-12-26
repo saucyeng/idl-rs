@@ -6,7 +6,8 @@
 //! file for a session and hands each output to the session's handle under its
 //! plain name ([`estimated_channel_name`]: `Physics front travel (mm)` on disk
 //! reads as `Front travel (mm)`), so a workbook names it like any other
-//! channel and the `wheel_travel` / `attitude("steer")` builtins read it.
+//! channel and the `wheel_travel`, `wheel_velocity`, `attitude` and `body_accel`
+//! functions read it.
 //!
 //! Solves can cover different stretches of a ride (one per run). Where they
 //! overlap the newest (`computed_at_utc_ms`) wins; where none ran the channel
@@ -15,9 +16,8 @@
 //! re-import deletes `derived/` (C3 §3.3), so a file here was solved from the
 //! ride's current data.
 //!
-//! The one call an opener makes, beside
-//! [`crate::bikelog::apply_session_calibration`], so the CLI and the app
-//! cannot read different channels.
+//! The one call an opener makes, so the CLI and the app cannot read different
+//! channels.
 
 use std::path::{Path, PathBuf};
 
@@ -52,6 +52,8 @@ pub fn estimated_channel_name(stored: &str) -> String {
 pub struct SolvedSegment {
     /// When the solve ran, ms since the Unix epoch; newer wins an overlap.
     pub computed_at_utc_ms: i64,
+    /// What the solve ran with, as `physics` recorded it (null when unreadable).
+    pub config: serde_json::Value,
     /// The solve's time grid, µs since session start, ascending.
     pub t_us: Vec<i64>,
     /// The solver's nominal output rate, Hz.
@@ -220,6 +222,12 @@ pub fn solved_spans(data_root: &Path, session_id: &str) -> Vec<(i64, i64)> {
 /// Every solver output of `session_id`, merged, and what was read
 /// (`EstimatedLoad::channels` left for the caller to fill).
 pub fn load_estimated_channels(data_root: &Path, session_id: &str) -> (Vec<MergedChannel>, EstimatedLoad) {
+    let (segments, load) = load_segments(data_root, session_id);
+    (merge_segments(&segments), load)
+}
+
+/// Every solve of `session_id`, unmerged, and what was read.
+pub fn load_segments(data_root: &Path, session_id: &str) -> (Vec<SolvedSegment>, EstimatedLoad) {
     let mut load = EstimatedLoad::default();
     let dir = data_root.join("sessions").join(session_id).join("derived");
     let Ok(entries) = std::fs::read_dir(&dir) else { return (Vec::new(), load) };
@@ -236,7 +244,7 @@ pub fn load_estimated_channels(data_root: &Path, session_id: &str) -> (Vec<Merge
         }
     }
     load.solves = segments.len();
-    (merge_segments(&segments), load)
+    (segments, load)
 }
 
 /// One channel a ride has from its derived files rather than its blob: a
@@ -350,7 +358,8 @@ fn read_solved_segment(path: &Path) -> Result<Option<SolvedSegment>, DerivedStor
         }
         channels.push((field.name().clone(), col.values().to_vec()));
     }
-    Ok(Some(SolvedSegment { computed_at_utc_ms, t_us, rate_hz, channels }))
+    let config = meta("config_json").and_then(|c| serde_json::from_str(&c).ok()).unwrap_or_default();
+    Ok(Some(SolvedSegment { computed_at_utc_ms, config, t_us, rate_hz, channels }))
 }
 
 /// An I/O, Parquet or Arrow failure as a [`DerivedStoreError`].
@@ -365,6 +374,7 @@ mod tests {
     fn seg(at: i64, t0: i64, n: usize, name: &str, value: f64) -> SolvedSegment {
         SolvedSegment {
             computed_at_utc_ms: at,
+            config: serde_json::Value::Null,
             t_us: (0..n as i64).map(|i| t0 + i * 1_000).collect(),
             rate_hz: 1_000.0,
             channels: vec![(name.to_string(), vec![value; n])],

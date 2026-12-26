@@ -5,6 +5,7 @@
 
 use super::bike::{Bike, NL, S};
 use super::forces::{kin, AirChambers, Head, ForceBike, ForceModel, ForceSpec, ForceWeights, NFP, P_FORK_DAMP, P_FRICTION, P_PRESSURE, P_RIDER_C, P_RIDER_K, P_SHOCK_DAMP, P_TYRE_C};
+use crate::calibration::rigid::GRAVITY_M_S2 as G;
 use crate::calibration::drivetrain::Drivetrain;
 use crate::calibration::linkage::Linkage;
 use crate::calibration::params::{mass_table, number, Params};
@@ -14,8 +15,6 @@ use crate::sim::ride::Damper;
 use crate::sim::suspension::{air_spring, shock_stroke, End, PSI_PA};
 use crate::sim::tyre::Tyre;
 
-/// Standard gravity, m/s^2.
-const G: f64 = 9.80665;
 
 /// Shank and foot, each side, as a share of body mass: de Leva (1996), "Adjustments to
 /// Zatsiorsky-Seluyanov's segment inertia parameters", J. Biomech. 29(9), males: shank

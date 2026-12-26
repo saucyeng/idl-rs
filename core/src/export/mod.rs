@@ -15,7 +15,7 @@ use std::borrow::Cow;
 use std::fmt;
 use std::io;
 
-use crate::session::handle::{SessionHandle, SessionMeta};
+use crate::session::handle::SessionHandle;
 use crate::session::Channel;
 
 /// Output serialization format.
@@ -112,34 +112,15 @@ pub fn write(
     format: ExportFormat,
     options: &ExportOptions,
 ) -> Result<(), ExportError> {
-    write_channels(
-        &handle.metadata(),
-        handle.synthesized_channel_ids(),
-        handle.channel_data(),
-        w,
-        format,
-        options,
-    )
-}
-
-/// Stream an explicit channel slice to `w`. `meta` and `synthesized_ids` feed
-/// the JSON writer's session block and per-channel `synthesized` flag, so a
-/// caller can export channels the handle does not own (e.g. the derived
-/// channels from `workbook::apply_workbook`, with `synthesized_ids = &[]`).
-///
-/// Returns [`ExportError::UnknownChannel`] if `options.channels` names a channel
-/// not in `channels`.
-pub fn write_channels(
-    meta: &SessionMeta,
-    synthesized_ids: &[String],
-    channels: &[Channel],
-    w: &mut impl io::Write,
-    format: ExportFormat,
-    options: &ExportOptions,
-) -> Result<(), ExportError> {
     match format {
-        ExportFormat::Csv => csv::write_csv(channels, w, options),
-        ExportFormat::Json => json::write_json(meta, synthesized_ids, channels, w, options),
+        ExportFormat::Csv => csv::write_csv(handle.channel_data(), w, options),
+        ExportFormat::Json => json::write_json(
+            &handle.metadata(),
+            handle.synthesized_channel_ids(),
+            handle.channel_data(),
+            w,
+            options,
+        ),
     }
 }
 
@@ -317,30 +298,5 @@ mod tests {
 
         // Assert
         assert!(matches!(r, Err(ExportError::UnknownChannel(_))));
-    }
-
-    #[test]
-    fn write_channels_exports_an_explicit_owned_slice() {
-        // Arrange — a "derived" channel not owned by any handle, plus empty meta.
-        let meta = SessionMeta {
-            session_id: String::new(),
-            device_id: String::new(),
-            timestamp_utc_ms: 0,
-            config_checksum: String::new(),
-            channel_count: 1,
-            duration_ms: 0,
-            truncation_warning: None,
-            import_warnings: Vec::new(),
-        };
-        let derived = vec![Channel::from_f64("ForkVelocity", 10.0, vec![1.5, 2.5])];
-        let mut buf: Vec<u8> = Vec::new();
-
-        // Act
-        write_channels(&meta, &[], &derived, &mut buf, ExportFormat::Csv, &ExportOptions::default())
-            .unwrap();
-
-        // Assert
-        let out = String::from_utf8(buf).unwrap();
-        assert_eq!(out, "channel,time_s,value\nForkVelocity,0,1.5\nForkVelocity,0.1,2.5\n");
     }
 }

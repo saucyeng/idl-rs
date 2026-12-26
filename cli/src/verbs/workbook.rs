@@ -495,8 +495,7 @@ fn read_workbook(file: &Path) -> Result<(WorkbookDoc, Vec<idl_rs::workbook::v3::
 }
 
 /// Opens session `id` of the library at `root` over its whole recording: its
-/// channels read lazily, its bike's calibration and the physics solver's
-/// outputs applied, its laps from `session.json`.
+/// channels read lazily, the physics solver's outputs applied, its laps from `session.json`.
 fn open_library_session(root: &Path, id: &str) -> Result<(SessionHandle, MathLapContext), CliError> {
     let dir = root.join("sessions").join(id);
     let handle = idl_rs::store::parquet::open_session_lazy(&dir)
@@ -504,10 +503,6 @@ fn open_library_session(root: &Path, id: &str) -> Result<(SessionHandle, MathLap
     let json = std::fs::read(dir.join("session.json"))
         .ok()
         .and_then(|b| idl_rs::store::session_json::parse_session_json(&b).ok());
-    // The estimator builtins read the bike's calibration, when it has one.
-    if let Some(json) = json.as_ref() {
-        idl_library::bikelog::apply_session_calibration(root, json, &handle);
-    }
     // The physics solver's outputs, under their plain names (`Front travel (mm)`).
     if let Some(id) = dir.file_name().and_then(|n| n.to_str()) {
         idl_library::estimated::apply_estimated_channels(root, id, &handle);
@@ -1050,7 +1045,7 @@ mod tests {
         // Arrange
         let dir = std::env::temp_dir().join(format!("idl-rs-wb-verbs-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("not-a-workbook.idl0wb");
+        let file = dir.join("not-a-workbook.idl1wb");
         std::fs::write(&file, b"no front matter here\n").unwrap();
 
         // Act
@@ -1063,7 +1058,7 @@ mod tests {
     #[test]
     fn reading_a_missing_file_is_an_io_error() {
         // Arrange
-        let missing = std::env::temp_dir().join("idl-rs-wb-verbs-missing.idl0wb");
+        let missing = std::env::temp_dir().join("idl-rs-wb-verbs-missing.idl1wb");
         let _ = std::fs::remove_file(&missing);
 
         // Act
@@ -1096,7 +1091,7 @@ mod tests {
         let missing = std::env::temp_dir().join("idl-rs-wb-verbs-no-such-session.idl0");
         let _ = std::fs::remove_file(&missing);
         let m = eval_matches(&[
-            "wb.idl0wb",
+            "wb.idl1wb",
             "--session",
             &missing.display().to_string(),
             "--main-lap",
@@ -1134,7 +1129,7 @@ mod tests {
     #[test]
     fn no_session_at_all_is_no_context_rather_than_an_error() {
         // Arrange
-        let m = eval_matches(&["wb.idl0wb"]);
+        let m = eval_matches(&["wb.idl1wb"]);
 
         // Act
         let ctx = session_context(&Ctx::from_matches(&m), &m).unwrap();
@@ -1381,133 +1376,38 @@ mod tests {
         assert_eq!(text.trim_end(), expected.trim_end(), "actual `workbook eval --values` output:\n{text}");
     }
 
-    /// The estimator's `attitude(...)` selectors added with the bike
-    /// calibration (heading and travel direction, slide angle, steering,
-    /// understeer).
-    /// The older filter's (IEKF) selectors that need the calibration. `steer`
-    /// itself is the physics solver's since 2026-11-23 (C3 §3.16); the filter's
-    /// own steering is the channel `IEKF steer (deg)`, counted as `n_iekf_steer`.
-    const CALIBRATED_SELECTORS: [&str; 8] =
-        ["heading", "heading_sigma", "course", "slip", "slip_sigma", "steer_sigma", "steer_needed", "understeer"];
-
-    /// A calibration whose IMU mounts, lever arms and steering axis are the
-    /// reference bike's, stated in IMU0's axes as a fitted one is, with a
-    /// wheelbase: everything the steering outputs need.
-    fn steering_calibration() -> idl_rs::calibration::bike::BikeCalibration {
-        use idl_rs::calibration::bike::{BikeCalibration, CalibrationFit, ImuFit, SourceWindow, BIKE_CALIBRATION_VERSION};
-        let g = idl_rs::estimate::geometry::BikeGeometry::reference_bike();
-        let to_imu0 = g.imu0.mount.inverse();
-        // Row k of IMU0's mount is chassis axis k in IMU0's axes.
-        let m0 = g.imu0.mount.to_rotation_matrix().into_inner();
-        let row = |k: usize| [m0[(k, 0)], m0[(k, 1)], m0[(k, 2)]];
-        let pod = |index: u8, pose: &idl_rs::estimate::geometry::ImuPose| {
-            let (q, lever) = (to_imu0 * pose.mount, to_imu0 * pose.lever);
-            ImuFit { imu_index: index, mount: [q.w, q.i, q.j, q.k], lever_m: [lever.x, lever.y, lever.z], rate_residual_rad_s: None, up_disagreement_deg: 0.0 }
-        };
-        let axis = to_imu0 * g.steer_axis;
-        BikeCalibration {
-            calibration_id: "cal".into(),
-            captured_at_ms: 0,
-            updated_at_ms: 1,
-            deleted: false,
-            note: String::new(),
-            still: SourceWindow { session_id: "still".into(), from_s: 1.0, to_s: None },
-            rigid: None,
-            fork_rigid: None,
-            steer: None,
-            forward_ride: None,
-            physics: None,
-            fit: CalibrationFit {
-                version: BIKE_CALIBRATION_VERSION,
-                up: row(2),
-                forward: Some(row(0)),
-                forward_from: None,
-                forward_trim_deg: None,
-                steer_axis: Some([axis.x, axis.y, axis.z]),
-                steer_zero_deg: None,
-                wheelbase_m: Some(1.48),
-                imu0_gyro_bias_rad_s: [0.0; 3],
-                imus: vec![pod(1, &g.imu1), pod(2, g.imu2.as_ref().unwrap())],
-            },
-        }
-    }
-
-    /// A data root holding the committed synthetic ride (three IMUs, GPS at
-    /// 6–12 m/s round a lapped track) as session `ride` on bike `test-moto`, the bike given
-    /// `calibration` when there is one, and a workbook counting the known
-    /// (non-blank) samples of each of [`CALIBRATED_SELECTORS`] as `n_<selector>`.
-    fn calibrated_library(calibration: Option<&idl_rs::calibration::bike::BikeCalibration>) -> (PathBuf, PathBuf) {
+    /// A data root holding the committed synthetic ride as session `ride`, and a workbook reading
+    /// its median lean.
+    fn library_with_a_ride() -> (PathBuf, PathBuf) {
         let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
-        let root = std::env::temp_dir().join(format!("idl-rs-wb-calibrated-{}-{nanos}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("idl-rs-wb-solved-{}-{nanos}", std::process::id()));
         let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/tests/fixtures/synth-3lap.idl0");
         let mut session = idl_rs::parse::parse(&std::fs::read(fixture).unwrap()).unwrap().session;
         session.session_id = "ride".to_string();
         idl_rs::store::parquet::write_session_parquet(&root, &session, "0.1.0").unwrap();
-        let bike = idl_library::bikelog::bike_for_name(&root, "Test Moto", 1).unwrap();
-        if let Some(c) = calibration {
-            idl_library::bikelog::save_calibration(&root, &bike.bike_id, c).unwrap();
-        }
-        let mut json = idl_rs::store::session_json::empty_session_json("ride");
-        json.bike_id = bike.bike_id.clone();
+        let json = idl_rs::store::session_json::empty_session_json("ride");
         std::fs::write(root.join("sessions").join("ride").join("session.json"), serde_json::to_vec(&json).unwrap()).unwrap();
-        let defs: String = CALIBRATED_SELECTORS
-            .iter()
-            .map(|s| format!("n_{s} = sum(where(attitude(\"{s}\") > -1000, 1, 0))\n"))
-            .chain(std::iter::once("n_iekf_steer = sum(where([IEKF steer (deg)] > -1000, 1, 0))\n".to_string()))
-            .collect();
         let wb = root.join("attitude.idl1wb");
-        std::fs::write(&wb, format!("---\nid: 3b1d9c4e-7a2f-4e8b-9c1d-5f6a7b8c9d0e\nname: Attitude\n---\n\n```math id=cccccccc\n{defs}```\n")).unwrap();
+        std::fs::write(&wb, "---\nid: 3b1d9c4e-7a2f-4e8b-9c1d-5f6a7b8c9d0e\nname: Attitude\n---\n\n```math id=cccccccc\nlean = median(attitude(\"roll\"))\n```\n").unwrap();
         (root, wb)
     }
 
-    /// `workbook eval --values` over session `ride` in `root`: each
-    /// `n_<selector>` and its value.
-    fn eval_counts(root: &std::path::Path, wb: &std::path::Path) -> (std::collections::HashMap<String, f64>, String) {
+    #[test]
+    fn workbook_eval_attitude_reads_the_rides_solve_and_without_one_says_to_solve_it() {
+        // Arrange
+        let (root, wb) = library_with_a_ride();
         let m = eval_matches(&[&wb.display().to_string(), "--data-dir", &root.display().to_string(), "--session", "ride", "--values"]);
-        let text = eval(&Ctx::from_matches(&m), &m).unwrap().text;
-        let counts = text
-            .lines()
-            .filter_map(|l| {
-                let mut parts = l.split_whitespace();
-                let name = parts.next()?.strip_prefix("n_")?;
-                Some((name.to_string(), parts.next()?.parse().ok()?))
-            })
-            .collect();
-        (counts, text)
-    }
-
-    #[test]
-    fn workbook_eval_session_on_a_calibrated_bike_every_calibrated_attitude_selector_has_values() {
-        // Arrange
-        let (root, wb) = calibrated_library(Some(&steering_calibration()));
 
         // Act
-        let (counts, text) = eval_counts(&root, &wb);
+        let unsolved = eval(&Ctx::from_matches(&m), &m).unwrap().text;
+        let roll = idl_library::derived::DerivedOutput { channel_id: "Physics roll (deg)".into(), t_us: vec![0, 10_000, 20_000], values: vec![12.5; 3], nominal_rate_hz: 100.0, unit: "deg".into() };
+        idl_library::derived::write_derived_parquet(&root, "ride", "physics", &[], &serde_json::json!({}), &[roll], 1).unwrap();
+        let solved = eval(&Ctx::from_matches(&m), &m).unwrap().text;
         let _ = std::fs::remove_dir_all(&root);
 
-        // Assert — the calibration reached the estimator through the opener
-        // (`apply_session_calibration`): every selector evaluates, and the
-        // steering ones, which need it, are not blank.
-        for s in CALIBRATED_SELECTORS {
-            assert!(counts.get(s).is_some_and(|n| *n > 0.0), "attitude(\"{s}\"): {:?}\n{text}", counts.get(s));
-        }
-        assert!(counts.get("iekf_steer").is_some_and(|n| *n > 0.0), "IEKF steer: {:?}\n{text}", counts.get("iekf_steer"));
-    }
-
-    #[test]
-    fn workbook_eval_session_on_a_bike_with_no_calibration_steering_selectors_are_blank() {
-        // Arrange
-        let (root, wb) = calibrated_library(None);
-
-        // Act
-        let (counts, text) = eval_counts(&root, &wb);
-        let _ = std::fs::remove_dir_all(&root);
-
-        // Assert — the estimator ran (heading is known) but steering is blank.
-        assert!(counts.get("heading").is_some_and(|n| *n > 0.0), "{text}");
-        for s in ["iekf_steer", "steer_sigma", "steer_needed", "understeer"] {
-            assert_eq!(counts.get(s), Some(&0.0), "{s}\n{text}");
-        }
+        // Assert
+        assert!(unsolved.contains("session estimate-physics"), "{unsolved}");
+        assert!(solved.contains("12.5"), "{solved}");
     }
 
     #[test]
@@ -1567,7 +1467,7 @@ b = 2
         // Arrange
         let dir = std::env::temp_dir().join(format!("idl-rs-wb-check-id-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("w.idl0wb");
+        let file = dir.join("w.idl1wb");
         std::fs::write(
             &file,
             "---

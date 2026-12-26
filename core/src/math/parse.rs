@@ -76,8 +76,7 @@ fn parse_err(msg: impl Into<String>) -> MathEvalError {
 
 /// Universal scalar constants usable as bare identifiers in any expression
 /// (e.g. `[IMU1_AccelZ] * g`, `2 * pi * [Freq]`). They are not stored anywhere
-/// — they resolve to a literal at parse time and are always available, so they
-/// travel with a portable `.idl0wb`. Channel references are always bracketed
+/// — they resolve to a literal at parse time. Channel references are always bracketed
 /// (`[g]`), so a bare `g` is unambiguously the constant.
 ///
 /// `g` is standard gravity in m/s²; `pi` / `tau` / `e` are the math

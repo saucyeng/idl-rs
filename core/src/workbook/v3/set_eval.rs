@@ -20,7 +20,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use sha2::{Digest, Sha256};
 
-use crate::math::eval::{ChannelLookup, LookupChannel, MathLapContext};
+use crate::math::eval::{ChannelLookup, LookupChannel, MathLapContext, SOLVER_FUNCTIONS};
 use crate::math::units::UnitLabel;
 use crate::math::{channel_refs, MathEvalError, ValueAxis};
 use crate::table::{evaluate_table_rows, Addr, CellResult, Row, RowBinding, RowContext, RowSource, TableModel};
@@ -168,7 +168,8 @@ pub fn plan_set(doc: &WorkbookDoc, scope: PlanScope) -> SetPlan {
                 .flat_map(|t| t.columns.iter().filter_map(|c| c.template.as_deref()).filter(|t| reads_cells(t)))
                 .flat_map(channel_refs),
         )
-        .any(|r| !first_def.contains_key(r.as_str()));
+        .any(|r| !first_def.contains_key(r.as_str()))
+        || defs.iter().chain(&template_defs).any(|d| SOLVER_FUNCTIONS.iter().any(|f| d.expr_text.contains(f)));
     defs.extend(template_defs);
     let mut needed: Vec<String> = Vec::new();
     for d in &defs {

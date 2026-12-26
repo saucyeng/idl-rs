@@ -240,7 +240,7 @@ impl From<&CalibrationRecord> for CalibrationJson {
 mod tests {
     use super::*;
     use crate::calibration::rigid::{self, CalibrationInput, SensorStream};
-    use crate::estimate::noise::ImuNoise;
+    use crate::calibration::rigid::ImuNoise;
 
     fn minimal_record() -> CalibrationRecord {
         // A stationary-only session: the §4 degenerate case, which is the one

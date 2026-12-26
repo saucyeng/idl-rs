@@ -192,9 +192,6 @@ pub struct SessionHandle {
     import_warnings: Vec<String>,
     derived: RwLock<HashMap<DerivedKey, Channel>>,
     lazy: Option<Lazy>,
-    /// The bike's calibration for the estimator builtins, when the opener set
-    /// one ([`SessionHandle::set_bike_calibration`]).
-    calibration: RwLock<Option<crate::calibration::bike::CalibrationFit>>,
 }
 
 impl Clone for SessionHandle {
@@ -205,7 +202,6 @@ impl Clone for SessionHandle {
             truncation_warning: self.truncation_warning.clone(),
             import_warnings: self.import_warnings.clone(),
             derived: RwLock::new(self.derived.read().unwrap().clone()),
-            calibration: RwLock::new(self.calibration.read().unwrap().clone()),
             // The source and the decoded-channel store are shared, not
             // copied — a clone of a lazy handle is for an overlay lap
             // reading the same file (`load_lap_context`'s `MathOverlay`),
@@ -257,7 +253,7 @@ enum DerivedKey {
 /// be written under `Math(name)` but read back via `from_token` as a `LapSlice`
 /// key, so that one channel would render empty. That is graceful degradation
 /// (one channel blank, no crash, no effect on others — CLAUDE.md §5), reachable
-/// only by deliberately malformed input (e.g. a hand-edited `.idl0wb`), never by
+/// only by deliberately malformed input (e.g. a hand-edited workbook), never by
 /// any typed name.
 const SLICE_TOKEN_SENTINEL: char = '\u{1}';
 
@@ -333,7 +329,6 @@ impl SessionHandle {
             // reader is `SessionMeta::import_warnings`, text-only).
             import_warnings: import_warnings.into_iter().map(|w| w.message).collect(),
             derived: RwLock::new(HashMap::new()),
-            calibration: RwLock::new(None),
             lazy: None,
         })
     }
@@ -385,7 +380,6 @@ impl SessionHandle {
             // always empty on this path.
             import_warnings: Vec::new(),
             derived: RwLock::new(HashMap::new()),
-            calibration: RwLock::new(None),
             lazy: None,
         }
     }
@@ -405,7 +399,6 @@ impl SessionHandle {
             truncation_warning: None,
             import_warnings: Vec::new(),
             derived: RwLock::new(HashMap::new()),
-            calibration: RwLock::new(None),
             lazy: None,
         }
     }
@@ -439,7 +432,6 @@ impl SessionHandle {
             truncation_warning: None,
             import_warnings: Vec::new(),
             derived: RwLock::new(HashMap::new()),
-            calibration: RwLock::new(None),
             lazy: Some(Lazy {
                 index,
                 source,
@@ -544,105 +536,6 @@ impl SessionHandle {
             }
         })
         .flatten()
-    }
-
-    /// Canonical stored names of every estimator output, by id: what one run
-    /// stores, what [`ChannelLookup::estimator_channel`] serves, and what a
-    /// new calibration invalidates. One list, so the three cannot disagree.
-    /// The four wheel names match what `idl-rs-bridge` already writes, so the
-    /// app does not end up with duplicate entries for the same quantity.
-    ///
-    /// [`ChannelLookup::estimator_channel`]: crate::math::eval::ChannelLookup::estimator_channel
-    pub const ESTIMATOR_CHANNELS: [&'static str; 17] = [
-        "IEKF front travel (mm)",
-        "Front velocity (mm/s)",
-        "IEKF rear travel (mm)",
-        "Rear velocity (mm/s)",
-        "IEKF roll (deg)",
-        "IEKF pitch (deg)",
-        "Longitudinal accel (g)",
-        "Lateral accel (g)",
-        "IEKF heading (deg)",
-        "Heading uncertainty (deg)",
-        "IEKF course (deg)",
-        "IEKF slip (deg)",
-        "Slip uncertainty (deg)",
-        "IEKF steer (deg)",
-        "Steer uncertainty (deg)",
-        "Steer needed (deg)",
-        "Understeer (deg)",
-    ];
-
-    /// The estimator builtins' channels the physics solver owns (2026-11-23):
-    /// `wheel_travel` and `attitude("steer")` read these, and they are never
-    /// computed here. The library hands a ride's solves to the handle under
-    /// these names (`idl_library::estimated`); a ride not solved has none.
-    /// The old filter keeps its own as `IEKF front travel (mm)` etc. (legacy).
-    pub const SOLVER_CHANNELS: [&'static str; 3] = ["Front travel (mm)", "Rear travel (mm)", "Steer (deg)"];
-
-    /// Run the suspension/attitude estimator once and cache all of
-    /// [`Self::ESTIMATOR_CHANNELS`] into the derived store. Returns `false`
-    /// when the session cannot drive it (no IMU0).
-    ///
-    /// Idempotence is by store presence rather than a dedicated flag: a second
-    /// call sees `IEKF roll (deg)` already resident and returns immediately. Two
-    /// threads racing the first call would both run it and upsert identical
-    /// values — wasteful but correct, and evaluation is sequential per session.
-    /// Geometry and tuning are [`crate::estimate::run::session_setup`]'s for the
-    /// bike's calibration when one was set ([`Self::set_bike_calibration`]):
-    /// with none, or one that does not apply, `reference_bike()` with IMU0's
-    /// mount fitted from the riding.
-    fn run_estimator_once(&self) -> bool {
-        if self.with_channel("IEKF roll (deg)", |_| ()).is_some() {
-            return true;
-        }
-        let Some(input) = crate::estimate::run::EstimatorInput::from_lookup(self) else {
-            return false;
-        };
-        let (geometry, config) = crate::estimate::run::session_setup(self.calibration.read().unwrap().as_ref());
-        let est = crate::estimate::run::run(&input, &geometry, &config);
-        let rate_hz = if est.dt > 0.0 { 1.0 / est.dt } else { 0.0 };
-        // The outputs live on the estimator's own grid, which starts at IMU0's
-        // first recorded sample and not at 0.
-        let t_us: Vec<i64> =
-            (0..est.len()).map(|i| ((input.t0_s + i as f64 * est.dt) * 1e6).round() as i64).collect();
-        // Travel/velocity cross the boundary in mm and mm/s, matching the
-        // bridge's existing conversion; attitude is already deg and body
-        // acceleration already g.
-        let mm = |v: &[f64]| v.iter().map(|x| x * 1000.0).collect::<Vec<f64>>();
-        let store = |id: &str, v: Vec<f64>| self.store_math_with_times(id, rate_hz, v, t_us.clone());
-        store("IEKF front travel (mm)", mm(&est.front_travel));
-        store("Front velocity (mm/s)", mm(&est.front_velocity));
-        store("IEKF rear travel (mm)", mm(&est.rear_travel));
-        store("Rear velocity (mm/s)", mm(&est.rear_velocity));
-        store("IEKF roll (deg)", est.roll);
-        store("IEKF pitch (deg)", est.pitch);
-        store("Longitudinal accel (g)", est.accel_long);
-        store("Lateral accel (g)", est.accel_lat);
-        store("IEKF heading (deg)", est.heading);
-        store("Heading uncertainty (deg)", est.heading_sigma);
-        store("IEKF course (deg)", est.course);
-        store("IEKF slip (deg)", est.slip);
-        store("Slip uncertainty (deg)", est.slip_sigma);
-        store("IEKF steer (deg)", est.steer);
-        store("Steer uncertainty (deg)", est.steer_sigma);
-        store("Steer needed (deg)", est.steer_needed);
-        store("Understeer (deg)", est.understeer);
-        true
-    }
-
-    /// Gives the estimator builtins (`attitude`, `wheel_travel`, …) the bike's
-    /// calibration, or takes it away with `None`. Estimator outputs already
-    /// computed with a different calibration are dropped, so the next
-    /// evaluation runs the estimator again.
-    pub fn set_bike_calibration(&self, calibration: Option<crate::calibration::bike::CalibrationFit>) {
-        let mut current = self.calibration.write().unwrap();
-        if *current == calibration {
-            return;
-        }
-        *current = calibration;
-        let mut derived = self.derived.write().unwrap();
-        derived.retain(|key, _| !matches!(key, DerivedKey::Math(id) if Self::ESTIMATOR_CHANNELS.contains(&id.as_str())));
     }
 
     /// Metadata for one channel by id, **including** derived (math /
@@ -850,11 +743,9 @@ impl SessionHandle {
         &self.synthesized_ids
     }
 
-    /// Insert or replace a math-channel result by name (upsert). Takes `&self`
-    /// via interior mutability so the Dart resolver can write back resolved
-    /// dependency channels between `eval_math` calls (spec §6). Fixed-rate
-    /// (no per-sample times); `sample_rate_hz` 0.0 denotes a scalar-as-channel.
-    pub fn store_math(&self, channel_id: &str, sample_rate_hz: f64, samples: Vec<f64>) {
+    /// [`Self::store_math_with_times`] on a uniform time axis.
+    #[cfg(test)]
+    fn store_math(&self, channel_id: &str, sample_rate_hz: f64, samples: Vec<f64>) {
         let ch = Channel::from_f64(channel_id, sample_rate_hz, samples);
         self.derived
             .write()
@@ -862,17 +753,9 @@ impl SessionHandle {
             .insert(DerivedKey::Math(channel_id.to_string()), ch);
     }
 
-    /// Insert or replace a math-channel result by name (upsert), like
-    /// [`Self::store_math`], but with the caller's own `t_us` (µs since the
-    /// session's first sample) rather than a synthesized `i / rate` ramp — so
-    /// a derived math channel keeps its source's real per-sample time (C1 §8
-    /// item 5, L3-R11). `source_kind` is always `"synthesized"` in practice
-    /// (the only caller is [`crate::math::resolve::resolve_dependencies`]);
-    /// taking it as a parameter rather than hardcoding it, unlike
-    /// [`Channel::from_f64`], is deliberate — `crate::store::parquet`'s
-    /// `source_kind == "synthesized"` exclusion is exactly how a derived
-    /// channel avoids leaking into `data.parquet`, so an accidental wrong
-    /// value here is a real bug, not a style choice.
+    /// Insert or replace a derived channel by name. `t_us` is each sample's
+    /// time, µs since the session's first sample. Its source kind is
+    /// `"synthesized"`, which keeps it out of `data.parquet`.
     pub fn store_math_with_times(
         &self,
         channel_id: &str,
@@ -1260,20 +1143,6 @@ fn epoch_to_time_one_extrapolated(samples: &[f64], rate: f64, target: f64) -> f6
 }
 
 impl crate::math::eval::ChannelLookup for SessionHandle {
-    fn estimator_channel(&self, channel_id: &str) -> Option<crate::math::eval::LookupChannel> {
-        if Self::SOLVER_CHANNELS.contains(&channel_id) {
-            // Read, never computed: present only where the ride was solved.
-            return self.lookup(channel_id);
-        }
-        if !Self::ESTIMATOR_CHANNELS.contains(&channel_id) {
-            return None;
-        }
-        if !self.run_estimator_once() {
-            return None;
-        }
-        self.lookup(channel_id)
-    }
-
     fn lookup(&self, name: &str) -> Option<crate::math::eval::LookupChannel> {
         // Base + synthesized channels win over the math store (with_channel
         // checks session.channels first). The evaluator needs the whole array.
@@ -2323,133 +2192,6 @@ mod tests {
         assert_eq!(event_times, Some(vec![0.0, 1.5, 3.2]));
         assert_eq!(fixed_times, None);
         assert_eq!(absent_times, None);
-    }
-
-    /// A level, stationary session in `.idl0` channel form: 2 s of IMU0 at
-    /// 800 Hz reading +1 g on Z with no rotation.
-    fn level_parked_handle() -> SessionHandle {
-        let n = 1600;
-        let g = crate::estimate::attitude::G_MPS2;
-        let zeros = vec![0.0; n];
-        SessionHandle::from_channels(
-            SessionMetaInput {
-                session_id: String::new(),
-                device_id: None,
-                timestamp_utc_ms: 0,
-                config_checksum: None,
-            },
-            vec![
-                input_channel("IMU0_AccelX", 800.0, zeros.clone()),
-                input_channel("IMU0_AccelY", 800.0, zeros.clone()),
-                input_channel("IMU0_AccelZ", 800.0, vec![g; n]),
-                input_channel("IMU0_GyroX", 800.0, zeros.clone()),
-                input_channel("IMU0_GyroY", 800.0, zeros.clone()),
-                input_channel("IMU0_GyroZ", 800.0, zeros),
-            ],
-        )
-    }
-
-    #[test]
-    fn estimator_channel_caches_every_output_on_first_call() {
-        // Arrange
-        use crate::math::eval::ChannelLookup;
-        let h = level_parked_handle();
-
-        // Act — ask for one channel.
-        let roll = h.estimator_channel("IEKF roll (deg)");
-
-        // Assert — all of them are now resident, so the run happened once and
-        // populated the whole set rather than one channel at a time.
-        assert!(roll.is_some(), "roll channel missing");
-        for id in SessionHandle::ESTIMATOR_CHANNELS {
-            assert!(
-                h.channel_meta(id).is_some(),
-                "{id} not cached after the estimator ran"
-            );
-        }
-    }
-
-    #[test]
-    fn estimator_channel_every_builtin_selector_is_served() {
-        // Arrange — each selector the estimator builtins accept, by the id it
-        // reads. A stored output the handle does not serve reads as "the
-        // estimator could not run" in a workbook.
-        use crate::math::eval::ChannelLookup;
-        let h = level_parked_handle();
-        let selectors = [
-            ("wheel_velocity", "front"),
-            ("wheel_velocity", "rear"),
-            ("body_accel", "long"),
-            ("body_accel", "lat"),
-            ("attitude", "roll"),
-            ("attitude", "pitch"),
-            ("attitude", "heading"),
-            ("attitude", "heading_sigma"),
-            ("attitude", "course"),
-            ("attitude", "slip"),
-            ("attitude", "slip_sigma"),
-            ("attitude", "steer_sigma"),
-            ("attitude", "steer_needed"),
-            ("attitude", "understeer"),
-        ];
-
-        // Act
-        let missing: Vec<&str> = selectors
-            .iter()
-            .map(|(name, arg)| crate::math::eval::estimator_channel_id(name, arg).unwrap())
-            .filter(|id| h.estimator_channel(id).is_none())
-            .collect();
-
-        // Assert
-        assert!(missing.is_empty(), "not served: {missing:?}");
-    }
-
-    #[test]
-    fn estimator_channel_solver_channel_not_solved_none_and_the_filter_never_runs() {
-        // Arrange
-        use crate::math::eval::ChannelLookup;
-        let h = level_parked_handle();
-
-        // Act
-        let travel = h.estimator_channel("Front travel (mm)");
-
-        // Assert — absent, and asking did not run the old filter.
-        assert!(travel.is_none());
-        assert!(h.channel_meta("IEKF roll (deg)").is_none(), "the IEKF ran for a solver channel");
-    }
-
-    #[test]
-    fn estimator_channel_solver_channel_stored_by_the_library_is_served() {
-        // Arrange
-        use crate::math::eval::ChannelLookup;
-        let h = level_parked_handle();
-        h.store_math_with_times("Steer (deg)", 100.0, vec![1.0, 2.0], vec![0, 10_000]);
-
-        // Act
-        let steer = h.estimator_channel("Steer (deg)");
-
-        // Assert
-        assert_eq!(steer.map(|c| c.samples.to_vec()), Some(vec![1.0, 2.0]));
-    }
-
-    #[test]
-    fn estimator_channel_returns_none_for_a_session_without_imu0() {
-        // Arrange
-        use crate::math::eval::ChannelLookup;
-        let h = handle_with(vec![input_channel("GPS_SpeedKmh", 1.0, vec![0.0; 10])]);
-
-        // Act + Assert — no IMU0 means the estimator cannot run.
-        assert!(h.estimator_channel("IEKF roll (deg)").is_none());
-    }
-
-    #[test]
-    fn estimator_channel_ignores_names_it_does_not_own() {
-        // Arrange
-        use crate::math::eval::ChannelLookup;
-        let h = level_parked_handle();
-
-        // Act + Assert — a base channel is not an estimator output.
-        assert!(h.estimator_channel("IMU0_AccelZ").is_none());
     }
 
 }

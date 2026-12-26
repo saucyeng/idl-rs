@@ -336,9 +336,9 @@ mod tests {
         let inputs = vec![("IMU0_AccelX".to_string(), ih)];
 
         // Act
-        let p1 = write_derived_parquet(&root, "s1", "iekf_suspension_attitude", &inputs, &config, &outputs, 0).unwrap();
+        let p1 = write_derived_parquet(&root, "s1", "physics", &inputs, &config, &outputs, 0).unwrap();
         let mtime1 = std::fs::metadata(&p1).unwrap().modified().unwrap();
-        let p2 = write_derived_parquet(&root, "s1", "iekf_suspension_attitude", &inputs, &config, &outputs, 999).unwrap();
+        let p2 = write_derived_parquet(&root, "s1", "physics", &inputs, &config, &outputs, 999).unwrap();
         let mtime2 = std::fs::metadata(&p2).unwrap().modified().unwrap();
 
         // Assert — same path (content-addressed), file untouched by the
@@ -366,13 +366,13 @@ mod tests {
 
         // Act
         let path =
-            write_derived_parquet(&root, "s1", "iekf_suspension_attitude", &inputs, &config, &outputs, 1234).unwrap();
+            write_derived_parquet(&root, "s1", "physics", &inputs, &config, &outputs, 1234).unwrap();
         let kv = read_file_metadata(&path);
 
         // Assert — all five keys C1 §5 requires "Always" survive the write,
         // not just the last one set (the bug: a per-key
         // `set_key_value_metadata` loop replaces rather than merges).
-        assert_eq!(kv.get("derived_kind").map(String::as_str), Some("iekf_suspension_attitude"));
+        assert_eq!(kv.get("derived_kind").map(String::as_str), Some("physics"));
         let expected_inputs = format!(r#"[{{"channel_id":"IMU0_AccelX","column_hash":"{}"}}]"#, hex(&ih));
         assert_eq!(kv.get("inputs"), Some(&expected_inputs));
         assert_eq!(kv.get("config_json").map(String::as_str), Some(r#"{"gain":1.5}"#));
@@ -400,7 +400,7 @@ mod tests {
         let inputs = vec![("IMU0_GyroY".to_string(), hb), ("IMU0_AccelX".to_string(), ha)];
 
         // Act
-        let path = write_derived_parquet(&root, "s2", "iekf_suspension_attitude", &inputs, &config, &outputs, 0).unwrap();
+        let path = write_derived_parquet(&root, "s2", "physics", &inputs, &config, &outputs, 0).unwrap();
         let kv = read_file_metadata(&path);
         let written_inputs = kv.get("inputs").cloned().unwrap();
 

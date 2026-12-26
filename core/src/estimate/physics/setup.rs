@@ -4,7 +4,7 @@
 
 use super::bike::{Bike, Rear};
 use super::fourbar::{fourbar, FourBarError};
-use super::la::{quat_to_mat, V3};
+use super::la::{exp, quat_to_mat, V3};
 use crate::calibration::bike::CalibrationFit;
 use crate::calibration::linkage::{Linkage, PhysicsFit};
 
@@ -56,12 +56,15 @@ pub fn bike(cal: &CalibrationFit, linkage: Option<&Linkage>, fit: Option<&Physic
         Some(l) => Rear::FourBar(fourbar(&l.points_m, rear_travel_m).map_err(SetupError::Linkage)?),
         None => Rear::Generic { axis: up.cross(fwd).unit(), pivot: r2.scale(0.6), rot_per_m: 0.25, dir: up },
     };
+    // the fork pod was fitted with the bars wherever they were held; the steering zero turns its
+    // mount to where they are straight
+    let straight = exp(axis.scale(cal.steer_zero_deg.unwrap_or(0.0).to_radians()));
     let mut b = Bike {
         up,
         fwd,
         steer_axis: axis,
         steer_point: r1 + lat.scale(STEER_OFFSET_M),
-        fork_mount: quat_to_mat(fork.mount),
+        fork_mount: straight * quat_to_mat(fork.mount),
         fork_lever: r1,
         bend_len: BEND_LEN_M,
         bush_overlap: BUSH_OVERLAP_M,
@@ -92,4 +95,40 @@ pub fn with_geometry(b: &Bike<f64>, g: &Geometry) -> Bike<f64> {
     out.bend_len = g[3];
     out.link_scale = g[4];
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::calibration::bike::{ImuFit, BIKE_CALIBRATION_VERSION};
+    use crate::estimate::physics::bike::{NL, PSI};
+
+    #[test]
+    fn bike_with_a_steering_zero_reads_bars_that_were_at_that_angle_as_straight() {
+        // Arrange: the fork pod read 6 deg to the right with the bars straight
+        let pod = |imu_index, lever_m| ImuFit { imu_index, mount: [0.8, 0.6, 0.0, 0.0], lever_m, rate_residual_rad_s: None, up_disagreement_deg: 0.0 };
+        let cal = CalibrationFit {
+            version: BIKE_CALIBRATION_VERSION,
+            up: [0.0, 0.0, 1.0],
+            forward: Some([1.0, 0.0, 0.0]),
+            forward_from: None,
+            forward_trim_deg: None,
+            steer_axis: Some([-0.4, 0.0, 0.9]),
+            steer_zero_deg: None,
+            wheelbase_m: None,
+            imu0_gyro_bias_rad_s: [0.0; 3],
+            imus: vec![pod(1, [0.8, 0.0, -0.2]), pod(2, [-0.4, 0.0, -0.3])],
+        };
+        let mut turned = [0.0; NL];
+        turned[PSI] = -6f64.to_radians();
+        let before = bike(&cal, None, None, 0.16).unwrap().front_pose(&turned).0;
+
+        // Act
+        let after = bike(&cal.with_steer_zero(-6.0), None, None, 0.16).unwrap().front_pose(&[0.0; NL]).0;
+
+        // Assert
+        for (a, b) in after.0.iter().flatten().zip(before.0.iter().flatten()) {
+            assert!((a - b).abs() < 1e-12, "{after:?} vs {before:?}");
+        }
+    }
 }

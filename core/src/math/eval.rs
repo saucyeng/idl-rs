@@ -40,15 +40,6 @@ pub trait ChannelLookup {
     /// the most samples — used to synthesize a time base when no explicit
     /// `Time` channel is in scope. Default `None` (callers fall back to an
     /// empty 10 Hz base). `SessionHandle` overrides this (Task A11).
-    /// Resolve a channel produced by the offline suspension/attitude estimator
-    /// by its canonical stored name. Implementations that can drive the
-    /// estimator run it **once** and cache every output; the rest return
-    /// `None`. Default `None` — test doubles and non-session lookups have no
-    /// estimator. `SessionHandle` overrides this.
-    fn estimator_channel(&self, _channel_id: &str) -> Option<LookupChannel> {
-        None
-    }
-
     fn best_time_base_dims(&self) -> Option<(usize, f64)> {
         None
     }
@@ -142,12 +133,6 @@ impl ChannelLookup for MemoLookup<'_> {
 
     fn best_time_base_dims(&self) -> Option<(usize, f64)> {
         self.inner.best_time_base_dims()
-    }
-
-    // Not memoized: the inner lookup already caches the estimator's outputs in
-    // the session's derived store, so a second call is a store read either way.
-    fn estimator_channel(&self, channel_id: &str) -> Option<LookupChannel> {
-        self.inner.estimator_channel(channel_id)
     }
 
     fn lookup_cell(&self, name: &str) -> Option<f64> {
@@ -509,10 +494,8 @@ pub fn eval_with(
                 channel_id: Some(name.clone()),
                 t_us: ch.t_us,
                 // Every channel reachable through a `[Name]` lookup is on the
-                // time axis: session channels are recorded against `t_us`, and
-                // `resolve_dependencies` refuses to store a lap-shaped math
-                // definition into the handle precisely so a `[lap]` value can
-                // never re-enter evaluation wearing a time axis.
+                // time axis: session and solver channels are both recorded
+                // against `t_us`.
                 axis: ValueAxis::Time,
             }))
         }
@@ -1089,8 +1072,10 @@ pub(super) fn require_string<'a>(v: &'a Value, ctx: &str) -> Result<&'a str, Mat
     }
 }
 
-/// Map an estimator-backed function call onto its canonical stored channel
-/// name. Errors list the accepted arguments so a typo says what to type.
+/// The functions that read the physics solver's channels ([`estimator_channel_id`]).
+pub const SOLVER_FUNCTIONS: [&str; 4] = ["wheel_travel", "wheel_velocity", "attitude", "body_accel"];
+
+/// The physics solver's channel a function call reads. Errors list the accepted arguments so a typo says what to type.
 pub(crate) fn estimator_channel_id(name: &str, arg: &str) -> Result<&'static str, MathEvalError> {
     let expected = match name {
         "wheel_travel" | "wheel_velocity" => "\"front\" or \"rear\"",
@@ -1102,19 +1087,19 @@ pub(crate) fn estimator_channel_id(name: &str, arg: &str) -> Result<&'static str
         ("wheel_travel", "rear") => Ok("Rear travel (mm)"),
         ("wheel_velocity", "front") => Ok("Front velocity (mm/s)"),
         ("wheel_velocity", "rear") => Ok("Rear velocity (mm/s)"),
-        ("attitude", "roll") => Ok("IEKF roll (deg)"),
-        ("attitude", "pitch") => Ok("IEKF pitch (deg)"),
-        ("attitude", "heading") => Ok("IEKF heading (deg)"),
+        ("attitude", "roll") => Ok("Roll (deg)"),
+        ("attitude", "pitch") => Ok("Pitch (deg)"),
+        ("attitude", "heading") => Ok("Heading (deg)"),
         ("attitude", "heading_sigma") => Ok("Heading uncertainty (deg)"),
-        ("attitude", "course") => Ok("IEKF course (deg)"),
-        ("attitude", "slip") => Ok("IEKF slip (deg)"),
+        ("attitude", "course") => Ok("Course (deg)"),
+        ("attitude", "slip") => Ok("Slip (deg)"),
         ("attitude", "slip_sigma") => Ok("Slip uncertainty (deg)"),
         ("attitude", "steer") => Ok("Steer (deg)"),
         ("attitude", "steer_sigma") => Ok("Steer uncertainty (deg)"),
         ("attitude", "steer_needed") => Ok("Steer needed (deg)"),
         ("attitude", "understeer") => Ok("Understeer (deg)"),
-        ("body_accel", "long") => Ok("Longitudinal accel (g)"),
-        ("body_accel", "lat") => Ok("Lateral accel (g)"),
+        ("body_accel", "long") => Ok("Long accel (g)"),
+        ("body_accel", "lat") => Ok("Lat accel (g)"),
         _ => Err(err(
             MathEvalErrorKind::Runtime,
             format!("{name}: unknown argument \"{arg}\"; expected {expected}"),
@@ -1659,19 +1644,6 @@ pub(super) fn reject_any_kwargs(name: &str, kwargs: &Kwargs) -> Result<(), MathE
         ));
     }
     Ok(())
-}
-
-/// [`call_function_with`] against idl-rs's own builtins, for the tests that
-/// call one builtin directly.
-#[cfg(test)]
-fn call_function(
-    name: &str,
-    args: Vec<Value>,
-    kwargs: &Kwargs,
-    lookup: &dyn ChannelLookup,
-    lap_ctx: &MathLapContext,
-) -> Result<Value, MathEvalError> {
-    call_function_with(Registry::shared(), name, args, kwargs, lookup, lap_ctx)
 }
 
 /// Function-call dispatch: `registry`'s builtin of that name, or a typed
@@ -3408,115 +3380,56 @@ mod tests {
         assert_eq!(err.kind, crate::math::MathEvalErrorKind::NoLapContext);
     }
 
-    /// A lookup with no estimator — exercises the default trait method.
-    struct NoEstimator;
-    impl ChannelLookup for NoEstimator {
-        fn lookup(&self, _name: &str) -> Option<LookupChannel> {
-            None
-        }
-    }
-
-    /// A lookup that pretends the estimator ran, returning a 1-sample value for
-    /// any canonical estimator name so the dispatch can be tested without
-    /// running a filter.
-    struct FakeEstimator;
-    impl ChannelLookup for FakeEstimator {
-        fn lookup(&self, _name: &str) -> Option<LookupChannel> {
-            None
-        }
-        fn estimator_channel(&self, channel_id: &str) -> Option<LookupChannel> {
-            Some(LookupChannel {
-                samples: std::sync::Arc::from(vec![channel_id.len() as f64].as_slice()),
-                sample_rate_hz: 800.0,
-                t_us: synthetic_t_us(1, 800.0),
-            })
-        }
+    /// Evaluates `src` against a ride holding `channels`, one sample each.
+    fn eval_solved(src: &str, channels: &[&str]) -> Result<Value, MathEvalError> {
+        let held: Vec<_> = channels.iter().map(|&c| (c, vec![7.0], 800.0)).collect();
+        eval_expr(src, &lookup(&held))
     }
 
     #[test]
-    fn attitude_roll_resolves_through_the_estimator_hook() {
-        // Arrange + Act
-        let v = call_function(
-            "attitude",
-            vec![Value::Str("roll".into())],
-            &Kwargs::new(),
-            &FakeEstimator,
-            &MathLapContext::empty(),
-        )
-        .unwrap();
+    fn estimator_functions_read_the_solvers_channels() {
+        for (src, channel) in [
+            ("attitude(\"roll\")", "Roll (deg)"),
+            ("attitude(\"understeer\")", "Understeer (deg)"),
+            ("body_accel(\"lat\")", "Lat accel (g)"),
+            ("wheel_travel(\"front\")", "Front travel (mm)"),
+            ("wheel_velocity(\"rear\")", "Rear velocity (mm/s)"),
+        ] {
+            // Act
+            let v = eval_solved(src, &[channel]);
 
-        // Assert — "IEKF roll (deg)" is 15 chars, so the fake returns [15.0].
-        match v {
-            Value::Channel(c) => {
-                assert_eq!(c.samples.as_ref(), &[15.0]);
-                assert_eq!(c.sample_rate_hz, 800.0);
-            }
-            other => panic!("{other:?}"),
+            // Assert
+            assert_eq!(channel_samples(v.unwrap()), [7.0], "{src}");
         }
-    }
-
-    #[test]
-    fn body_accel_lat_resolves_through_the_estimator_hook() {
-        // Arrange + Act
-        let v = call_function(
-            "body_accel",
-            vec![Value::Str("lat".into())],
-            &Kwargs::new(),
-            &FakeEstimator,
-            &MathLapContext::empty(),
-        );
-
-        // Assert
-        assert!(v.is_ok(), "{v:?}");
-    }
-
-    #[test]
-    fn wheel_travel_front_resolves_through_the_estimator_hook() {
-        // Arrange + Act
-        let v = call_function(
-            "wheel_travel",
-            vec![Value::Str("front".into())],
-            &Kwargs::new(),
-            &FakeEstimator,
-            &MathLapContext::empty(),
-        );
-
-        // Assert
-        assert!(v.is_ok(), "{v:?}");
     }
 
     #[test]
     fn unknown_estimator_argument_names_the_accepted_values() {
-        // Arrange + Act
-        let e = call_function(
-            "attitude",
-            vec![Value::Str("yaw".into())],
-            &Kwargs::new(),
-            &FakeEstimator,
-            &MathLapContext::empty(),
-        )
-        .unwrap_err();
+        // Act
+        let e = eval_solved("attitude(\"yaw\")", &[]).unwrap_err();
 
-        // Assert — yaw is deliberately not emitted, so the error must say so
-        // rather than failing obscurely.
-        assert!(e.message.contains("roll"), "{}", e.message);
-        assert!(e.message.contains("pitch"), "{}", e.message);
+        // Assert
+        assert!(e.message.contains("roll") && e.message.contains("pitch"), "{}", e.message);
     }
 
     #[test]
-    fn estimator_function_without_an_estimator_reports_why() {
-        // Arrange + Act
-        let e = call_function(
-            "attitude",
-            vec![Value::Str("roll".into())],
-            &Kwargs::new(),
-            &NoEstimator,
-            &MathLapContext::empty(),
-        )
-        .unwrap_err();
+    fn estimator_function_on_a_ride_not_solved_says_to_solve_it() {
+        // Act
+        let e = eval_solved("attitude(\"roll\")", &[]).unwrap_err();
 
         // Assert
-        assert!(e.message.contains("IMU0"), "{}", e.message);
+        assert_eq!(e.kind, MathEvalErrorKind::NotSolved);
+        assert!(e.message.contains("idl-rs session estimate-physics"), "{}", e.message);
+    }
+
+    #[test]
+    fn estimator_function_on_a_solve_without_that_output_says_what_it_needs() {
+        // Act
+        let e = eval_solved("attitude(\"roll\")", &["Front travel (mm)"]).unwrap_err();
+
+        // Assert
+        assert_eq!(e.kind, MathEvalErrorKind::NotSolved);
+        assert!(e.message.contains("GPS"), "{}", e.message);
     }
 
     #[test]
@@ -3727,22 +3640,6 @@ mod tests {
         // Assert
         assert_eq!(default.len(), 4, "the 110 ms edge is dropped at the default fraction");
         assert_eq!(strict.len(), 5, "10 ms is not under 5 % of 90 ms, so it is kept");
-    }
-
-    #[test]
-    fn memo_lookup_forwards_the_estimator_hook_to_its_inner_lookup() {
-        // Arrange — MemoLookup wraps the real lookup on the production path.
-        // `estimator_channel` is a defaulted trait method, so a wrapper that
-        // forgets to forward it silently returns None and every estimator-backed
-        // channel reads as "the estimator could not run". Regression: that is
-        // exactly what happened on first contact with a real session.
-        let memo = MemoLookup::new(&FakeEstimator);
-
-        // Act
-        let got = memo.estimator_channel("IEKF roll (deg)");
-
-        // Assert
-        assert!(got.is_some(), "MemoLookup swallowed estimator_channel");
     }
 
     // ---- L3 Task 5: per-sample t_us propagation (C1 §8 item 5, L3-R12) ----

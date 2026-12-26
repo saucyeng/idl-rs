@@ -1,11 +1,8 @@
 //! Table model: a grid of cells whose formulas reference other cells and
 //! row-windowed channels. Serialized model only; values are computed by
 //! [`crate::table::eval`].
-//!
-//! The model types derive `serde::{Serialize, Deserialize}` with camelCase keys
-//! so the `TableModel` is the **portable artifact** — the CLI / Python / WASM
-//! read it straight from the `.idl0wb` (the keys match the Dart `toJson`), not
-//! merely an FRB mirror. See design §9a.
+//! The serde form (camelCase keys) is the fence body of a workbook's `table`
+//! cell.
 
 /// A column. `name` (when set) is the `{name}` / `{name[]}` reference target;
 /// `template` is a formula applied to every cell in the column that has no own

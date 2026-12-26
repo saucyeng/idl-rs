@@ -74,7 +74,6 @@ pub fn estimate_physics(ctx: &Ctx, m: &ArgMatches) -> Result<VerbOutput, CliErro
             _ => return Err(CliError::usage("--from-ms and --to-ms go together, with --to-ms after --from-ms".to_string())),
         },
         fit_whole_session: false,
-        nav: crate::verbs::switch(m, "nav"),
         forces: crate::verbs::switch(m, "forces"),
         param_overrides: match opt_text(m, "params") {
             Some(t) => parse_params(&t)?,

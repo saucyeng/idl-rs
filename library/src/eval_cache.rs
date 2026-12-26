@@ -260,6 +260,7 @@ fn kind_name(kind: MathEvalErrorKind) -> &'static str {
         MathEvalErrorKind::Type => "type",
         MathEvalErrorKind::DivisionByZero => "division_by_zero",
         MathEvalErrorKind::NoLapContext => "no_lap_context",
+        MathEvalErrorKind::NotSolved => "not_solved",
         MathEvalErrorKind::NotImplemented => "not_implemented",
         MathEvalErrorKind::Runtime => "runtime",
     }
@@ -275,6 +276,7 @@ fn kind_from_name(name: &str) -> Option<MathEvalErrorKind> {
         "type" => MathEvalErrorKind::Type,
         "division_by_zero" => MathEvalErrorKind::DivisionByZero,
         "no_lap_context" => MathEvalErrorKind::NoLapContext,
+        "not_solved" => MathEvalErrorKind::NotSolved,
         "not_implemented" => MathEvalErrorKind::NotImplemented,
         "runtime" => MathEvalErrorKind::Runtime,
         _ => return None,

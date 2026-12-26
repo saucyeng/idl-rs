@@ -30,7 +30,6 @@
 
 use nalgebra::{DMatrix, DVector, Matrix3, SMatrix, SVector, UnitQuaternion, Vector3};
 
-use crate::estimate::noise::ImuNoise;
 
 /// Version of the model this record was produced by (§6). Bump it whenever a
 /// change to the maths would give a different answer for the same input; a
@@ -39,6 +38,20 @@ pub const MODEL_VERSION: u32 = 1;
 
 /// Standard gravity, m/s².
 pub const GRAVITY_M_S2: f64 = 9.80665;
+
+/// Per-axis IMU noise from an Allan-variance characterisation. Each is a random-walk
+/// coefficient `N`: the variance accumulated over time `t` is `N^2 t`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ImuNoise {
+    /// Angle random walk (gyro white noise), rad/√s.
+    pub gyro_arw: f64,
+    /// Velocity random walk (accelerometer white noise), (m/s)/√s.
+    pub accel_vrw: f64,
+    /// Gyro bias random walk, (rad/s)/√s.
+    pub gyro_bias_rw: f64,
+    /// Accelerometer bias random walk, (m/s²)/√s.
+    pub accel_bias_rw: f64,
+}
 
 // ── §3 excitation gates ─────────────────────────────────────────────────
 

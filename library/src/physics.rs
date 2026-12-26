@@ -15,10 +15,12 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use idl_rs::calibration::bike::BikeCalibration;
 use idl_rs::calibration::linkage::{PhysicsFit, PHYSICS_FIT_VERSION};
 use idl_rs::estimate::physics::objective::NG;
-use idl_rs::estimate::physics::pipeline::{ride_between, still_bias_centre, PipelineError, Ride};
+use idl_rs::estimate::physics::pipeline::{ride_between, still_bias_centre, PipelineError};
 pub use idl_rs::estimate::physics::run::SolveProgress;
+use idl_rs::estimate::physics::riding::{straight_line_trims, Chassis, SolvedRiding, StraightLineTrims};
 use idl_rs::estimate::physics::run::{bike_geometry, fit_bike, fitted_bike, outputs, solve_ride_with, Config, PHYSICS_ESTIMATOR_VERSION};
 use idl_rs::estimate::physics::setup::{bike, SetupError};
 use idl_rs::estimate::physics::solve::SolveError;
@@ -28,6 +30,7 @@ use idl_rs::store::session_json::{effective_start_ms, read_session_json};
 
 use crate::bikelog::{calibration_for_session, is_valid_id, read_bike_file, save_calibration};
 use crate::derived::{derived_input_hash, write_derived_parquet, DerivedOutput};
+use crate::estimated::{load_segments, merge_segments};
 
 /// What a run may do.
 #[derive(Debug, Clone, Default)]
@@ -48,9 +51,6 @@ pub struct PhysicsOptions {
     /// With `span_ms`, a bike fit (when one is needed) still picks its
     /// windows from the whole session; only the solve is cut to the span.
     pub fit_whole_session: bool,
-    /// Estimate attitude and velocity too (the `Physics roll (deg)`... channels;
-    /// spec one-model). Off while it is checked against the IEKF.
-    pub nav: bool,
     /// Run the force model too (spec force-model F1: tyre loads, suspension forces, the
     /// rider's wrench; the dampers and the rider identified on a few windows first). Needs
     /// the bike's linkage with its shock eyes, masses and pressures.
@@ -151,7 +151,7 @@ pub(crate) fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
 
-/// The GPS channels navigation reads (`estimate::run::gps_samples_from_lookup`).
+/// The GPS channels navigation reads (`estimate::input`).
 const GPS_CHANNELS: [&str; 4] = ["GPS_SpeedKmh", "GPS_Heading", "GPS_FixQuality", "GPS_Altitude"];
 
 const IMU_CHANNELS: [&str; 18] = [
@@ -160,7 +160,7 @@ const IMU_CHANNELS: [&str; 18] = [
     "IMU2_AccelX", "IMU2_AccelY", "IMU2_AccelZ", "IMU2_GyroX", "IMU2_GyroY", "IMU2_GyroZ",
 ];
 
-fn summary(r: &Ride, values: &[f64], air: &[bool]) -> TravelSummary {
+fn summary(values: &[f64], air: &[bool]) -> TravelSummary {
     let mut v: Vec<f64> = values.iter().cloned().filter(|x| x.is_finite()).collect();
     let mut a: Vec<f64> = values.iter().zip(air).filter(|(x, &m)| m && x.is_finite()).map(|(x, _)| *x).collect();
     let pct = |v: &mut Vec<f64>, p: f64| {
@@ -170,7 +170,6 @@ fn summary(r: &Ride, values: &[f64], air: &[bool]) -> TravelSummary {
         v.sort_by(|a, b| a.partial_cmp(b).unwrap());
         v[((v.len() - 1) as f64 * p).round() as usize]
     };
-    let _ = r;
     TravelSummary { p01: pct(&mut v, 0.01), median: pct(&mut v, 0.5), p99: pct(&mut v, 0.99), airborne_median: pct(&mut a, 0.5) }
 }
 
@@ -197,7 +196,7 @@ pub fn estimate_physics_with(
     }
     let handle = open_session_lazy(&dir).map_err(|e| err(PhysicsErrorKind::Io, e.to_string()))?;
     let start_ms = effective_start_ms(&doc, handle.metadata().timestamp_utc_ms);
-    let (cal, _after) = calibration_for_session(data_root, &doc, start_ms)
+    let (mut cal, _after) = calibration_for_session(data_root, &doc, start_ms)
         .ok_or_else(|| err(PhysicsErrorKind::NotCalibrated, format!("{} has no calibration", doc.bike_id)))?;
     let file = read_bike_file(data_root, &doc.bike_id).map_err(|e| err(PhysicsErrorKind::NotFound, e.to_string()))?;
     let linkage = file.linkage.as_ref();
@@ -263,10 +262,9 @@ pub fn estimate_physics_with(
     };
     // the inputs' column hashes (C1 §5) now, then drop the session: its decoded
     // channels would otherwise sit in memory through every solve
-    let gps_inputs: &[&str] = if opts.nav { &GPS_CHANNELS } else { &[] };
     let inputs: Vec<(String, [u8; 32])> = IMU_CHANNELS
         .iter()
-        .chain(gps_inputs)
+        .chain(&GPS_CHANNELS)
         .filter_map(|&name| handle.lookup(name).map(|c| (name.to_string(), derived_input_hash(name, &c.t_us, &c.samples))))
         .collect();
     // IDL_PHYSICS_LAPS (prototyping): solve only the session's laps, its descents; a lap number
@@ -295,7 +293,6 @@ pub fn estimate_physics_with(
     if let Some(t) = opts.threads {
         cfg.threads = t.max(1);
     }
-    cfg.nav = opts.nav;
     cfg.only_us = only_us;
     // the helmet camera (force model F2): its accelerometer and gyro on the grid, each clip
     // turned into the frame pod's axes
@@ -367,7 +364,7 @@ pub fn estimate_physics_with(
             let mut saved = cal.clone();
             saved.physics = Some(fit.clone());
             saved.updated_at_ms = now_ms().max(cal.updated_at_ms + 1);
-            save_calibration(data_root, &doc.bike_id, &saved).map_err(|e| err(PhysicsErrorKind::Io, e.to_string()))?;
+            cal = save_calibration(data_root, &doc.bike_id, &saved).map_err(|e| err(PhysicsErrorKind::Io, e.to_string()))?;
         }
         (fitted_bike(&base, &rep), Some(fit))
     };
@@ -425,12 +422,12 @@ pub fn estimate_physics_with(
     if progress.is_some_and(|p| p.cancel.load(std::sync::atomic::Ordering::Relaxed)) {
         return Err(err(PhysicsErrorKind::Cancelled, format!("{session_id}: solve cancelled")));
     }
-    let outs = outputs(&sol);
+    let outs = outputs(&sol, &Chassis::new(&bk, cal.fit.wheelbase_m));
     let rear_travel_m: Vec<f64> = outs[1].2.iter().map(|v| v / 1000.0).collect();
     let solved = sol.q.iter().filter(|q| q[0].is_finite()).count();
-    let travel = [summary(&r, &outs[0].2, &sol.air), summary(&r, &outs[1].2, &sol.air)];
+    let travel = [summary(&outs[0].2, &sol.air), summary(&outs[1].2, &sol.air)];
     let force_ids: Vec<&str> = idl_rs::estimate::physics::run::FORCE_CHANNELS.iter().map(|c| c.0).collect();
-    let force_summary = outs.iter().filter(|o| force_ids.contains(&o.0.as_str())).map(|o| (o.0.clone(), summary(&r, &o.2, &sol.air))).collect();
+    let force_summary = outs.iter().filter(|o| force_ids.contains(&o.0.as_str())).map(|o| (o.0.clone(), summary(&o.2, &sol.air))).collect();
     let geometry = bike_geometry(&bk);
     let output = if opts.dry_run {
         None
@@ -438,11 +435,11 @@ pub fn estimate_physics_with(
         let config = serde_json::json!({
             "estimator_version": PHYSICS_ESTIMATOR_VERSION,
             "calibration_id": cal.calibration_id,
+            "calibration_updated_at_ms": cal.updated_at_ms,
             "geometry": geometry,
             "travel_m": [front, rear],
             "linkage_updated_at_ms": linkage.map(|l| l.updated_at_ms),
             "air_anchor": cfg.air_anchor,
-            "nav": cfg.nav,
             "forces": cfg.forces.is_some(),
             "param_overrides": opts.param_overrides,
             "window_s": cfg.window_s,
@@ -472,4 +469,66 @@ pub fn estimate_physics_with(
         force_summary,
         seconds: t0.elapsed().as_secs_f64(),
     })
+}
+
+/// What `session_id`'s straight-line riding says is left to correct in `calibration`, read from
+/// the solves made with it as it stands now.
+///
+/// # Errors
+///
+/// [`PhysicsErrorKind::Unusable`] when no such solve has GPS.
+pub fn ride_trims(data_root: &Path, session_id: &str, calibration: &BikeCalibration) -> Result<StraightLineTrims, PhysicsError> {
+    let (mut solves, _) = load_segments(data_root, session_id);
+    solves.retain(|s| s.config["calibration_id"] == calibration.calibration_id && s.config["calibration_updated_at_ms"] == calibration.updated_at_ms);
+    let merged = merge_segments(&solves);
+    let read = |name: &str| merged.iter().find(|c| c.name == name);
+    let (Some(heading), Some(slip), Some(speed), Some(steer)) = (read("Heading (deg)"), read("Slip (deg)"), read("Speed (m/s)"), read("Steer (deg)")) else {
+        return Err(err(
+            PhysicsErrorKind::Unusable,
+            format!("{session_id} has no solve with GPS made with calibration {} as it is now: run `idl-rs session estimate-physics {session_id}` first", calibration.calibration_id),
+        ));
+    };
+    Ok(straight_line_trims(&SolvedRiding { heading_deg: &heading.values, slip_deg: &slip.values, speed_mps: &speed.values, steer_deg: &steer.values, dt: 1.0 / heading.rate_hz }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use idl_rs::calibration::bike::{CalibrationFit, SourceWindow, BIKE_CALIBRATION_VERSION};
+
+    #[test]
+    fn ride_trims_reads_only_solves_made_with_the_calibration_as_it_is_now() {
+        // Arrange: 40 s going straight at 8 m/s, solved with the calibration's version 1
+        let root = std::env::temp_dir().join(format!("idl-trims-{}", uuid::Uuid::new_v4()));
+        let still = SourceWindow { session_id: "still".into(), from_s: 1.0, to_s: None };
+        let fit = CalibrationFit {
+            version: BIKE_CALIBRATION_VERSION,
+            up: [0.0, 0.0, 1.0],
+            forward: Some([1.0, 0.0, 0.0]),
+            forward_from: None,
+            forward_trim_deg: None,
+            steer_axis: None,
+            steer_zero_deg: None,
+            wheelbase_m: None,
+            imu0_gyro_bias_rad_s: [0.0; 3],
+            imus: Vec::new(),
+        };
+        let mut cal = BikeCalibration { calibration_id: "cal".into(), captured_at_ms: 0, updated_at_ms: 1, deleted: false, note: String::new(), still, rigid: None, fork_rigid: None, steer: None, forward_ride: None, fit, physics: None };
+        let outs: Vec<DerivedOutput> = [("Physics heading (deg)", 90.0), ("Physics slip (deg)", 3.0), ("Physics speed (m/s)", 8.0), ("Physics steer (deg)", -2.0)]
+            .iter()
+            .map(|&(id, x)| DerivedOutput { channel_id: id.into(), t_us: (0..4000).map(|i| i * 10_000).collect(), values: vec![x; 4000], nominal_rate_hz: 100.0, unit: String::new() })
+            .collect();
+        let config = serde_json::json!({ "calibration_id": "cal", "calibration_updated_at_ms": 1 });
+        write_derived_parquet(&root, "ride", "physics", &[], &config, &outs, 5).unwrap();
+
+        // Act
+        let current = ride_trims(&root, "ride", &cal);
+        cal.updated_at_ms = 2;
+        let changed = ride_trims(&root, "ride", &cal);
+
+        // Assert
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(current.unwrap(), StraightLineTrims { forward_deg: Some(3.0), steer_zero_deg: Some(-2.0) });
+        assert!(changed.unwrap_err().message.contains("estimate-physics"));
+    }
 }
