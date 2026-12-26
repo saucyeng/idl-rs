@@ -131,14 +131,14 @@ const MAX_CONCURRENCY_RETRY_ATTEMPTS: u32 = 3;
 /// `bytes`/`based_on_hash` are the first attempt, exactly as for
 /// [`write_atomic`]. On a `RenameConflict`, this re-reads `target`'s current
 /// on-disk content and calls `rederive(current_bytes)` to get the next
-/// attempt's bytes — `rederive` is where a caller supplies the file-class-
-/// specific "re-run" logic C4 §4 describes: workbooks re-run the per-cell
-/// merge against `current_bytes` as the peer edit; every other file class
-/// (`session.json`, `data.parquet`, `derived/*.parquet`, `tracks/*.idl0t`, the
-/// catalog rebuild swap) re-applies the caller's intended change on top of
-/// `current_bytes` instead of the stale base. This primitive is itself
-/// file-class-agnostic; it only owns the attempt count, the re-read, and the
-/// bounded loop.
+/// attempt's bytes — `rederive` is where a caller supplies the
+/// file-class-specific "re-run" logic C4 §4 describes: workbooks re-run the
+/// per-cell merge against `current_bytes` as the peer edit; every other file
+/// class (`session.json`, `data.parquet`, `derived/*.parquet`,
+/// `tracks/*.idl0t`, the catalog rebuild swap) re-applies the caller's
+/// intended change on top of `current_bytes` instead of the stale base. This
+/// primitive is itself file-class-agnostic; it only owns the attempt count,
+/// the re-read, and the bounded loop.
 ///
 /// After 3 attempts still conflict, returns the last attempt's
 /// `AtomicWriteErrorKind::RenameConflict` rather than retrying forever. A

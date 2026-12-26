@@ -3,7 +3,7 @@
 //! Walks the raw IMU_SAMPLE timestamps (independent of reconciliation) and, on the
 //! nominal grid (`period = 1_000_000 / ODR`), reports received samples, true drops
 //! (forward gaps), drop rate, out-of-order backsteps, and the absolute-vs-counted
-//! span drift that the per-step reconciler used to accumulate.
+//! span drift a per-step reconciler would accumulate.
 //!
 //!   cargo run -q --example drop_report -- <session.idl0> [more.idl0 ...]
 //!

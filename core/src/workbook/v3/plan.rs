@@ -32,9 +32,8 @@ use super::{find_inline_exprs, CellKindToken, MathCellDef, WorkbookDoc};
 /// Bytes one `f64` sample occupies.
 const F64_BYTES: u64 = 8;
 
-/// The `(numerator, denominator)` safety margin on an estimate, 5/4: the
-/// spec's `E = (I + F + T) × 1.25` (§4.2.B), the same margin
-/// `idl1-bridge`'s decode reservations carry.
+/// The `(numerator, denominator)` safety margin on an estimate, 5/4: `E = (I +
+/// F + T) × 1.25`, the same margin `idl1-bridge`'s decode reservations carry.
 pub const ESTIMATE_MARGIN: (u64, u64) = (5, 4);
 
 /// Bytes the session cache holds per stored sample beyond the raw value
@@ -330,7 +329,7 @@ impl MemoryEstimate {
         self.inputs_bytes.saturating_add(self.step_peak_bytes)
     }
 
-    /// [`Self::total_bytes`] with [`ESTIMATE_MARGIN`] applied: the spec's `E`.
+    /// [`Self::total_bytes`] with [`ESTIMATE_MARGIN`] applied, i.e. `E`.
     pub fn with_margin(&self) -> u64 {
         let (num, den) = ESTIMATE_MARGIN;
         self.total_bytes().saturating_mul(num) / den

@@ -44,9 +44,9 @@ fn inert_ranges(prose: &str) -> Vec<Range<usize>> {
 /// `pulldown-cmark` reports as inline code or a code block. A brace-depth
 /// counter tracks nesting past the opening `${`, honouring `'…'`/`"…"`/`` `…`
 /// `` string literals (with `\`-escapes) so a `}` inside a JS string does not
-/// close the span early (G8.9) — unlike a naive `{`/`}` counter. Nested `${…}`
-/// inside a template literal is out of scope: the scanner tracks `{`/`}` depth
-/// only, never a literal `${` once already inside a span.
+/// close the span early. Nested `${…}` inside a template literal is out of
+/// scope: the scanner tracks `{`/`}` depth only, never a literal `${` once
+/// already inside a span.
 pub fn find_inline_exprs(prose: &str) -> Vec<InlineExpr> {
     let inert = inert_ranges(prose);
     let is_inert = |pos: usize| inert.iter().any(|r| r.contains(&pos));

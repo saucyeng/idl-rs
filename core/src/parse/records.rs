@@ -1,10 +1,9 @@
-//! Shared record-parsing helpers used by the v2 and v3 parsers.
+//! Record-parsing helpers of the `.idl0` parser.
 //!
-//! The GPS_FIX record
-//! parser (identical wire format across v2/v3), the registry-entry readers,
-//! typed-value reader, channel-name canonicalization, rate resolution, and the
-//! small `_TimeOrigin` / `_GpsAnchor` state holders. Channel sample collection
-//! uses an insertion-ordered accumulator so channels come out in first-seen order.
+//! The GPS_FIX record parser, the registry-entry readers, typed-value reader,
+//! channel-name canonicalization, rate resolution, and the small time-origin and
+//! GPS-anchor state holders. Channel sample collection uses an insertion-ordered
+//! accumulator so channels come out in first-seen order.
 
 use std::collections::HashMap;
 
@@ -260,7 +259,7 @@ pub fn read_registry_entry_v3(reader: &mut ByteReader) -> Result<ChannelRegistry
     })
 }
 
-/// Parses a GPS_FIX (0x02) record — identical wire format in v2 and v3.
+/// Parses a GPS_FIX (0x02) record.
 ///
 /// Emits the eight GPS channels, with lat/lon/alt/heading baked to physical units at
 /// parse time and no metadata scale/offset. Optionally seeds the `anchor` from the
@@ -463,7 +462,7 @@ pub fn rebuild_i16(
 
 /// Builds the grid-slot [`GapSpan`] list for one IMU from its leading pad, drop
 /// list, occupied length, and the grid length `target_len`. Shared across the
-/// IMU's six axes. With `target_len == occupied` — what the plan passes — there
+/// IMU's six axes. With `target_len == occupied` (what the plan passes) there
 /// is no trailing span, because there is no trailing pad to mark.
 pub fn build_spans(
     leading: usize,
@@ -642,7 +641,7 @@ impl ImuGridPlan {
     /// gap ([`slot_times_from_corrected`], C1 §3.1/§3.5 invariant 4 — a
     /// sample's time is never `i / nominal_rate_hz`). `t_recorded_us` is dense
     /// and equals the **raw, pre-correction** device stamp at every kept slot
-    /// (C1 §3.2— it is not a second copy of `t_us`), and is **unspecified at
+    /// (C1 §3.2 — it is not a second copy of `t_us`), and is **unspecified at
     /// every slot inside `gaps`** (callers must consult `gaps`, never infer
     /// nullness from content — see this module's doc for the reasoning). Every
     /// non-IMU channel passes through with `t_us`/`t_recorded_us` empty and an

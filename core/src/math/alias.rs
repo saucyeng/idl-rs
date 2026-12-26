@@ -43,13 +43,11 @@ pub struct NameMigration {
     pub kind: MigrationKind,
 }
 
-/// The full retired-name table (C2 §3.8's "Retired names" list, hand
-/// transcribed here — see [`crate::math::catalog`]'s module doc for why this
-/// codebase transcribes rather than derives its function metadata). Consulted
-/// by every migration door named in the plan: in-memory evaluation of a
-/// `version: 3` document, [`migrate_expression`]/[`migrate_document`], and a
-/// `version: 4` document's [`crate::math::error::MathEvalErrorKind::UnknownFunction`]
-/// message for a name that appears here.
+/// The full retired-name table (C2 §3.8). Consulted by every migration door:
+/// in-memory evaluation of a `version: 3` document,
+/// [`migrate_expression`]/[`migrate_document`], and a `version: 4` document's
+/// [`crate::math::error::MathEvalErrorKind::UnknownFunction`] message for a name that
+/// appears here.
 pub fn math_name_migrations() -> &'static [NameMigration] {
     use MigrationKind::{Rename, Rewrite};
     &[
@@ -77,11 +75,9 @@ pub fn math_name_migrations() -> &'static [NameMigration] {
         // `cumtrapz` is `cumulative_trapezoid`'s permanent second spelling —
         // `integrate` migrates to the long form.
         NameMigration { old: "integrate", new: "cumulative_trapezoid", kind: Rename },
-        // With no complex type in the language, `hilbert` was never going to
-        // return scipy's analytic signal — it returns an envelope, so the
-        // scipy name was a false friend before a single line of it existed.
-        // Both names are `NotImplemented`, so this rename costs zero
-        // migration: rename what has no users before it has users.
+        // With no complex type in the language, `hilbert` could never return
+        // scipy's analytic signal: it returns an envelope. Both names are
+        // `NotImplemented`.
         NameMigration { old: "hilbert", new: "envelope", kind: Rename },
     ]
 }
@@ -155,8 +151,8 @@ pub fn migrate_expression(src: &str) -> (String, Vec<AppliedRename>) {
 /// ')', replacement text)`, or `None` when the call's argument list isn't the
 /// shape this rewrite expects (see [`migrate_expression`]'s fallback).
 fn rewrite_call_args(src: &str, ident_end: usize, old: &str, new: &str) -> Option<(usize, String)> {
-    // Only `fft`'s 2-positional-argument shape exists today; a future
-    // second `Rewrite` entry would need its own arm here.
+    // Only `fft`'s 2-positional-argument shape exists; another `Rewrite` entry
+    // would need its own arm here.
     if old != "fft" {
         return None;
     }

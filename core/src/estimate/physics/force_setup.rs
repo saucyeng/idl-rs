@@ -1,7 +1,7 @@
 //! The force model of a real bike: masses, springs and tyres from the bike's parameters (at
 //! the ride's date: its log's running sheet on top), axles and the shock from its linkage,
-//! all in IMU0's axes. Masses are measured or estimated, never fitted (whole-bike sim spec
-//! ); every estimate here is marked.
+//! all in IMU0's axes. Masses are measured or estimated, never fitted (whole-bike sim
+//! spec); every estimate here is marked.
 
 use super::bike::{Bike, NL, S};
 use super::forces::{kin, AirChambers, Head, ForceBike, ForceModel, ForceSpec, ForceWeights, NFP, P_FORK_DAMP, P_FRICTION, P_PRESSURE, P_RIDER_C, P_RIDER_K, P_SHOCK_DAMP, P_TYRE_C};

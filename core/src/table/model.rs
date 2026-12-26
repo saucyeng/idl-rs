@@ -50,9 +50,8 @@ pub struct RowContext {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum RowSource {
-    /// The rows in [`TableModel::rows`], exactly as before this field
-    /// existed. The default and the absent value, so every landed table is
-    /// unchanged.
+    /// The rows in [`TableModel::rows`]. The default, and what an absent value
+    /// means.
     #[default]
     Authored,
     /// One row per lap of each selected window, in window order then lap
@@ -91,9 +90,8 @@ pub struct TableModel {
     pub row_source: RowSource,
     /// The id of the row `main({col[]})` compares against — C2 §4's Main row,
     /// which populates `MathLapContext::baseline_row`. `None` leaves it unset
-    /// and `main(...)` is `NaN`, exactly as before this field existed. The
-    /// literal `"fastest"` is reserved and legal only under
-    /// [`RowSource::WindowLaps`].
+    /// and `main(...)` is `NaN`. The literal `"fastest"` is reserved and legal
+    /// only under [`RowSource::WindowLaps`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub main_row_id: Option<String>,
     /// Under [`RowSource::Sessions`], the name of the one set group whose

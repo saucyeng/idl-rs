@@ -291,8 +291,8 @@ impl SessionHandle {
     }
 
     /// Builds a handle around an already-parsed [`Session`] — the read-back
-    /// path (`store::parquet::read_session_parquet`), which [`Self::
-    /// from_channels`] cannot serve without losing `source_format`,
+    /// path (`store::parquet::read_session_parquet`), which
+    /// [`Self::from_channels`] cannot serve without losing `source_format`,
     /// `blob_sha256` and every channel's `unit` (that constructor hard-codes
     /// `source_format = Gpx` and blanks the other two — a latent bug for any
     /// non-GPX session). Runs [`synthesize_base_channels`] exactly as the
@@ -1279,8 +1279,8 @@ mod tests {
         let h = SessionHandle::from_channels(meta, vec![input_channel("X", 10.0, vec![1.0, 2.0])]);
         let real_t_us = vec![0i64, 103_412];
 
-        // Act — G5.2's round-trip fix: store_math_with_times, not store_math
-        // + Channel::from_f64 (which would discard this axis).
+        // Act — store_math_with_times, not store_math + Channel::from_f64
+        // (which would discard this axis).
         h.store_math_with_times("Derived", 10.0, vec![7.0, 8.0], real_t_us.clone());
         let got = h.lookup("Derived").unwrap();
 

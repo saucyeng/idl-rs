@@ -278,10 +278,8 @@ pub fn parse_workbook(markdown: &str) -> Result<(WorkbookDoc, Vec<WorkbookError>
 /// `body` (everything after the front matter's closing `---`) always, and for
 /// the whole document when its front matter is already in canonical form.
 ///
-/// `doc.front_matter_unknown` is threaded into the rendered `FrontMatter`
-/// here, not dropped — this is the whole-document half of the fix;
-/// [`front_matter::render_front_matter`] alone only fixes the
-/// `FrontMatter`-struct half.
+/// Front-matter keys this build doesn't recognise are kept in the rendered
+/// document.
 pub fn render_workbook(doc: &WorkbookDoc) -> String {
     let fm = FrontMatter {
         id: doc.id.clone(),
@@ -352,8 +350,7 @@ mod tests_pipeline;
 mod tests {
     use super::*;
 
-    /// C2 §2.5's worked example, restated literally (copied verbatim from
-    /// the spec — already the contract's own checked example).
+    /// C2 §2.5's worked example, restated literally.
     const WORKED_EXAMPLE: &str = "---\nid: 9f3c1e2d-4b6a-4f1c-9c3d-2a7e8f9b0c1d\nname: Fork tuning\nconstants: { rider_mass_kg: 82 }\n---\n# Fork tuning \u{2014} Whistler, 2026-08-30\n\n```math id=a1b2c3d4\nfork_velocity = differentiate([fork_travel])\nfork_bottom_out = [fork_travel] > 195\n```\n\n```js id=e5f6a7b8\nPlot.plot({ marks: [Plot.lineY(channel(\"fork_velocity\"), { x: \"t\", y: \"v\" })] })\n```\n\nBottom-outs this lap: ${fork_bottom_out.v.filter(Boolean).length}\n";
 
     #[test]

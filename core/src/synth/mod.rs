@@ -1,4 +1,4 @@
-//! Synthetic `.idl0` session generator (contract C1 §9, roadmap "Firmware").
+//! Synthetic `.idl0` session generator (contract C1 §9).
 //!
 //! Simulates a rigid body carrying up to three IMUs around a closed planar
 //! loop and emits **a real schema-3 `.idl0` file** — not a `data.parquet`
@@ -44,12 +44,9 @@ use track::Loop;
 /// alters the bytes a given [`SynthConfig`] produces; the committed fixture
 /// test (§9.8) is what will tell you that you must.
 ///
-/// [`Protocol::Calibration`] did **not** bump it: the rule above is about
-/// bytes, and every configuration that could be written before this generator
-/// grew a second protocol still produces the same file down to the session
-/// UUID ([`SynthConfig::protocol`] is skipped when it is the default, so it
-/// never enters [`identity_bytes`]). Bumping would have changed the identity
-/// of every existing session for a purely additive feature.
+/// The rule above is about bytes: a new option that leaves every existing
+/// configuration's file unchanged does not bump it. [`SynthConfig::protocol`]
+/// is skipped when it is the default, so it never enters [`identity_bytes`].
 pub const SYNTH_VERSION: &str = "1.0.0";
 
 /// `schema_version` of the truth file (C1 §9.6).

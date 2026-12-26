@@ -437,7 +437,7 @@ mod tests {
     /// silent — it raises its own `ImporterWarning` naming the record index.
     /// Exercised at the warning-collection level directly (the existing
     /// 7-field fixture layout always writes a `timestamp` field, so it cannot
-    /// itself produce an undecoded/missing one ).
+    /// itself produce an undecoded/missing one).
     #[test]
     fn dropped_timestampless_record_raises_a_warning_naming_its_index() {
         // Arrange — records[1] has no timestamp; records[0] and

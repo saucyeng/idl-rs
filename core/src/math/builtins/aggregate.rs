@@ -101,8 +101,7 @@ pub(super) fn max(ctx: &Ctx, args: &[Value]) -> Result<Value, MathEvalError> {
     aggregate_or_elementwise(ctx, args, crate::math::aggregate::max, f64::max)
 }
 
-/// `median(ch)`; the 2-argument rolling median stays deferred, with the
-/// exact deferred-stub message kept for parity.
+/// `median(ch)`; the 2-argument rolling median is not implemented.
 pub(super) fn median(ctx: &Ctx, args: &[Value]) -> Result<Value, MathEvalError> {
     if args.len() == 1 {
         let (samples, s, e) = one_channel_windowed(args, "median", ctx.lap())?;

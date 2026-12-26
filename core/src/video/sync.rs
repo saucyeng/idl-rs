@@ -507,9 +507,8 @@ mod tests {
     #[test]
     fn estimate_sync_gps_clock_video_hours_after_session_is_no_overlap_error() {
         // Arrange — 129 s session; video shot ~2.9 h later (a different run
-        // from the same day). Real-footage regression from idl0: the
-        // above-range clamp saturated the anchor to the session end, so this
-        // silently passed the overlap check with a fabricated offset.
+        // from the same day). Clamping the anchor to the session end would
+        // pass the overlap check with a fabricated offset.
         let clock = clock_with_gps(1_784_118_096_000, 129);
         let inf = info(115.0, Some(1_784_128_794_000));
 
@@ -582,9 +581,7 @@ mod tests {
 
     #[test]
     fn epoch_ms_to_session_s_inside_the_span_interpolates_like_the_clamped_mapping() {
-        // Arrange — 10 Hz GPS from epoch 1000 ms. idl0 compared against its
-        // clamped twin, which idl1's SessionClock has no need of; the values
-        // that twin gives are written out instead.
+        // Arrange — 10 Hz GPS from epoch 1000 ms.
         let clock = clock_from_uniform_gps(1000, 1000.0, 100.0, 10, 10.0);
 
         // Act

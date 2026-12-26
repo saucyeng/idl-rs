@@ -167,11 +167,11 @@ fn runtime_err(msg: impl Into<String>) -> MathEvalError {
 const NO_WINDOW_GATE: (f64, f64) = (f64::INFINITY, f64::NEG_INFINITY);
 
 /// Assembles `variance_time` inputs and delegates to
-/// [`crate::variance::variance_time`]. Mirrors `_callVarianceTimeRust`.
-/// `main_t_us` is the main channel's own per-sample time (G5.7) — the
-/// result aligns to `main_samples`, so it carries that same axis forward.
-/// `main_window` is `None` when no window is selected (gating off) and
-/// `Some((start_sec, end_sec))` for a resolved window, which may be empty.
+/// [`crate::variance::variance_time`]. `main_t_us` is the main channel's own
+/// per-sample time — the result aligns to `main_samples`, so it carries that
+/// same axis forward. `main_window` is `None` when no window is selected
+/// (gating off) and `Some((start_sec, end_sec))` for a resolved window, which
+/// may be empty.
 pub fn eval_variance_time(
     main_samples: &[f64],
     main_rate: f64,
@@ -247,11 +247,11 @@ pub fn variance_time_against(
 }
 
 /// Assembles `variance_dist` inputs and delegates to
-/// [`crate::variance::variance_dist`]. Mirrors `_callVarianceDistRust`.
-/// `main_t_us` is the main channel's own per-sample time (G5.7) — the
-/// result aligns to `main_samples`, so it carries that same axis forward.
-/// `main_window` is `None` when no window is selected (gating off) and
-/// `Some((start_sec, end_sec))` for a resolved window, which may be empty.
+/// [`crate::variance::variance_dist`]. `main_t_us` is the main channel's own
+/// per-sample time — the result aligns to `main_samples`, so it carries that
+/// same axis forward. `main_window` is `None` when no window is selected
+/// (gating off) and `Some((start_sec, end_sec))` for a resolved window, which
+/// may be empty.
 pub fn eval_variance_dist(
     main_samples: &[f64],
     main_rate: f64,

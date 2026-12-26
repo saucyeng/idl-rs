@@ -716,11 +716,8 @@ fn function_unit_rule(name: &str, arg_count: usize) -> (FnUnitRule, Vec<FnUnitCh
         "transfer" => (Quotient(same(1), same(0)), no_checks),
         "transfer_phase" => (Fixed("deg"), no_checks),
         "coherence" => (Dimensionless, no_checks),
-        // Retired from `hilbert` (C2 3.8): with no complex type in the
-        // language, this was always going to return an envelope, not scipy's
-        // analytic signal — the scipy name was a false friend before a single
-        // line of it existed. `NotImplemented`, so the rename cost zero
-        // migration.
+        // Named apart from scipy's `hilbert` (C2 §3.8): it returns an
+        // envelope, not an analytic signal. `NotImplemented`.
         "envelope" => (SameAsArg(0), no_checks),
         "correlate" | "convolve" => (Product(same(0), same(1)), no_checks),
         // `resample(x, onto)` — `onto` contributes its *time axis*, never its

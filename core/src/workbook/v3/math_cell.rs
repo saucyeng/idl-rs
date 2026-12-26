@@ -106,12 +106,12 @@ fn classify_line(cell_id: &str, raw_line: &str) -> (Option<MathCellLine>, Option
 
 /// Splits a trailing `# comment` off an already-trimmed `line` (C2 §3.1's
 /// `trailing_comment`), scanning for the first `#` that is outside a
-/// double-quoted string and immediately preceded by whitespace (closes
-/// G3.3 — a `#` inside a `"low"`/`"none"` string argument must not split the
-/// line). `line` being pre-trimmed means a whole-line comment's leading `#`
-/// (no preceding whitespace at all) is never mistaken for a trailing one.
-/// Returns `(before, Some(after))` — `after` excludes the `#` itself — or
-/// `(line, None)` when no such `#` exists.
+/// double-quoted string and immediately preceded by whitespace (a `#` inside a
+/// `"low"`/`"none"` string argument must not split the line). `line` being
+/// pre-trimmed means a whole-line comment's leading `#` (no preceding
+/// whitespace at all) is never mistaken for a trailing one. Returns `(before,
+/// Some(after))` — `after` excludes the `#` itself — or `(line, None)` when no
+/// such `#` exists.
 fn split_trailing_comment(line: &str) -> (&str, Option<&str>) {
     let bytes = line.as_bytes();
     let mut in_string = false;
@@ -537,8 +537,8 @@ mod tests {
 
     #[test]
     fn const_line_constant_eq_bracket_x_def_not_misclassified_as_const_line() {
-        // Arrange — G3.2: "constant" starts with "const" but is not the
-        // `const` keyword followed by whitespace.
+        // Arrange — "constant" starts with "const" but is not the `const`
+        // keyword followed by whitespace.
 
         // Act
         let (lines, errors) = parse_math_cell_body("aaaaaaaa", "constant = [X]");
@@ -553,8 +553,8 @@ mod tests {
 
     #[test]
     fn def_line_with_a_string_argument_containing_hash_not_split_at_the_in_string_hash() {
-        // Arrange — G3.3: the '#' inside "no#ne" must not end the line early;
-        // the real trailing comment starts at the '#' after the closing `)`.
+        // Arrange — the '#' inside "no#ne" must not end the line early; the
+        // real trailing comment starts at the '#' after the closing `)`.
 
         // Act
         let (lines, errors) = parse_math_cell_body("aaaaaaaa", "x = detrend([X], \"no#ne\") # trailing comment");

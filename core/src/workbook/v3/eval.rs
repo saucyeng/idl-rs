@@ -41,9 +41,9 @@ impl std::fmt::Display for EvalCancelled {
 impl std::error::Error for EvalCancelled {}
 
 /// One `math`-cell definition's evaluated result, in `def_line` source order
-/// within its cell ([`super::MathCellDef::order`]). Exactly one of `value`/
-/// `error` is `Some` — [`resolve_workbook_defs`] always produces `Ok` xor
-/// `Err` for a def that reaches evaluation.
+/// within its cell ([`super::MathCellDef::order`]). Exactly one of
+/// `value`/`error` is `Some` — [`resolve_workbook_defs`] always produces `Ok`
+/// xor `Err` for a def that reaches evaluation.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CellDefResult {
     /// The definition's identifier (C2 §3.1) — unique document-wide.
@@ -158,9 +158,9 @@ pub fn eval_cells_planned(
         doc.defs.iter().zip(&plan.in_scope).filter(|(_, &on)| on).map(|(d, _)| d.clone()).collect();
     let mut resolved_units = super::resolve::resolve_workbook_units(&scoped, &doc.constants, lookup);
 
-    // Step 2: group structural errors by owning cell_id up front, dropping
-    // the front-matter-scoped ones (G9.1) — a single pass over `structural`
-    // rather than one pass per cell.
+    // Group structural errors by owning cell_id up front, dropping the
+    // front-matter-scoped ones — a single pass over `structural` rather than
+    // one pass per cell.
     let mut errors_by_cell: HashMap<&str, Vec<CellError>> = HashMap::new();
     for err in structural {
         if err.cell_id == "front-matter" {

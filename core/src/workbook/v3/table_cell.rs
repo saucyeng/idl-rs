@@ -65,7 +65,8 @@ mod tests {
         let from_old = parse_table_cell("aaaaaaaa", old).unwrap();
         let from_new = parse_table_cell("aaaaaaaa", new).unwrap();
 
-        // Assert — the rename fixed the name, not the numbers (C2 §4).
+        // Assert — the 1-based lap numbers are read unchanged from the old key
+        // (C2 §4).
         assert_eq!(from_old.rows[0].context, from_new.rows[0].context);
         assert_eq!(from_old.rows[0].context.as_ref().unwrap().lap_number, Some(4));
     }

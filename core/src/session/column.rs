@@ -3,8 +3,7 @@
 //! A channel's resident form is a [`RawColumn`]: integer/f32 wire values plus a
 //! `(scale, offset)` pair, or verbatim f64. Physical samples are widened on
 //! demand — `physical = (raw as f64) * scale + offset` — reproducing exactly the
-//! arithmetic the parser used to apply eagerly (v3 `raw × scale + offset`), so
-//! output is byte-identical. The display path never materializes: it reads
+//! file format's scaling. The display path never materializes: it reads
 //! decimated min/max tiles, which fold over the raw values and scale the
 //! resulting pair (see [`RawColumn::min_max`]).
 

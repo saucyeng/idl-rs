@@ -89,13 +89,12 @@ pub struct ChannelValue {
 ///
 /// A logger records two kinds of channel (C1 §4.2). A **fixed-rate** channel
 /// (an IMU axis) is a uniform grid at its rate; its `t_us` are that grid
-/// rounded to whole microseconds, so the rate is the more exact of the two
-/// and is what steps it. An **event** channel (GPS, a wheel pulse, heart-rate
-/// RR) has rate 0 and samples where they happen; only its recorded times
-/// say how far apart two samples are. Before this existed, every time-based
-/// builtin stepped by the rate alone, so on an event channel `differentiate`
-/// and `cumulative_trapezoid` returned zeros and a lap window read the whole
-/// session.
+/// rounded to whole microseconds, so the rate is the more exact of the two and
+/// is what steps it. An **event** channel (GPS, a wheel pulse, heart-rate RR)
+/// has rate 0 and samples where they happen; only its recorded times say how
+/// far apart two samples are. Stepping an event channel by its rate would make
+/// `differentiate` and `cumulative_trapezoid` return zeros and a lap window
+/// read the whole session.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Spacing<'a> {
     /// A uniform grid, Hz.

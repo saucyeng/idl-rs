@@ -295,7 +295,7 @@ pub fn member_eval_plan(plan: &SetPlan, constants: &HashMap<String, f64>, inputs
 /// `eval_plan` ([`member_eval_plan`]), and keeps only reduced results (spec
 /// §4.1): every full-rate buffer is released after its last reader, so the
 /// member's peak is the planner's, not the sum of its values. Definitions
-/// resolve exactly as in a math cell (definitions first, then channels ).
+/// resolve exactly as in a math cell (definitions first, then channels).
 ///
 /// # Errors
 /// [`EvalCancelled`] when `observer` cancels between two definitions.

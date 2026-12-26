@@ -48,8 +48,7 @@ pub struct CellDoc {
     /// the last cell in document order (C2 §2.4) — every other cell's is
     /// always `None`.
     pub prose_after: Option<String>,
-    /// The fence body's literal source text, unparsed — kind-specific
-    /// grammars (C2 §3/§4/§5) are later tasks' job.
+    /// The fence body's literal source text, unparsed.
     pub raw_fence_body: String,
     /// For a `table` cell (`kind_token == Table`), the fence body eagerly
     /// parsed as `TableModel` JSON (C2 §4) — `None` when parsing failed

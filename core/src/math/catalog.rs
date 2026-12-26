@@ -23,8 +23,8 @@ pub enum MathBuiltinStatus {
     /// The function's documented call form(s) all dispatch to real logic.
     Implemented,
     /// The function parses and validates but its match arm returns
-    /// `MathEvalErrorKind::NotImplemented` (C2 §3.3's committed-but-deferred
-    /// surface, e.g. `spectrogram`, `envelope`).
+    /// `MathEvalErrorKind::NotImplemented` (C2 §3.3's documented but
+    /// unimplemented surface, e.g. `spectrogram`, `envelope`).
     NotImplemented,
 }
 
@@ -214,8 +214,8 @@ mod tests {
             .collect();
 
         // Assert — the generated reference prints the description under the
-        // heading; a deferred function whose prose reads like a working one
-        // is exactly the false friend C2 §3.8's naming policy exists to stop.
+        // heading; an unimplemented function whose prose reads like a working
+        // one would mislead.
         assert_eq!(silent, Vec::<&str>::new());
     }
 }

@@ -155,8 +155,8 @@ struct NeutralZoneDto {
 struct GpsFixDto {
     #[serde(default)]
     timestamp_ms: i64,
-    // Despite the `_deg` name, these carry degrees x1e7, unchanged from idl0 —
-    // see `LapGateDto`'s doc comment.
+    // Despite the `_deg` name, these carry degrees x1e7 — see `LapGateDto`'s
+    // doc comment.
     latitude_deg: f64,
     longitude_deg: f64,
 }
@@ -296,16 +296,12 @@ impl From<&Track> for TrackArtifact {
 mod tests {
     use super::*;
 
-    /// A spread of physical decimal-degree values chosen to catch a
-    /// regression from `/ 1e7` to `* 1e-7` on the `.idl0t` wire boundary
+    /// A spread of physical decimal-degree values chosen to catch a regression
+    /// from `/ 1e7` to `* 1e-7` on the `.idl0t` wire boundary
     /// (`LapGateDto`/`GpsFixDto`'s doc comments explain why the two are not
-    /// interchangeable). At least `50.1163`, `-122.9574`, `89.9999999`, and
-    /// `-89.9999999` are known — verified independently, not just asserted
-    /// here — to land on a different `f64` than they started from if `*
-    /// 1e-7` is used instead of `/ 1e7`; the rest (zero, unit values, exact
-    /// ±90/±180 boundaries, an arbitrary 7-decimal-digit mid-range value)
-    /// round-trip under either operator and are included for coverage, not
-    /// as regression bait.
+    /// interchangeable). `50.1163`, `-122.9574`, `89.9999999` and
+    /// `-89.9999999` land on a different `f64` under `* 1e-7`; the rest
+    /// round-trip under either operator.
     const CASES: &[f64] = &[
         0.0,
         0.0000001,

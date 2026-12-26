@@ -103,7 +103,7 @@ pub enum SourceFormat {
     Fit,
     /// Garmin Connect/Strava-style `.gpx` track.
     Gpx,
-    /// Generic `.csv` import (low priority ).
+    /// Generic `.csv` import (low priority).
     Csv,
 }
 
@@ -209,16 +209,11 @@ pub struct Channel {
     /// to avoid; see C1 §2's `RawColumn` round-trip table).
     pub source_kind: String,
     /// Physical unit string (contract C1 §4.1's per-channel `unit` values,
-    /// e.g. `g`, `dps`, `km/h`, `deg`, `pulse`, `bar`, `bpm`). **Not
-    /// explicit in C1 §2's struct listing** — C1 §4.2 mandates a `unit`
-    /// column-metadata value on every `data.parquet` channel column
-    /// *always*, and the only place that value already exists today is the
-    /// registry's `ChannelRegistryEntry.units` (currently read at parse
-    /// time and discarded); this field carries it forward. Empty string for
+    /// e.g. `g`, `dps`, `km/h`, `deg`, `pulse`, `bar`, `bpm`). C1 §4.2
+    /// requires it on every `data.parquet` channel column. Empty string for
     /// engine-synthesized channels (`Time`: `s`, `Distance`: `m` — set
     /// explicitly, not left empty, since both have an unambiguous physical
     /// unit) and for any channel this session has no unit information for.
-    /// See this plan's Open questions.
     pub unit: String,
     /// Synthesized-sample runs from drop reconciliation, unchanged semantics
     /// from the pre-idl1 engine: empty for every channel with no drops.

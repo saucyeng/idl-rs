@@ -33,8 +33,8 @@ impl Importer for CsvImporter {
             ));
         }
         // Reject a header naming a column `t`/`Time`/`Distance` (collides with
-        // the Parquet union-axis column or a synthesized base channel — G5.4),
-        // and reject any duplicated column name (including a duplicated
+        // the Parquet union-axis column or a synthesized base channel), and
+        // reject any duplicated column name (including a duplicated
         // `t_seconds`) — two Arrow fields sharing a name.
         for &name in columns[1..].iter() {
             if name == "t" || name == "Time" || name == "Distance" {

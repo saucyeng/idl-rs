@@ -7,8 +7,8 @@
 //! The public entry point [`parse`] validates the magic bytes and schema byte
 //! and dispatches to [`v3::parse_v3`], returning a
 //! [`ParseResult`](crate::session::ParseResult) holding the parsed session plus
-//! an optional truncation warning. The retired v1 (`ESPL`) and v2 (`IDL0`
-//! schema 2) formats are no longer supported.
+//! an optional truncation warning. The v1 (`ESPL`) and v2 (`IDL0` schema 2)
+//! formats are not supported.
 
 pub mod idl1;
 pub mod idl1_timing;
@@ -35,7 +35,7 @@ use crate::session::{ParseError, ParseResult};
 /// the longest IMU's length (C1 §3.3). Both change the columns written for an
 /// `.idl0` source, so every file an earlier build wrote is stale.
 ///
-/// `0.2.0`: IMU `t_us` is each slot's recorded (burst-seam- corrected) time
+/// `0.2.0`: IMU `t_us` is each slot's recorded (burst-seam-corrected) time
 /// rather than a uniform `t0 + slot × effective_period_us` grid (C1 §3.1, §3.5
 /// invariant 4). Every `.idl0` `data.parquet` written by an earlier build
 /// carries IMU times that drift from the hardware stamps, so `library stale`

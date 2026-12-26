@@ -1,8 +1,7 @@
 //! Rigid-body IMU calibration — two bodies joined by a one-DoF steering hinge.
 //!
 //! Section numbers in this file are those of idl1-app's
-//! `docs/specs/rigid-body-calibration.md`.
-//! Section references below are to that spec. Pure maths: no I/O, no clock, no
+//! `docs/specs/rigid-body-calibration.md`. Pure maths: no I/O, no clock, no
 //! network, `nalgebra` only.
 //!
 //! # What it recovers, and what it cannot

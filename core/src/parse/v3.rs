@@ -1,8 +1,8 @@
 //! v3 (`IDL0` schema 3) parser.
 //!
-//! v3 differs from v2 only in 40-byte registry entries (explicit `scale`/
-//! `offset`) and per-channel `physical = raw × scale + offset` scaling applied
-//! to every value, including individually-registered IMU axes.
+//! A registry entry is 40 bytes with an explicit `scale`/`offset`; `physical =
+//! raw × scale + offset` applies to every value, including
+//! individually-registered IMU axes.
 
 use std::collections::HashMap;
 
@@ -204,9 +204,9 @@ pub fn parse_v3(bytes: &[u8]) -> Result<ParseResult, ParseError> {
     // Not `origin.min_us`, which is the minimum *raw* stamp: burst correction
     // re-spaces burst 0 backward at the measured period, so an IMU running
     // slower than its configured ODR has a corrected first sample earlier than
-    // its raw one, and anchoring on the raw minimum left the first corrected
-    // samples at a negative `t` — a direct breach of §3.5 invariant 1 (`t_us >=
-    // 0`), measured at about -1.3 ms on a real session.
+    // its raw one, and anchoring on the raw minimum would put the first
+    // corrected samples at a negative `t` (about -1.3 ms on a real session),
+    // breaching §3.5 invariant 1.
     let non_imu_min = gps_ts
         .iter()
         .copied()
@@ -315,12 +315,8 @@ pub fn parse_v3(bytes: &[u8]) -> Result<ParseResult, ParseError> {
 }
 
 /// Per-IMU nominal rate (Hz) after burst-seam correction: `1e6 /
-/// effective_period_us[imu_idx]`. Replaces the old single session-wide
-/// `ImuGridPlan::nominal_rate` — each IMU can now have its own corrected
-/// period, so its `nominal_rate_hz` metadata must be its own (contract C1
-/// §4.2 already treats `nominal_rate_hz` as per-channel; see this plan's
-/// Open questions for the widening this represents from the pre-idl1
-/// single-shared-rate model).
+/// effective_period_us[imu_idx]`. Each IMU has its own corrected period, so
+/// its own `nominal_rate_hz` (C1 §4.2).
 fn plan_nominal_rate_for(imu_idx: usize, effective_period_us: &[i64; 3]) -> f64 {
     1e6 / effective_period_us[imu_idx] as f64
 }

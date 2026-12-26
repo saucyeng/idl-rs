@@ -1212,12 +1212,9 @@ fn time_source(
 /// `<source>_t_recorded_us` companion — held apart from any one channel so
 /// every channel that reads through it decompresses it once.
 ///
-/// Before this type each channel decode projected its own copy of `t` and of
-/// its source's recorded axis, so six `imu0` channels decompressed the same
-/// two i64 columns six times over a 516 MB file. The column is opaque on
-/// purpose: callers (the app's `SessionCache`) hold it, size it and hand it
-/// back to [`read_channel_sharing_axes`], but never read a timestamp out of it,
-/// so no Arrow type crosses out of this crate.
+/// The column is opaque on purpose: callers (the app's `SessionCache`) hold it,
+/// size it and hand it back to [`read_channel_sharing_axes`], but never read a
+/// timestamp out of it, so no Arrow type crosses out of this crate.
 ///
 /// **Row-indexed, not sample-indexed**: the array has one entry per row of
 /// the file, nulls included, exactly as the reader yields it. That is what
@@ -2718,7 +2715,7 @@ mod tests {
     #[test]
     fn fit_t_recorded_us_is_non_null_on_the_union_of_its_channels_rows() {
         // Arrange — GPS_Latitude only samples rows 0 and 2 (t_us 0/2_000_000);
-        // HR_BPM samples all three rows (0/1_000_000/ 2_000_000). GPS_Latitude
+        // HR_BPM samples all three rows (0/1_000_000/2_000_000). GPS_Latitude
         // is registered first, so building the axis from the first channel
         // alone would leave row 1 (t = 1_000_000) null in `fit_t_recorded_us`.
         let root = temp_root();

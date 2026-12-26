@@ -38,7 +38,7 @@ pub trait ChannelLookup {
     /// `(length, sample_rate_hz)` of the highest-rate non-event channel with
     /// the most samples — used to synthesize a time base when no explicit
     /// `Time` channel is in scope. Default `None` (callers fall back to an
-    /// empty 10 Hz base). `SessionHandle` overrides this (Task A11).
+    /// empty 10 Hz base). `SessionHandle` overrides this.
     fn best_time_base_dims(&self) -> Option<(usize, f64)> {
         None
     }
@@ -147,7 +147,6 @@ impl ChannelLookup for MemoLookup<'_> {
 
 /// Overlay (reference) session data for `variance_*`. Crosses as a second
 /// handle/lookup — overlay channels are read Rust-side, never marshalled.
-/// Constructed by the bridge from the second `RustOpaque<SessionHandle>`.
 #[derive(Clone)]
 pub struct MathOverlay {
     /// Lookup over the overlay session (its channels, read Rust-side).
@@ -367,11 +366,11 @@ pub fn evaluate(
 
 /// Parses `expression` against `constants` (workbook-v3's flat constants
 /// table, C2 §3.1 — `math::parse::parse_with_constants` substitutes each
-/// `constants`-table name with its literal value before parsing) and
-/// evaluates it, returning the output buffer + rate. This is the one
-/// function that wraps the lookup in [`MemoLookup`] while still supporting
-/// constants (G6.3) — `workbook::v3::resolve::resolve_workbook_defs` calls
-/// this, never `parse_with_constants` + [`eval`] by hand.
+/// `constants`-table name with its literal value before parsing) and evaluates
+/// it, returning the output buffer + rate. This is the one function that wraps
+/// the lookup in [`MemoLookup`] while still supporting constants —
+/// `workbook::v3::resolve::resolve_workbook_defs` calls this, never
+/// `parse_with_constants` + [`eval`] by hand.
 pub fn evaluate_with_constants(
     expression: &str,
     constants: &HashMap<String, f64>,
@@ -1184,9 +1183,9 @@ pub(super) fn collect_fallible<E>(n: usize, mut f: impl FnMut(usize) -> Result<f
 
 // Like require_channel but also demands a direct-reference channel_id (variance
 // needs it to find the same-named overlay channel), plus the channel's t_us —
-// variance_time/variance_dist's result aligns to the main channel's axis
-// (G5.7). Returns (samples, rate, t_us, id). The argument must
-// be a direct channel reference.
+// variance_time/variance_dist's result aligns to the main channel's axis.
+// Returns (samples, rate, t_us, id). The argument must be a direct channel
+// reference.
 pub(super) fn require_ref_channel(v: &Value, ctx: &str) -> Result<(Arc<[f64]>, f64, Arc<[i64]>, String), MathEvalError> {
     match v {
         Value::Channel(c) => match &c.channel_id {
@@ -1208,7 +1207,6 @@ pub(super) fn require_ref_channel(v: &Value, ctx: &str) -> Result<(Arc<[f64]>, f
 
 // The designated main lap's `(start_sec, end_sec)` from the already-uniform
 // `main_lap_bounds`, or `None` when no window is selected at all (gate off).
-// Mirrors the uniform-time `_mainLapWindow`.
 //
 // `None` and `Some((s, e))` are two states that cannot be confused: a resolved
 // window is always `Some`, *including* an empty one (`s >= e`), and "no window
@@ -1319,8 +1317,8 @@ pub(super) fn describe_channel(ch: &ChannelValue) -> String {
 // `idx = ceil(bound * rate)` is the same formula for both ends because
 // "smallest i with i/rate >= start_sec" and "smallest i with i/rate >=
 // end_sec" (the first *excluded* index) are the same ceiling computation.
-// Callers resolving a whole session (`SpanDto:: Session`) must supply
-// `end_sec` one microsecond past the last sample (`idl1-bridge`'s
+// Callers resolving a whole session (`SpanDto::Session`) must supply `end_sec`
+// one microsecond past the last sample (`idl1-bridge`'s
 // `full_session_span_us`) — the last sample's own timestamp as `end_sec`
 // silently drops it, since it lands exactly on the excluded boundary.
 //
@@ -1353,12 +1351,12 @@ fn window_index_range(lap_ctx: &MathLapContext, sample_rate_hz: f64, len: usize)
 }
 
 /// Folds one delta series per overlay lap into a single series: the elementwise
-/// mean of the non-`NaN` values at each sample index. `variance_time`/
-/// `variance_dist` gate every entry to the same main-lap window, so a `NaN`
-/// usually means "outside the window" for every entry at once; a `NaN` from just
-/// one entry (e.g. its own projection missed) is excluded from the mean rather
-/// than poisoning the combined result. `NaN` only when every entry is `NaN` at
-/// that index. `series` is never empty (callers only reach this once
+/// mean of the non-`NaN` values at each sample index.
+/// `variance_time`/`variance_dist` gate every entry to the same main-lap window,
+/// so a `NaN` usually means "outside the window" for every entry at once; a `NaN`
+/// from just one entry (e.g. its own projection missed) is excluded from the mean
+/// rather than poisoning the combined result. `NaN` only when every entry is
+/// `NaN` at that index. `series` is never empty (callers only reach this once
 /// `lap_ctx.overlay` is non-empty) and every entry shares `main_samples`' length,
 /// since each came from the same main channel.
 pub(super) fn mean_across_overlays(series: &[Vec<f64>]) -> Vec<f64> {
@@ -2668,7 +2666,7 @@ mod tests {
         assert!(matches!(eval_expr("max([a], 5)", &lk).unwrap(), Value::Channel(c) if c.samples == vec![5.0, 8.0].into()));
     }
 
-    // ---- A9: clamp, if, deferred stubs ----
+    // ---- clamp, if, unimplemented functions ----
 
     #[test]
     fn clamp_limits_channel_to_range() {
@@ -3488,8 +3486,7 @@ mod tests {
     fn deglitch_pulses_max_fraction_keyword_is_accepted_and_changes_what_is_dropped() {
         // Arrange — an extra edge at 110 ms splits the 100 -> 200 ms gap (10 ms
         // against 100 ms before and 90 ms after). The reference documents
-        // `deglitch_pulses(pulses, max_fraction=0.35)`; the entry guard used to
-        // reject the keyword before the arm could read it.
+        // `deglitch_pulses(pulses, max_fraction=0.35)`.
         let lk = timed(&[("pulse", vec![0.0, 1.0, 2.0, 3.0, 4.0], 0.0, vec![0, 100_000, 110_000, 200_000, 300_000])]);
 
         // Act

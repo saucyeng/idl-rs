@@ -1,8 +1,7 @@
 //! Structural (parse-time) error model for workbook v3 — distinct from
 //! [`crate::math::MathEvalError`] (evaluation-time, per-definition failures,
-//! reused verbatim by later tasks per C2 §3.5.B). Every structural error is
-//! scoped to a cell (`cell_id`) or to the literal `"front-matter"` for a
-//! front-matter-level problem (C2 §3.5).
+//! C2 §3.5.B). Every structural error is scoped to a cell (`cell_id`) or to
+//! the literal `"front-matter"` for a front-matter-level problem (C2 §3.5).
 
 use std::fmt;
 
@@ -49,9 +48,9 @@ pub enum WorkbookErrorKind {
 /// §3.5.A `ReservedName`): the `const` keyword itself, the four universal math
 /// constants (`pi`, `tau`, `e`, `g`), the eight JS-cell host variables (C2
 /// §5.1 — `Plot`, `d3`, `Inputs`, `html`, `laps`, `session`, `constants`,
-/// `channel`), and the two engine-synthesized channel names `Time`/
-/// `Distance`. A new host variable must be added here too, or it will silently
-/// shadow rather than being refused. 15 entries, case-sensitive.
+/// `channel`), and the two engine-synthesized channel names `Time`/`Distance`.
+/// A new host variable must be added here too, or it will silently shadow
+/// rather than being refused. 15 entries, case-sensitive.
 pub const RESERVED_NAMES: [&str; 15] = [
     "const", "pi", "tau", "e", "g", "Plot", "d3", "Inputs", "html", "laps", "session", "constants", "channel", "Time",
     "Distance",

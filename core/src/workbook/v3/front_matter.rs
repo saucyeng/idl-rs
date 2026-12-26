@@ -174,14 +174,9 @@ pub struct FrontMatter {
     #[serde(default = "default_version")]
     pub version: u32,
     /// Every top-level front-matter key this contract does not itself define,
-    /// preserved verbatim across parse → render (C2 §1). Before this field
-    /// existed, [`render_front_matter`] emitted only the five typed fields
-    /// above and silently deleted everything else on save — a workbook written
-    /// by a newer build, or synced from a peer's newer engine, lost data the
-    /// moment an older build opened and re-saved it, which already broke this
-    /// section's own requirement that `_migrate_charts`/`_migrate_math` (C2
-    /// §6) and, once added, `graph` (C2 §3.7) round-trip unmodified through a
-    /// build that doesn't recognise them.
+    /// preserved verbatim across parse → render (C2 §1). Without it, an older
+    /// build that opened and re-saved a newer build's workbook would silently
+    /// delete what it doesn't recognise.
     ///
     /// `#[serde(flatten)]` merges these keys as YAML siblings of the typed
     /// fields on both sides: parsing collects whatever the five fields above

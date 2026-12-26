@@ -93,8 +93,7 @@ fn constant_value(name: &str) -> Option<(&'static str, f64)> {
 
 /// Tokenizes and parses `src` into an [`Ast`]. Rejects trailing tokens.
 /// Equivalent to `parse_with_constants(src, &HashMap::new())` — no
-/// workbook-level constants table in scope, matching every existing v2
-/// caller's behaviour unchanged.
+/// workbook-level constants table in scope.
 pub fn parse(src: &str) -> Result<Ast, MathEvalError> {
     parse_with_constants(src, &HashMap::new())
 }
@@ -521,7 +520,7 @@ mod tests {
         // `+`), so parsing reaches `parse_primary` with `=` as `cur()`.
         let err = parse("1 + = 2").unwrap_err();
 
-        // Assert — mirrors the message the tokenizer used to raise.
+        // Assert
         assert_eq!(err.kind, MathEvalErrorKind::Parse);
         assert!(err.message.contains("=="), "{}", err.message);
     }
