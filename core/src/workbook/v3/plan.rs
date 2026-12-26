@@ -1,11 +1,11 @@
-//! The evaluation planner (Phase 2).
+//! The evaluation planner.
 //!
 //! Before an evaluation runs, the planner reads the parsed document and the
 //! session's per-channel sample counts (from the Parquet footer, no data
 //! read) and works out, statically:
 //!
 //! - **the schedule** — every definition in scope, dependencies first, with
-//!   document order breaking ties (which keeps ledger R49's first-wins rule);
+//!   document order breaking ties (which keeps the first-wins rule);
 //! - **consumer counts** — how many scheduled definitions read each one, so
 //!   the resolver can drop a full-rate buffer after its last reader;
 //! - **the retain set** — the definitions whose full-rate buffers must
@@ -14,9 +14,9 @@
 //!   keeps only its metadata once its last consumer has run;
 //! - **shapes** — every definition's value as a scalar, a `[lap]` vector or
 //!   a series of known length;
-//! - **the estimate `E`** — the bytes the evaluation will hold at its peak,
-//!   by simulating the schedule with liveness release, which the app's
-//!   admission control (Phase 3) reserves before the evaluation starts.
+//! - **the estimate `E`** — the bytes the evaluation will hold at its peak, by
+//!   simulating the schedule with liveness release, which the app's admission
+//!   control reserves before the evaluation starts.
 //!
 //! Pure: no I/O. The footer counts reach it as [`PlanInputs`].
 
@@ -39,9 +39,7 @@ pub const ESTIMATE_MARGIN: (u64, u64) = (5, 4);
 
 /// Bytes the session cache holds per stored sample beyond the raw value
 /// itself, as the cache is shaped today: the channel's own `t_us` and
-/// recorded-time copies, 8 B each (spec §1.1, "18 B/s" for an `i16`
-/// channel). Evaluation-memory Phase 4 shares one `t_us` per source and drops
-/// this to about 0.
+/// recorded-time copies, 8 B each ("18 B/s" for an `i16` channel).
 pub const CACHE_AXIS_BYTES_PER_SAMPLE: u64 = 16;
 
 /// One stored channel as the planner sees it: what the footer says, nothing
@@ -173,12 +171,12 @@ impl Demand {
     }
 }
 
-/// Every name the document's non-maths consumers mention, found lexically
-/// (spec §4.2.B): each identifier in a `js` cell's body (which covers
-/// `channel("x")` and bare `x`), in a `table` cell's body, and in every
-/// `${…}` span of the prose. A conservative superset of the definitions
-/// those consumers can read, with no new wire: the app's own bind pass
-/// (`referencedDefinitionNames`) uses the same identifier rule.
+/// Every name the document's non-maths consumers mention, found lexically:
+/// each identifier in a `js` cell's body (which covers `channel("x")` and bare
+/// `x`), in a `table` cell's body, and in every `${…}` span of the prose. A
+/// conservative superset of the definitions those consumers can read, with no
+/// new wire: the app's own bind pass (`referencedDefinitionNames`) uses the
+/// same identifier rule.
 pub fn consumer_names(doc: &WorkbookDoc) -> BTreeSet<String> {
     let defined: HashSet<&str> = doc.defs.iter().map(|d| d.name.as_str()).collect();
     let mut found: BTreeSet<String> = BTreeSet::new();
@@ -304,7 +302,7 @@ impl ValueShape {
     }
 }
 
-/// The planner's memory estimate for one evaluation (spec §4.1), bytes.
+/// The planner's memory estimate for one evaluation, bytes.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct MemoryEstimate {
     /// `I`: the compact inputs the scheduled definitions read, as the
@@ -349,8 +347,8 @@ pub struct PlannedInput {
     pub bytes: u64,
 }
 
-/// A planned evaluation: the order to run it in, when each value can go,
-/// and what it costs (spec §4.2.B).
+/// A planned evaluation: the order to run it in, when each value can go, and
+/// what it costs.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EvalPlan {
     /// Indices into the definitions the plan was built from, in evaluation
@@ -482,8 +480,8 @@ fn schedule_of(deps: &[Vec<usize>], in_scope: &[bool]) -> Vec<usize> {
     schedule
 }
 
-/// The schedule's memory simulation (spec §4.1): live values, released after
-/// their last consumer unless retained, plus each step's transient.
+/// The schedule's memory simulation: live values, released after their last
+/// consumer unless retained, plus each step's transient.
 struct Simulation<'a> {
     defs: &'a [MathCellDef],
     inputs_dims: &'a PlanInputs,
@@ -922,7 +920,7 @@ mod tests {
         assert_eq!(warm, plan.estimate.step_peak_bytes * 5 / 4);
     }
 
-    // ---- the memory fixtures (Phase 2) ----
+    // ---- the memory fixtures ----
 
     use crate::math::eval::{ChannelLookup, LookupChannel, MathLapContext};
     use std::sync::Arc;
@@ -1005,11 +1003,10 @@ mod tests {
         RawSession { channels, time_base: (n0, rate) }
     }
 
-    /// The comparison workbook's full-rate cells (`c0000003`–`c0000007` of
-    /// `mx-compare-2026-09-19-vs-2026-10-24.idl1wb`), trimmed to the
-    /// definitions that work without detected laps, in their order and with
-    /// their text; `n_laps` is a constant here. A `js` cell charts `lat_g`,
-    /// `long_g`, `frame_g`, `f_bump` and `r_bump`, as the workbook's do.
+    /// A real comparison workbook's full-rate cells, trimmed to the
+    /// definitions that work without detected laps; `n_laps` is a constant
+    /// here. A `js` cell charts `lat_g`, `long_g`, `frame_g`, `f_bump` and
+    /// `r_bump`.
     fn mx_workbook() -> WorkbookDoc {
         let lines: &[(&str, &str)] = &[
             ("cl", "current_lap() + 0 * [IMU0_AccelX]"),

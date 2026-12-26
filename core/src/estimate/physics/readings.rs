@@ -1,6 +1,6 @@
 //! What each pod reads, given the latents and the chassis motion; and the
-//! exact Jacobian of those readings, per sample. A port of `pod_readings` in
-//! `ml/idlml/bike/model.py`.
+//! exact Jacobian of those readings, per sample. The reference is
+//! `pod_readings` in `ml/idlml/bike/model.py`.
 //!
 //! A pod's velocity and acceleration relative to the frame are the exact time
 //! derivatives of its pose along the latent trajectory: evaluating the pose

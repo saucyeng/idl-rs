@@ -324,12 +324,10 @@ fn materialize(v: &Value, n: usize, ctx: &str) -> Result<Vec<f64>, MathEvalError
 //
 // t_us: empty. `rotate_euler_varying` combines up to six channel operands
 // (vx/vy/vz + roll/pitch/yaw) that `broadcast_shape` unifies on rate+length
-// only, not on t_us — there is no single source axis to propagate without
-// inventing a multi-operand equality rule L3-R12 doesn't specify, so this
-// (like current_lap()/sector_number()) marks "no established axis" rather
-// than guess. A downstream binary op still inherits a real axis from
-// whichever other operand it's combined with (combine_t_us's empty-side
-// rule).
+// only, not on t_us, so there is no single source axis to propagate, and this
+// (like current_lap()/sector_number()) marks "no established axis". A
+// downstream binary op still inherits a real axis from whichever other operand
+// it's combined with (combine_t_us's empty-side rule).
 fn chan_or_scalar(samples: Vec<f64>, rate: f64) -> Value {
     if rate > 0.0 {
         Value::Channel(ChannelValue {

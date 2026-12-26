@@ -1,7 +1,5 @@
-//! Trivial CSV import (design doc D4 — low priority; §15 "CSV beyond a
-//! trivial importer" is explicitly deferred). The input shape here is
-//! minimal: a `t_seconds` column
-//! plus one column per channel, comma-separated, no quoting/escaping.
+//! Trivial CSV import: a `t_seconds` column plus one column per channel,
+//! comma-separated, no quoting/escaping.
 
 use crate::session::{Channel, Session, SourceFormat, TimestampSource};
 
@@ -58,11 +56,9 @@ impl Importer for CsvImporter {
         let mut per_channel: Vec<Vec<(f64, f64)>> = vec![Vec::new(); channel_names.len()];
         let mut min_t_seconds: Option<f64> = None;
 
-        // L2-R7(a): a CSV file is not guaranteed sorted by `t_seconds`
-        // (§15a.4: "monotonic non-decreasing is not required" for the file
-        // as a whole) — collect every row's `(t_seconds, cells)` first so
-        // `t0` can be the minimum across the whole file, not whichever row
-        // is read first.
+        // A CSV file is not guaranteed sorted by `t_seconds` — collect every
+        // row's `(t_seconds, cells)` first so `t0` can be the minimum across
+        // the whole file, not whichever row is read first.
         let mut rows: Vec<(usize, f64, Vec<&str>)> = Vec::new();
         for (row_idx, line) in lines.enumerate() {
             let cells: Vec<&str> = line.split(',').collect();
@@ -93,10 +89,9 @@ impl Importer for CsvImporter {
 
         // The per-channel duplicate/non-monotonic check below compares each
         // row to the previous one it kept — meaningful only in ascending
-        // `t_seconds` order (L2-R7(a): the file itself is not guaranteed
-        // sorted). Stable sort preserves document order among equal
-        // `t_seconds` values, so the golden fixture's already-sorted input
-        // is unaffected.
+        // `t_seconds` order (the file itself is not guaranteed sorted). Stable
+        // sort preserves document order among equal `t_seconds` values, so the
+        // golden fixture's already-sorted input is unaffected.
         rows.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
 
         let mut warnings = Vec::new();
@@ -243,7 +238,7 @@ mod tests {
     }
 
     /// thing — condition — result: rows not sorted by `t_seconds` — `t0`
-    /// anchors to the file-wide minimum, not the first row read (L2-R7(a)).
+    /// anchors to the file-wide minimum, not the first row read.
     #[test]
     fn csv_importer_out_of_order_rows_anchors_t0_to_file_wide_minimum() {
         // Arrange — row 0 has t_seconds=1.0, row 1 has t_seconds=0.0 (the

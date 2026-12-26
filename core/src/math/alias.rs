@@ -1,5 +1,4 @@
-//! The retired-builtin-name migration table and its rewriter
-//! (`runs/2026-09-08/scipy-alignment-plan.md` §3). Decision 75: an update
+//! The retired-builtin-name migration table and its rewriter. An update
 //! **migrates** workbooks, it does not break them — a name retired here keeps
 //! parsing for one revision (C2 §3.5's `version: 3` branch), is rewritten to
 //! its current spelling on save, and the change is reported rather than left
@@ -15,12 +14,11 @@
 //!
 //! The rewriter is a byte splice, not a re-serialisation: it walks `src`
 //! looking for an identifier immediately followed (ignoring whitespace) by
-//! `(`, skipping over anything inside a `'…'`/`"…"` string, a `[Channel]`
-//! name or a `{cell}` reference so those are never mistaken for a call site.
-//! Every other byte is copied through untouched — comments, spacing and the
-//! author's own formatting survive, so one rename does not turn into a
-//! whole-line reflow (which would make every migrated cell look like an
-//! unrelated edit to L11's merge).
+//! `(`, skipping over anything inside a `'…'`/`"…"` string, a `[Channel]` name
+//! or a `{cell}` reference so those are never mistaken for a call site. Every
+//! other byte is copied through untouched — comments, spacing and the author's
+//! own formatting survive, so one rename does not turn into a whole-line
+//! reflow (which the workbook merge would see as an unrelated edit).
 
 /// Whether a table entry is a same-arguments rename, or a rewrite to a call
 /// with different arguments (reserved for a future entry like `fft`'s split;
@@ -55,10 +53,8 @@ pub struct NameMigration {
 pub fn math_name_migrations() -> &'static [NameMigration] {
     use MigrationKind::{Rename, Rewrite};
     &[
-        // `variance_time`/`variance_dist` never compute a variance (σ²) —
-        // they compute a lap's delta against an overlay lap (R143's worst
-        // false friend in the catalog: "variance" has one meaning in every
-        // statistics library a model has read).
+        // `variance_time`/`variance_dist` never compute a variance (σ²) — they
+        // compute a lap's delta against an overlay lap.
         NameMigration { old: "variance_time", new: "lap_delta_time", kind: Rename },
         NameMigration { old: "variance_dist", new: "lap_delta_dist", kind: Rename },
         // `fft(ch, window)` was one un-normalised windowed magnitude spectrum,
@@ -72,20 +68,14 @@ pub fn math_name_migrations() -> &'static [NameMigration] {
         // `fft` retired in favour of; `unknown_function_error`'s message
         // additionally names `welch`.
         NameMigration { old: "fft", new: "periodogram", kind: Rewrite },
-        // `numpy.angle` is complex phase, not the angle between two vectors
-        // — a false friend (R143/R151 item 4).
+        // `numpy.angle` is complex phase, not the angle between two vectors.
         NameMigration { old: "angle", new: "angle_between", kind: Rename },
-        // The cosmetic four (task 10) — gratuitous renames, no behaviour
-        // change; `where`'s scalar-`cond` widening is additive, not a
-        // migration concern (an existing call's `cond` was always a
-        // channel).
+        // Renames with no behaviour change.
         NameMigration { old: "p", new: "percentile", kind: Rename },
         NameMigration { old: "clamp", new: "clip", kind: Rename },
         NameMigration { old: "if", new: "where", kind: Rename },
         // `cumtrapz` is `cumulative_trapezoid`'s permanent second spelling —
-        // `integrate` migrates to the long form; a document already spelling
-        // it `cumtrapz` would need no migration in the first place, since that
-        // name didn't exist before this lane.
+        // `integrate` migrates to the long form.
         NameMigration { old: "integrate", new: "cumulative_trapezoid", kind: Rename },
         // With no complex type in the language, `hilbert` was never going to
         // return scipy's analytic signal — it returns an envelope, so the
@@ -109,14 +99,13 @@ pub struct AppliedRename {
 }
 
 /// Rewrites every retired builtin call in `src` to its current spelling,
-/// leaving every other byte untouched (see the module doc's "byte splice,
-/// not a re-serialisation"). A [`MigrationKind::Rename`] entry only ever
-/// touches the identifier itself; a [`MigrationKind::Rewrite`] entry (only
-/// `fft`, task 6) replaces the whole call — identifier *and* argument list —
-/// with [`rewrite_call_args`]'s reshaped text, still leaving every byte
-/// outside that one call site untouched. Idempotent: running this on
-/// already-current source finds nothing and returns `(src.to_string(),
-/// vec![])`.
+/// leaving every other byte untouched (see the module doc's "byte splice, not
+/// a re-serialisation"). A [`MigrationKind::Rename`] entry only ever touches
+/// the identifier itself; a [`MigrationKind::Rewrite`] entry (only `fft`)
+/// replaces the whole call — identifier *and* argument list — with
+/// [`rewrite_call_args`]'s reshaped text, still leaving every byte outside
+/// that one call site untouched. Idempotent: running this on already-current
+/// source finds nothing and returns `(src.to_string(), vec![])`.
 pub fn migrate_expression(src: &str) -> (String, Vec<AppliedRename>) {
     let table = math_name_migrations();
     let mut out = String::with_capacity(src.len());
@@ -350,11 +339,10 @@ pub struct DocumentRename {
 /// returns `(markdown.to_string(), vec![])`. Idempotent: running this twice
 /// reports nothing the second time (C2 §3.7).
 ///
-/// This is the "save" side of R151 item 9 — the door that actually changes
-/// the bytes on disk. The "open" side (a passive, read-only notice) and the
-/// merge-time normalisation (§3.4 of the plan) both need only
-/// [`migrate_body`]'s renames, never this function's version bump or its
-/// front-matter rewrite.
+/// This is the "save" side of a migration — the door that actually changes the
+/// bytes on disk. The "open" side (a passive, read-only notice) and the
+/// merge-time normalisation both need only [`migrate_body`]'s renames, never
+/// this function's version bump or its front-matter rewrite.
 pub fn migrate_document(markdown: &str) -> (String, Vec<DocumentRename>) {
     let Ok((front_matter, body)) = crate::workbook::v3::front_matter::parse_front_matter(markdown) else {
         return (markdown.to_string(), Vec::new());
@@ -406,11 +394,11 @@ fn bump_version_to_4(front_matter_block: &str) -> String {
 }
 
 /// One cell's kind dispatched to the matching rewriter — [`migrate_body`]'s
-/// per-cell primitive, exposed standalone for the merge-time normalisation
-/// (plan §3.4), which already holds parsed [`crate::workbook::v3::CellDoc`]
-/// values (`kind_token`/`id`/`raw_fence_body`) rather than a raw markdown
-/// document to re-scan. `js` cells are returned unchanged (textual rewriting
-/// of arbitrary JS is out of scope).
+/// per-cell primitive, exposed standalone for the merge-time normalisation,
+/// which already holds parsed [`crate::workbook::v3::CellDoc`] values
+/// (`kind_token`/`id`/`raw_fence_body`) rather than a raw markdown document to
+/// re-scan. `js` cells are returned unchanged (textual rewriting of arbitrary
+/// JS is out of scope).
 pub fn migrate_cell_body(
     kind: crate::workbook::v3::CellKindToken,
     cell_id: &str,
@@ -609,11 +597,7 @@ mod tests {
 
     #[test]
     fn migrate_expression_does_not_touch_a_string_argument_that_matches_a_retired_call_name() {
-        // Arrange — `mean` is not itself a retired name (unlike the outer
-        // call in the original version of this test, `p`, which task 10
-        // retired to `percentile` and would otherwise be rewritten too,
-        // defeating the point of this test).
-        // Act
+        // Arrange — `mean` is not itself a retired name. Act
         let (out, applied) = migrate_expression("mean([X], \"variance_time\")");
 
         // Assert

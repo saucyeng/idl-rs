@@ -1,8 +1,8 @@
-//! Springs and sag (whole-bike sim spec §9, stride 3): the shock's stroke
-//! and leverage through the rear wheel's travel, air springs with negative
-//! chambers for the shock and the fork, the static load on each wheel from
-//! the centre of mass, the sag those give, and the spring's unknowns fitted
-//! to sag measured on the bike.
+//! Springs and sag (whole-bike sim spec §9): the shock's stroke and leverage
+//! through the rear wheel's travel, air springs with negative chambers for the
+//! shock and the fork, the static load on each wheel from the centre of mass,
+//! the sag those give, and the spring's unknowns fitted to sag measured on the
+//! bike.
 //!
 //! The gas force is the pressure difference across the air piston times
 //! its area, isothermal for a slow (static) compression and adiabatic for a

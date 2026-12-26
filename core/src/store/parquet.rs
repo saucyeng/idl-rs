@@ -84,11 +84,9 @@ fn union_t_axis(session: &Session) -> Vec<i64> {
 /// sample's index on the union axis `t`.
 ///
 /// Both `t` (sorted and deduplicated) and a well-formed `c_t_us` (C1 §3.5
-/// invariant 1) ascend, so this is one merge walk rather than a binary
-/// search per sample, and it never materialises the per-sample row-index
-/// vector the previous version built — 8 B/sample, which at session scale
-/// is a bigger allocation than the samples themselves (ruling R203.3
-/// counts it).
+/// invariant 1) ascend, so this is one merge walk rather than a binary search
+/// per sample. A per-sample row-index vector would cost 8 B/sample, more than
+/// the samples themselves.
 ///
 /// Samples are visited in the channel's own order and a row may be visited
 /// more than once (a channel with repeated timestamps); what that means is
@@ -220,10 +218,10 @@ fn new_validity(n_rows: usize) -> BooleanBufferBuilder {
 /// sampled, null elsewhere.
 ///
 /// Merged across every channel of the source, not just the first: FIT/GPX/CSV
-/// channels of one `source_kind` do not necessarily share a `t_us` the way
-/// idl0's single-FIFO-per-source channels do, so a row only a later channel
-/// covers must not read back null. First channel to fill a row wins (C1 §3.2);
-/// a later one never overwrites it.
+/// channels of one `source_kind` do not necessarily share a `t_us` the way an
+/// `.idl0` source's channels do, so a row only a later channel covers must not
+/// read back null. First channel to fill a row wins (C1 §3.2); a later one
+/// never overwrites it.
 fn recorded_us_array(
     session: &Session,
     source_kind: &str,
@@ -337,16 +335,11 @@ fn file_metadata(session: &Session, importer_version: &str) -> Vec<(String, Stri
     kv
 }
 
-/// Writes `session` to `<data_root>/sessions/<session_id>/data.parquet`
-/// (path per contract C4 §2) via the atomic-write primitive. Excludes
-/// engine-synthesized channels (`Time`, `Distance` — never columns per C1
-/// §2's table), identified by `source_kind == "synthesized"`, **not** by
-/// `RawColumn` variant — Task 4 changes `Time`'s in-memory representation
-/// to `RawColumn::F64` (C1 §3.5 invariant 4), so a `RawColumn`-variant
-/// filter would silently stop excluding `Time`, violating C1 §4.1.
-/// `source_kind: "synthesized"` is set on both `Time` and `Distance` by
-/// `session::synthesis` and is stable regardless of either channel's
-/// underlying `RawColumn` representation.
+/// Writes `session` to `<data_root>/sessions/<session_id>/data.parquet` (C4
+/// §2) via the atomic-write primitive. Excludes engine-synthesized channels
+/// (`Time`, `Distance` — never columns per C1 §2's table), identified by
+/// `source_kind == "synthesized"`, **not** by `RawColumn` variant: `Time` is a
+/// `RawColumn::F64` like any real channel.
 pub fn write_session_parquet(
     data_root: &Path,
     session: &Session,
@@ -378,14 +371,13 @@ pub fn write_session_parquet_replacing(
     // time below, so nothing here may hold sample data.
     let mut fields = vec![Field::new("t", DataType::Int64, false)];
 
-    // <source>_t_recorded_us columns — one per distinct source_kind among
-    // real (non-synthesized) channels. L2-R10: a source's channels do not
-    // all share one `t_us` (a FIT import's per-field channels each only
-    // sample the records that carried that field, C1 §4.1), so the column
-    // is built from the union of every channel of that source_kind, not
-    // just the first one encountered — otherwise a row only a later
-    // channel covers would wrongly read back null on `<source>_t_recorded_us`
-    // despite `t` having a real row there.
+    // <source>_t_recorded_us columns — one per distinct source_kind among real
+    // (non-synthesized) channels. A source's channels do not all share one
+    // `t_us` (a FIT import's per-field channels each only sample the records
+    // that carried that field, C1 §4.1), so the column is built from the union
+    // of every channel of that source_kind, not just the first one encountered
+    // — otherwise a row only a later channel covers would wrongly read back
+    // null on `<source>_t_recorded_us` despite `t` having a real row there.
     let mut seen_sources: Vec<&str> = Vec::new();
     for c in &session.channels {
         if c.source_kind == "synthesized" {
@@ -443,16 +435,14 @@ pub fn write_session_parquet_replacing(
         .build();
 
     // One column at a time. The high-level `ArrowWriter` takes a whole
-    // `RecordBatch`, which means every channel's Arrow array resident at once
-    // — a third full-session-sized structure alongside the parsed `Session`
-    // and the output buffer, and the shape of the out-of-memory incident this
-    // ruling answers. Instead the file is opened through `ArrowWriter` (so the
-    // footer, the Arrow schema metadata and every writer property stay exactly
-    // what the high-level path would have written) and immediately lowered to
-    // its serialized writer, whose per-column writers accept one column at a
-    // time. Each channel's Arrow array is built, encoded into every row
-    // group's column writer, and dropped before the next channel is built, so
-    // peak Arrow residency is one channel rather than all of them.
+    // `RecordBatch`, which means every channel's Arrow array resident at once:
+    // a third full-session-sized structure alongside the parsed `Session` and
+    // the output buffer, enough to run out of memory. Instead the file is
+    // opened through `ArrowWriter` (so the footer, the Arrow schema metadata
+    // and every writer property stay the same) and lowered to its serialized
+    // writer, whose per-column writers accept one column at a time. Each
+    // channel's Arrow array is built, encoded into every row group's column
+    // writer, and dropped before the next is built.
     //
     // Row groups are cut at exactly `ROW_GROUP_SIZE` rows with a remainder
     // last, which is what `ArrowWriter::write` itself does when
@@ -1048,9 +1038,7 @@ fn column_sample_count(row_groups: &[parquet::file::metadata::RowGroupMetaData],
 /// requested channels, not with the session.
 ///
 /// **`t` is not implied.** A caller that gathers samples needs it and names
-/// it; a caller decoding one axis column on its own (ruling R232.1's shared
-/// axis) must not pay for it, and an unconditional `t` would have made the
-/// whole shared-axis read pointless.
+/// it; a caller decoding one axis column on its own must not pay for it.
 fn read_projected_batch(session_dir: &Path, wanted: &[&str]) -> Result<RecordBatch, ParquetStoreError> {
     read_projected_batch_with_progress(session_dir, wanted, &mut |_, _| {})
 }
@@ -1305,11 +1293,8 @@ pub fn recorded_axis_column(source_kind: &str) -> String {
 ///
 /// **One pass over the file, whatever is borrowed.** The projection is the
 /// channel's own column plus only the axes `have` does not supply, so this
-/// never costs more than [`read_channel_with_progress`] and costs
-/// substantially less once a session's axes are held: six `imu0` channels
-/// of a 516 MB file used to decompress the union `t` and the `imu0`
-/// recorded companion six times each, which is the cost ruling R232 exists
-/// to remove.
+/// never costs more than [`read_channel_with_progress`], and much less once a
+/// session's axes are held.
 ///
 /// A borrowed axis must be the same file's, and is row-indexed over the
 /// whole file; one of a different length is
@@ -1740,7 +1725,7 @@ pub fn read_channel_with_progress(
 }
 
 /// Peak heap bytes [`read_channel`] needs for `channel`, from the footer
-/// alone (ruling R203.4's estimate).
+/// alone.
 ///
 /// Counts, per row of the file: the channel's Arrow column and the `Vec`
 /// gathered out of it (`sample_bytes` each), the gathered `t_us` (8 B), the
@@ -1768,13 +1753,12 @@ pub fn estimate_channel_bytes(session_dir: &Path, channel: &str) -> Result<u64, 
     Ok(rows.saturating_mul(per_row))
 }
 
-/// Peak heap bytes [`read_session_parquet`] needs for the whole file, from
-/// the footer alone (ruling R203.4's estimate).
+/// Peak heap bytes [`read_session_parquet`] needs for the whole file, from the
+/// footer alone.
 ///
-/// The same per-row ceiling as [`estimate_channel_bytes`], summed over
-/// every stored channel, plus the shared `t` axis once. Whole-session loads
-/// are what the incident this ruling answers ran out of memory on, so the
-/// estimate is deliberately generous rather than tight.
+/// The same per-row ceiling as [`estimate_channel_bytes`], summed over every
+/// stored channel, plus the shared `t` axis once. A whole-session load can
+/// exhaust memory, so the estimate is deliberately generous rather than tight.
 pub fn estimate_session_bytes(session_dir: &Path) -> Result<u64, ParquetStoreError> {
     let index = read_channel_index(session_dir)?;
     let rows = index.first().map_or(0, |c| c.file_rows) as u64;
@@ -1786,12 +1770,10 @@ pub fn estimate_session_bytes(session_dir: &Path) -> Result<u64, ParquetStoreErr
 /// last_us))` — the smallest and largest value of the shared `t` axis — or
 /// `None` when the file has no rows.
 ///
-/// `t` is the **union** axis: every channel's timestamps appear in it, so
-/// its minimum is the earliest first sample of any channel and its maximum
-/// the latest last sample of any channel. That is exactly what a
-/// whole-session span is, which is why it can be read without decoding a
-/// single channel — this replaces the whole-session decode the app used to
-/// do on every window resolution.
+/// `t` is the **union** axis: every channel's timestamps appear in it, so its
+/// minimum is the earliest first sample of any channel and its maximum the
+/// latest last sample of any channel. That is exactly what a whole-session
+/// span is, which is why it can be read without decoding a single channel.
 ///
 /// Read from `t`'s column-chunk statistics, which `write_session_parquet`
 /// enables explicitly for that column; a file whose chunks carry none falls
@@ -2011,7 +1993,7 @@ pub fn read_lazy_channel_index(session_dir: &Path) -> Result<Vec<LazyChannelInfo
     if !index.is_empty() && rows > 0 {
         // `Time`/`Distance` carry the elected source channel's rate, exactly
         // as synthesis gives them (`0.0` when no channel declares a positive
-        // rate — ledger R23 Q2 — never a fabricated one).
+        // rate, never a fabricated one).
         out.push(LazyChannelInfo {
             channel_id: TIME_CHANNEL_ID.to_string(),
             nominal_rate_hz: max_rate,
@@ -2151,8 +2133,8 @@ mod tests {
             read_channel_sharing_axes(dir, "IMU0_AccelX", BorrowedAxes { t: Some(&t), recorded: recorded.as_ref() }, &mut |_, _| {})
                 .unwrap();
 
-        // Assert -- nothing handed back means nothing was decoded twice,
-        // which is exactly what ruling R232.1 asks for.
+        // Assert -- nothing handed back means nothing was decoded twice, which
+        // is exactly what.1 asks for.
         assert!(second.t.is_none());
         assert!(second.recorded.is_none());
 
@@ -2192,9 +2174,8 @@ mod tests {
 
     #[test]
     fn read_channel_sharing_axes_six_channels_of_one_source_agree_with_six_independent_reads() {
-        // Arrange -- the shape ruling R232.1 exists for: several channels of
-        // one source, whose axes are decoded by the first and borrowed by
-        // the rest.
+        // Arrange -- the shape.1 exists for: several channels of one source,
+        // whose axes are decoded by the first and borrowed by the rest.
         let root = temp_root();
         let mut session = sample_session();
         let base = session.channels[0].clone();
@@ -2736,10 +2717,10 @@ mod tests {
     /// cover.
     #[test]
     fn fit_t_recorded_us_is_non_null_on_the_union_of_its_channels_rows() {
-        // Arrange — GPS_Latitude only samples rows 0 and 2 (t_us
-        // 0/2_000_000); HR_BPM samples all three rows (0/1_000_000/
-        // 2_000_000). GPS_Latitude is registered first, so the pre-L2-R10
-        // bug would leave row 1 (t = 1_000_000) null in `fit_t_recorded_us`.
+        // Arrange — GPS_Latitude only samples rows 0 and 2 (t_us 0/2_000_000);
+        // HR_BPM samples all three rows (0/1_000_000/ 2_000_000). GPS_Latitude
+        // is registered first, so building the axis from the first channel
+        // alone would leave row 1 (t = 1_000_000) null in `fit_t_recorded_us`.
         let root = temp_root();
         let lat = Channel {
             channel_id: "GPS_Latitude".to_string(),
@@ -2839,8 +2820,9 @@ mod streaming_write_parity_tests {
         dir
     }
 
-    /// The pre-R203 writer: every column's Arrow array built up front, one
-    /// `RecordBatch`, one `ArrowWriter::write`. Returns the raw file bytes.
+    /// The simple writer to compare with: every column's Arrow array built up
+    /// front, one `RecordBatch`, one `ArrowWriter::write`. Returns the raw
+    /// file bytes.
     fn reference_bytes(session: &Session, importer_version: &str) -> Vec<u8> {
         let t = union_t_axis(session);
         let n_rows = t.len();

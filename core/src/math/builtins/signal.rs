@@ -9,11 +9,9 @@ use crate::math::value::{ChannelValue, Spacing, Value};
 use crate::math::{MathEvalError, MathEvalErrorKind};
 
 /// `periodogram(ch, window=, detrend=, scaling=)`: one spectrum of the
-/// selected window's samples, scipy-named and scipy-scaled. `fft` is retired
-/// (R146/R151 item 1): it was one un-normalised windowed magnitude spectrum,
-/// a false friend beside the charts' `welch()`; a `version: 3` call migrates
-/// in memory to `periodogram(ch, window=.., scaling="raw_magnitude")` (plan
-/// §3.3), so no existing workbook's numbers move.
+/// selected window's samples, scipy-named and scipy-scaled. A `version: 3`
+/// document's `fft` call migrates to `periodogram(ch, window=..,
+/// scaling="raw_magnitude")`, the same un-normalised windowed magnitude.
 pub(super) fn periodogram(ctx: &Ctx, ch: ChannelValue) -> Result<Value, MathEvalError> {
     let (name, kwargs) = (ctx.name(), ctx.kwargs());
     let window = parse_fft_window(kwarg_string(name, kwargs, "window", "boxcar")?, name)?;
@@ -170,7 +168,7 @@ pub(super) fn differentiate(ch: ChannelValue) -> Result<Value, MathEvalError> {
 
 /// `gradient(ch)`: numpy.gradient's own central-difference formula, in the
 /// channel's unit per second — `differentiate` keeps its distinct,
-/// causal-difference meaning rather than being renamed to this.
+/// causal-difference meaning.
 pub(super) fn gradient(ch: ChannelValue) -> Result<Value, MathEvalError> {
     let derivative = match timed(&ch, "gradient")? {
         Spacing::Uniform(rate) => crate::statistics::gradient(&ch.samples, rate),
@@ -264,9 +262,9 @@ pub(super) fn cumulative_trapezoid(ctx: &Ctx, ch: ChannelValue) -> Result<Value,
 /// §3.6.2 rule 4, "never an implicit resample").
 pub(super) fn resample(x: Value, onto: Value) -> Result<Value, MathEvalError> {
     if let Value::Scalar(n) = &onto {
-        // `resample(ch, num)` — the scipy-style target-sample-count
-        // form C2 §3.3 reserved until R242. Named explicitly so an
-        // author who wrote it gets the reason, not "expected channel".
+        // `resample(ch, num)` — the scipy-style target-sample-count form, not
+        // supported. Named explicitly so an author who wrote it gets the
+        // reason, not "expected channel".
         return Err(err(
             MathEvalErrorKind::NotImplemented,
             format!(

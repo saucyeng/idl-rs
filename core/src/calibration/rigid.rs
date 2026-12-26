@@ -176,10 +176,10 @@ pub struct CalibrationInput {
     /// record. Supplied by the caller because `calibrate` reads no clock.
     pub captured_utc: Option<String>,
     /// The rate-magnitude gate (§3), rad/s; `None` = [`MIN_MEDIAN_RATE_RAD_S`].
-    /// A hand tumble of a whole bike runs near 1 rad/s (Beacon calibration,
-    /// 2026-11-05: median 1.2), below the spec's 2.0, while its lever richness
-    /// clears that gate seventeen times over; this lets a caller study the fit
-    /// below the default without changing it for everyone.
+    /// A hand tumble of a whole bike runs near 1 rad/s (median 1.2 on one real
+    /// calibration), below the spec's 2.0, while its lever richness clears that
+    /// gate seventeen times over; this lets a caller study the fit below the
+    /// default without changing it for everyone.
     pub min_median_rate_rad_s: Option<f64>,
 }
 
@@ -1517,7 +1517,7 @@ mod tests {
     const ACCEL_BIAS_DIFFERENCE_TOLERANCE_M_S2: f64 = 0.05;
 
     /// The generator's reference noise, which is also the estimator's working
-    /// default (spec §1.3). `*_bias_rw` play no part in this fit — there is no
+    /// default. `*_bias_rw` play no part in this fit — there is no
     /// time-varying bias in the model — so they are set to zero rather than
     /// invented.
     fn reference_noise() -> ImuNoise {

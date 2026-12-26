@@ -44,8 +44,8 @@ pub enum Ast {
     /// tell it apart from an arbitrary literal. `eval` treats this exactly
     /// like `Number(value)`; the unit-inference pass is the only reader of
     /// `name` — `pi`/`tau`/`e` are dimensionless, `g` carries `m/s²` (C2
-    /// §3.2). Declared workbook constants (C2 §3.1) stay plain `Number`s (R154
-    /// open question 4: no unit this revision).
+    /// §3.2). Declared workbook constants (C2 §3.1) stay plain `Number`s (no
+    /// unit).
     Constant { name: &'static str, value: f64 },
     Str(String),
     ChannelRef(String),
@@ -311,12 +311,10 @@ impl<'a> Parser<'a> {
             self.expect(TokenKind::RParen)?;
             return Ok(inner);
         }
-        // A bare `=` reaching here is not a keyword argument's separator
-        // (that form is consumed by `parse_one_arg`'s own lookahead before
-        // ever calling into an expression) — it's a genuinely misplaced
-        // `=`, most often a typo'd comparison (mirrors the tokenizer's
-        // former message, moved here per C2 §3.2 since only the parser
-        // knows an `=` wasn't a keyword name's separator).
+        // A bare `=` reaching here is not a keyword argument's separator (that
+        // form is consumed by `parse_one_arg`'s own lookahead before ever
+        // calling into an expression) — it's a genuinely misplaced `=`, most
+        // often a typo'd comparison (C2 §3.2).
         if self.check(TokenKind::Equals) {
             return Err(parse_err("Unexpected \"=\" in expression — did you mean \"==\"?"));
         }

@@ -1,16 +1,16 @@
 //! Where a track lives in a data directory (C4 §2): `tracks/<track_id>.idl1t`.
 //!
-//! idl1 writes `.idl1t`; idl0 and builds before 2026-11-05 wrote `.idl0t`,
-//! in the same format. Every reader goes through this module, so the rule is
-//! in one place: a track is read from `.idl1t` and falls back to `.idl0t`,
-//! when both exist for one id the `.idl1t` wins, and
-//! [`migrate_legacy_track_files`] renames the old files once.
+//! The app writes `.idl1t`; IDL0's app and early builds wrote `.idl0t`, in the
+//! same format. Every reader goes through this module, so the rule is in one
+//! place: a track is read from `.idl1t` and falls back to `.idl0t`, when both
+//! exist for one id the `.idl1t` wins, and [`migrate_legacy_track_files`]
+//! renames the old files once.
 
 use std::path::{Path, PathBuf};
 
 /// The extension idl1 writes.
 pub const TRACK_EXT: &str = "idl1t";
-/// The extension idl0 (and idl1 before 2026-11-05) wrote; still read.
+/// The legacy extension; still read.
 pub const LEGACY_TRACK_EXT: &str = "idl0t";
 
 /// `<data_root>/tracks`.

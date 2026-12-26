@@ -1,10 +1,10 @@
-//! The rear end riding over terrain (whole-bike sim spec §9, stride 3): the
-//! rear wheel's travel comes out of the springs, the damper and the tyre
-//! instead of being prescribed. A two-mass model in the vertical: the
-//! rear's share of the sprung mass on the shock (through the leverage), the
-//! unsprung mass on the tyre ([`super::tyre`]: air, casing, insert, rim
-//! strike), the tyre on the ground it envelops. The frame stays level
-//! (no pitch) and the front is not modelled yet.
+//! The rear end riding over terrain (whole-bike sim spec §9): the rear wheel's
+//! travel comes out of the springs, the damper and the tyre instead of being
+//! prescribed. A two-mass model in the vertical: the rear's share of the
+//! sprung mass on the shock (through the leverage), the unsprung mass on the
+//! tyre ([`super::tyre`]: air, casing, insert, rim strike), the tyre on the
+//! ground it envelops. The frame stays level (no pitch) and the front is not
+//! modelled yet.
 //!
 //! The result is an [`Excitation`], so the chain's dynamics
 //! ([`super::dynamics`]) run on it unchanged: suspension drives the chain.

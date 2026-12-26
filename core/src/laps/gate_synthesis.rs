@@ -1,11 +1,9 @@
 //! Synthesises [`LapGateJson`] pairs from a reference polyline. Used by GPX-as-Track import: the user gets two
 //! reasonable default gates at the start and finish, re-placeable later.
 //!
-//! **Unit convention (settled, ruling R8; updated):** every input here —
-//! [`GpsFix`] and the internal geometry — is at the same physical
-//! decimal-degree scale as [`LapGateJson`] (C1 §6), so no conversion happens
-//! at the boundary [`to_lap_gate_json`] used to sit at; it is now a plain
-//! field copy.
+//! **Unit convention:** every input here — [`GpsFix`] and the internal
+//! geometry — is in decimal degrees, as is [`LapGateJson`] (C1 §6), so no
+//! conversion happens.
 
 use crate::gps::GpsFix;
 use crate::store::session_json::LapGateJson;
@@ -152,8 +150,7 @@ fn perpendicular_gate(at_index: &GpsFix, towards: &GpsFix, width_meters: f64, na
 }
 
 /// Copies physical decimal-degree coordinates into `LapGateJson`'s own
-/// decimal-degrees convention (C1 §6, settled by ruling R8; no conversion
-/// since ruling R27 — see this module's doc comment).
+/// decimal-degrees convention (C1 §6).
 fn to_lap_gate_json(lat1_deg: f64, lon1_deg: f64, lat2_deg: f64, lon2_deg: f64, name: &str) -> LapGateJson {
     LapGateJson { lat1_deg, lon1_deg, lat2_deg, lon2_deg, name: name.to_string() }
 }

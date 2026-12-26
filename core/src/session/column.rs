@@ -123,8 +123,8 @@ impl RawColumn {
 
     /// Widen the half-open index window `[start, end)` to physical f64, clamped
     /// to the column length. Empty when `start >= end` or `start >= len`, and
-    /// empty rather than a panic when the allocation fails (ruling R211.4 —
-    /// see [`Self::materialize`]).
+    /// empty rather than a panic when the allocation fails (see
+    /// [`Self::materialize`]).
     pub fn materialize_range(&self, start: usize, end: usize) -> Vec<f64> {
         self.try_materialize_range(start, end).unwrap_or_default()
     }

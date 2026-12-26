@@ -9,12 +9,9 @@ use std::sync::Arc;
 /// window, produced only by the lap-shaped builtins (`lap_number()`,
 /// `lap_time()`, `sector_time(i)`).
 ///
-/// `[f]` joined 2026-11-24 with the cross-spectral builtins: a spectrum is
-/// charted against hertz. §3.6.1's `window`, `component` and `index` kinds
-/// are deliberately **not** here: no evaluator path produces them, and a
-/// variant nothing can
-/// construct is a claim the code does not back. Adding one is the work of the
-/// lane that makes such a value, not a placeholder to be filled in later.
+/// `[f]` is for the cross-spectral builtins: a spectrum is charted against
+/// hertz. C2 §3.6.1's `window`, `component` and `index` kinds are deliberately
+/// **not** here: no evaluator path produces them.
 ///
 /// This is the value-side vocabulary; [`crate::workbook::v3::AxisKind`] is the
 /// wire-side one (C3 §3.4's `axis_kind`), and `From<ValueAxis>` is the single
@@ -65,16 +62,16 @@ pub struct ChannelValue {
     /// results. Used by `variance_*` to find the matching overlay channel.
     pub channel_id: Option<String>,
     /// Per-sample recording time, **microseconds since the session's first
-    /// sample** — the C1 §8 item 5 resolution: this is the same clock as
-    /// [`crate::session::Channel::t_us`], carried through evaluation so a
-    /// derived channel stays aligned to its source's *real* recorded time
-    /// rather than a fabricated `i / rate` ramp. `samples.len() == t_us.len()`
-    /// whenever `t_us` is non-empty. Empty is the explicit "no established
-    /// time axis" marker — used for scalar-as-channel results, rate-0 table
-    /// columns, and any value with no single source channel to inherit from
-    /// (e.g. an FFT's frequency bins); never filled with a synthetic ramp.
-    /// An `Arc<[i64]>` for the same reason `samples` is: shared, not
-    /// re-copied, across every reference to one widened channel.
+    /// sample**: the same clock as [`crate::session::Channel::t_us`], carried
+    /// through evaluation so a derived channel stays aligned to its source's
+    /// *real* recorded time rather than a fabricated `i / rate` ramp.
+    /// `samples.len() == t_us.len()` whenever `t_us` is non-empty. Empty is
+    /// the explicit "no established time axis" marker — used for
+    /// scalar-as-channel results, rate-0 table columns, and any value with no
+    /// single source channel to inherit from (e.g. an FFT's frequency bins);
+    /// never filled with a synthetic ramp. An `Arc<[i64]>` for the same reason
+    /// `samples` is: shared, not re-copied, across every reference to one
+    /// widened channel.
     ///
     /// **On a [`ValueAxis::Lap`] value this field carries the 1-based lap
     /// number, not microseconds** — it is the axis's coordinate vector (C2
@@ -145,7 +142,7 @@ pub fn stored_scalar(samples: &[f64], sample_rate_hz: f64, t_us: &[i64]) -> Opti
 /// A `Vec3` is an **intermediate** value: charts plot scalars, so the top-level
 /// result of an expression must reduce to a scalar channel. A vector expression
 /// is reduced via `vx`/`vy`/`vz` (component) or `norm` (magnitude) — a top-level
-/// `Vec3` is rejected by [`evaluate`](crate::math::evaluate). See SPEC §19.
+/// `Vec3` is rejected by [`evaluate`](crate::math::evaluate).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Vec3Value {
     /// X component — a scalar (broadcast) or a per-sample channel.

@@ -6,11 +6,7 @@
 
 use std::fmt;
 
-/// Discriminant for [`WorkbookError`]. Task 1 (front matter, fence scanning,
-/// cell-id assignment) landed the first three kinds; Task 2 adds the
-/// remaining four C2 §3.5.A lists (`DuplicateDefinition`, `DuplicateConstant`,
-/// `InvalidIdentifier`, `ReservedName`) — raised by Tasks 3/4's math-cell and
-/// constants parsers, not by this task.
+/// Discriminant for [`WorkbookError`] (C2 §3.5.A).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WorkbookErrorKind {
     /// Two fenced cells share an `id=` attribute (C2 §2.2, §3.5.A).
@@ -23,12 +19,12 @@ pub enum WorkbookErrorKind {
     DuplicateConstant,
     /// A `def_line`/`const_line` name doesn't match the §3.1 `identifier`
     /// grammar (C2 §3.5.A) — also the default for a math-cell line matching
-    /// none of §3.1's four `math_line` forms (ledger R7).
+    /// none of §3.1's four `math_line` forms.
     InvalidIdentifier,
     /// A definition or constant is named `const`, one of the four universal
     /// constants, a JS-cell host-variable name, or one of the two
-    /// engine-synthesized channel names `Time`/`Distance` (C2 §3.5.A,
-    /// amended by lead ruling R20 — see [`RESERVED_NAMES`]).
+    /// engine-synthesized channel names `Time`/`Distance` (C2 §3.5.A; see
+    /// [`RESERVED_NAMES`]).
     ReservedName,
     /// Front matter lacks a well-formed UUIDv4 `id` — including the case
     /// where the front-matter YAML doesn't parse at all, since no `id` can
@@ -38,10 +34,7 @@ pub enum WorkbookErrorKind {
     /// *absence* of the key defaults to 3; a wrong value never does).
     UnsupportedWorkbookVersion,
     /// A `table` cell's fence body does not deserialize as
-    /// [`crate::table::TableModel`] (C2 §4). Provisional pending the C2 §3.5.A
-    /// amendment batch that lands this kind in the signed contract alongside
-    /// `InvalidFrontMatter`/`InvalidCellId` and L3-R4's `workbook_*` C3 kinds —
-    /// this lane codes it now, the lead lands the spec text.
+    /// [`crate::table::TableModel`] (C2 §4).
     InvalidTableJson,
     /// A session id appears more than once in the front-matter `sessions`
     /// set (C2 §1, session-sets spec §2.2). Scoped to `"front-matter"`.
@@ -56,10 +49,9 @@ pub enum WorkbookErrorKind {
 /// §3.5.A `ReservedName`): the `const` keyword itself, the four universal math
 /// constants (`pi`, `tau`, `e`, `g`), the eight JS-cell host variables (C2
 /// §5.1 — `Plot`, `d3`, `Inputs`, `html`, `laps`, `session`, `constants`,
-/// `channel`), and the two engine-synthesized channel names `Time`/ `Distance`
-/// (`runs/2026-09-03/decisions.md` — amended into C2 §3.5.A post-sign; a
-/// future host-variable addition must be added here too, or it will silently
-/// shadow rather than being refused). 15 entries, case-sensitive.
+/// `channel`), and the two engine-synthesized channel names `Time`/
+/// `Distance`. A new host variable must be added here too, or it will silently
+/// shadow rather than being refused. 15 entries, case-sensitive.
 pub const RESERVED_NAMES: [&str; 15] = [
     "const", "pi", "tau", "e", "g", "Plot", "d3", "Inputs", "html", "laps", "session", "constants", "channel", "Time",
     "Distance",
@@ -122,10 +114,9 @@ pub fn duplicate_constant(cell_id: &str, name: &str) -> WorkbookError {
 }
 
 /// `InvalidIdentifier` (C2 §3.5.A) — `name` is the offending text: a
-/// `def_line`/`const_line` name that fails the §3.1 `identifier` grammar, or
-/// (ledger R7) a stray math-cell line's trimmed text up to the first `=` (or
-/// the whole trimmed line, if none). Exactly one template for both cases —
-/// do not introduce a second `InvalidIdentifier` message.
+/// `def_line`/`const_line` name that fails the §3.1 `identifier` grammar, or a
+/// stray math-cell line's trimmed text up to the first `=` (or the whole
+/// trimmed line, if none). One message template serves both cases.
 pub fn invalid_identifier(cell_id: &str, name: &str) -> WorkbookError {
     WorkbookError::new(
         cell_id,

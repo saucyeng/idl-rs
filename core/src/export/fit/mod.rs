@@ -289,9 +289,8 @@ pub struct FitMergeReport {
     pub laps: u16,
 }
 
-/// Write several sessions as ONE FIT activity to `w` (TASKS "FIT export of
-/// several sessions merged into one activity", Isaac 2026-11-08): records and
-/// laps concatenated in time order, one `session` message over all of them.
+/// Write several sessions as ONE FIT activity to `w`: records and laps
+/// concatenated in time order, one `session` message over all of them.
 ///
 /// - Parts are ordered by their first GPS fix, whatever order they come in.
 /// - Distance (metres) accumulates across parts; the gap from one part's last

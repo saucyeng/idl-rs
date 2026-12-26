@@ -297,7 +297,7 @@ mod tests {
 
     #[test]
     fn validate_track_two_sectors_sharing_a_name_is_ok() {
-        // Arrange — locks PLAN Q6 in: duplicate names are display labels, not keys.
+        // Arrange — duplicate names are display labels, not keys.
         let mut track = minimal_track();
         track.sector_gates = vec![
             SectorGate { name: "S1".to_string(), gate: Gate { lat1: 1.0, lon1: 2.0, lat2: 3.0, lon2: 4.0 } },

@@ -1,7 +1,5 @@
-//! Linked video (step 1): ISO-BMFF walking, GPMF telemetry parsing and
-//! sync-offset estimation, recovered from idl0 (idl-rs tag
-//! `idl0-video-export`) without its painters (design D9 still holds for
-//! those). Pure: `std::fs` and `std::io` only. The `session.json` side of
+//! Linked video: ISO-BMFF walking, GPMF telemetry parsing and sync-offset
+//! estimation. Pure: `std::fs` and `std::io` only. The `session.json` side of
 //! linking lives in `idl_library::video`.
 //!
 //! [`VideoLink`] is one C1 §6 `videos` entry, serialised as is across IPC
@@ -142,8 +140,7 @@ pub enum VideoErrorDetail {
     SessionIds(Vec<String>),
 }
 
-/// Error for the video subsystem (CLAUDE.md §5: typed, never
-/// `Err(String)`).
+/// Error for the video subsystem.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VideoError {
     /// The failure class.

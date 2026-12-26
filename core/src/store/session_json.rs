@@ -15,8 +15,8 @@ use crate::store::atomic::{sha256_hex, write_atomic, AtomicWriteError};
 /// `session.json` (C1 §6).
 pub const SESSION_JSON_SCHEMA_VERSION: u32 = 1;
 
-/// One session's metadata, lap gates, cached laps, lap flags, and track
-/// visits (C1 §6). Replaces idl0's `.idl0w` workbook file.
+/// One session's metadata, lap gates, cached laps, lap flags, and track visits
+/// (C1 §6).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SessionJson {
     /// Schema version of this document (see [`SESSION_JSON_SCHEMA_VERSION`]).
@@ -117,18 +117,15 @@ pub struct SessionJson {
     /// rescan.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lap_detector_version: Option<String>,
-    /// The bike this session was ridden on, a `bikes/<id>.json` id
-    /// (bike-log spec §4). Additive, added 2026-10-16; `""` = not set.
-    /// [`SessionJson::bike`] stays the display name.
+    /// The bike this session was ridden on, a `bikes/<id>.json` id. `""` = not
+    /// set. [`SessionJson::bike`] stays the display name.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub bike_id: String,
-    /// What this session took from its bike's log (bike-log spec §6).
-    /// Additive, added 2026-10-16.
+    /// What this session took from its bike's log.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bike_log: Option<SessionBikeLog>,
-    /// Videos linked to this session, tombstones included (C1 §6). Additive,
-    /// added 2026-10-16; omitted when empty. Sync merges it by entry, keyed by
-    /// `blob_sha256` (C4 §6).
+    /// Videos linked to this session, tombstones included (C1 §6). Omitted
+    /// when empty. Sync merges it by entry, keyed by `blob_sha256` (C4 §6).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub videos: Vec<crate::video::VideoLink>,
 }
@@ -141,12 +138,8 @@ impl VersionedConfig for SessionJson {
     }
 }
 
-/// A single lap-start/finish gate, decimal degrees (C1 §6, settled by ruling
-/// R8: `session.json` is a human-legible file, not an internal struct, so it
-/// keeps decimal degrees. Ruling R27 moved `crate::laps::model::Gate`/
-/// `crate::gps::GpsFix` to the same physical decimal-degree scale, so the
-/// conversion this JSON boundary once did is gone — it is now a plain field
-/// copy).
+/// A single lap-start/finish gate, decimal degrees (C1 §6), as in
+/// `crate::laps::model::Gate`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LapGateJson {
     /// First gate endpoint latitude, decimal degrees.
@@ -414,7 +407,7 @@ pub fn set_session_start(
     Ok(doc)
 }
 
-/// The running setup sheet at one moment (spec §2).
+/// The running setup sheet at one moment.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct RunningSheet {
     /// The confirmed sheet it starts from, or `None` before the first one.
@@ -430,8 +423,7 @@ pub struct RunningSheet {
     pub since: Vec<String>,
 }
 
-/// What a session took from its bike's log, stored in its `session.json`
-/// (spec §4, §6).
+/// What a session took from its bike's log, stored in its `session.json` (§6).
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct SessionBikeLog {
     /// The entries attached, in time order.
@@ -444,8 +436,7 @@ pub struct SessionBikeLog {
     pub after_ms: Option<i64>,
     /// See [`SessionBikeLog::after_ms`].
     pub until_ms: i64,
-    /// The running sheet at the session's start: R190's per-session
-    /// snapshot.
+    /// The running sheet at the session's start.
     #[serde(default)]
     pub setup_sheet: RunningSheet,
 }
@@ -553,7 +544,7 @@ mod tests {
 
     #[test]
     fn session_json_with_neither_timestamp_key_parses_as_legacy() {
-        // Arrange — a pre-R194 file with neither key present.
+        // Arrange — a file with neither key present.
         let json = r#"{"schema_version":1,"session_id":"legacy"}"#;
 
         // Act

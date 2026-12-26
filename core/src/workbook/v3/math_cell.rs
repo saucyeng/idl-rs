@@ -1,10 +1,8 @@
 //! Math-cell definition/const-line grammar (C2 §3.1). Splits a `math` cell's
 //! fence body into classified lines and validates `def_line`/`const_line`
-//! names against the `identifier` grammar and [`super::error::RESERVED_NAMES`]
-//! — hand-written scanners throughout (ruling L3-R5: C2's `/…/` terminals are
-//! specifications, not an instruction to add the `regex` crate), matching
-//! [`crate::math::token`]'s and [`crate::math::resolve`]'s existing house
-//! style.
+//! names against the `identifier` grammar and
+//! [`super::error::RESERVED_NAMES`]. Hand-written scanners; the contract's
+//! `/…/` terminals are specifications, not regexes to run.
 
 use crate::math::token::{tokenize, Token, TokenKind};
 
@@ -37,8 +35,8 @@ pub enum MathCellLine {
     Def {
         /// The `identifier` on the left of `=` (already validated).
         name: String,
-        /// The unparsed right-hand side — expression parsing (C2 §3.2) is an
-        /// evaluation-time concern, not this task's.
+        /// The unparsed right-hand side — expression parsing (C2 §3.2) happens
+        /// at evaluation.
         expr_text: String,
         /// The definition's display name, from a `# label: <text>` trailing
         /// comment (C2 §3.1). `None` when the line has no such comment.
@@ -58,9 +56,7 @@ pub enum MathCellLine {
 /// cell's fence id — every error this call raises is scoped to it.
 ///
 /// Line-level errors (`InvalidIdentifier`, `ReservedName`) are collected,
-/// never fatal to sibling lines — CLAUDE.md §5's "missing math channel
-/// reference → inline validation error, don't block other channels" extends to
-/// structural parsing. A line that fails to classify contributes no
+/// never fatal to sibling lines. A line that fails to classify contributes no
 /// [`MathCellLine`] to the returned vector — only its error.
 pub fn parse_math_cell_body(cell_id: &str, body: &str) -> (Vec<MathCellLine>, Vec<WorkbookError>) {
     let mut lines = Vec::new();
@@ -79,12 +75,10 @@ pub fn parse_math_cell_body(cell_id: &str, body: &str) -> (Vec<MathCellLine>, Ve
     (lines, errors)
 }
 
-/// Classifies one line per L3-R6's exact order: strip a trailing comment,
-/// then blank / leading-`#` comment / `const `-prefixed / contains-`=` / the
-/// `InvalidIdentifier` catch-all, in that order — not `starts_with`
-/// heuristics (G3.2: `trimmed.starts_with("const")` alone would misclassify
-/// `constant = [X]` as a malformed const line, since `"constant"` also
-/// starts with `"const"`).
+/// Classifies one line, in this order: strip a trailing comment, then blank /
+/// leading-`#` comment / `const `-prefixed / contains-`=` / the
+/// `InvalidIdentifier` catch-all. `trimmed.starts_with("const")` alone would
+/// misclassify `constant = [X]`.
 fn classify_line(cell_id: &str, raw_line: &str) -> (Option<MathCellLine>, Option<WorkbookError>) {
     let trimmed = raw_line.trim();
     let (before_hash, comment) = split_trailing_comment(trimmed);
@@ -135,13 +129,10 @@ fn split_trailing_comment(line: &str) -> (&str, Option<&str>) {
     (line, None)
 }
 
-/// L3-R6 rule 6's `<name>` extraction: the line's trimmed text up to the
-/// first `=`, or the whole trimmed line if it has none. Shared by the
-/// top-level catch-all and by a `const`-prefixed line that fails to parse
-/// beyond the keyword (no `=`, or a right-hand side that isn't a bare
-/// `number`) — both cases are "this line doesn't parse as `const NAME =
-/// value` or `NAME = expr`", the same `InvalidIdentifier` template C2 §3.5.A
-/// gives exactly one of.
+/// The `<name>` an `InvalidIdentifier` reports: the line's trimmed text up to
+/// the first `=`, or the whole trimmed line if it has none. Shared by the
+/// catch-all and by a `const`-prefixed line that fails to parse beyond the
+/// keyword (no `=`, or a right-hand side that isn't a bare `number`).
 fn fallback_name(main: &str) -> &str {
     match main.find('=') {
         Some(idx) => main[..idx].trim(),
@@ -233,8 +224,8 @@ fn extract_unit_annotation(comment: &str) -> (Option<String>, &str) {
 }
 
 /// Validates `name` against C2 §3.1's `identifier` grammar and
-/// [`error::RESERVED_NAMES`] (ledger R20's `Time`/`Distance` widening) —
-/// checked for both `def_line` and `const_line` names, case-sensitive.
+/// [`error::RESERVED_NAMES`], checked for both `def_line` and `const_line`
+/// names, case-sensitive.
 fn validate_identifier(cell_id: &str, name: &str) -> Option<WorkbookError> {
     if !is_identifier(name) {
         return Some(error::invalid_identifier(cell_id, name));
@@ -392,7 +383,7 @@ mod tests {
 
     #[test]
     fn def_line_with_hash_unit_and_label_both_captured_in_order() {
-        // Act — R164's own worked example: unit: leads, label: follows
+        // Act — unit: leads, label: follows
         let (lines, errors) =
             parse_math_cell_body("aaaaaaaa", "spring_rate = [force] / [travel]   # unit: N/mm label: Spring rate");
 

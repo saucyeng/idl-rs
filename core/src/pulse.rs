@@ -1,15 +1,14 @@
 //! Cleaning a wheel-pulse event channel: dropping the extra edges a marginal
 //! magnetic signal adds, without ever dropping a real pulse.
 //!
-//! Found on the Beacon ride of 2026-11-04: 1.5 % of front-wheel pulses at
-//! every speed, on road and trail alike, are a second edge a few
-//! milliseconds after a real one (about 0.16 of the way to the next pickup).
-//! It is tied to wheel position, not time, so a firmware debounce in
-//! microseconds does not catch it, and a lockout as a fraction of the
-//! *previous* interval would drop the first real pulses after a locked wheel
-//! spins up again (the previous interval is then the lock). The rule here
-//! compares a gap with the gaps on both sides instead. Pure: times in, kept
-//! indices out.
+//! On a real ride 1.5 % of front-wheel pulses at every speed, on road and
+//! trail alike, are a second edge a few milliseconds after a real one (about
+//! 0.16 of the way to the next pickup). It is tied to wheel position, not
+//! time, so a firmware debounce in microseconds does not catch it, and a
+//! lockout as a fraction of the *previous* interval would drop the first real
+//! pulses after a locked wheel spins up again (the previous interval is then
+//! the lock). The rule here compares a gap with the gaps on both sides
+//! instead. Pure: times in, kept indices out.
 
 /// Default for [`deglitch`]'s `max_fraction`. The extra edges seen sit at
 /// 0.10–0.17 of their neighbouring gaps; real gaps on a wheel whose pickups

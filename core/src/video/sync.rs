@@ -1,20 +1,15 @@
-//! Video↔session sync-offset estimation. Ported from idl0 unchanged in behaviour ("just use the
-//! architecture from idl0 for now").
+//! Video↔session sync-offset estimation.
 //!
 //! Contract (C1 §6): `session_time_s = video_time_s + offset_s`, where
 //! `session_time_s` is the session's `*_time_secs` clock (t = 0 at its first
-//! sample). Estimation prefers the GPMF UTC anchor, then the container
-//! creation time; with neither it is idl0's `Parse` error, which the
-//! linking code (`idl_library::video`) turns into a manual offset of 0. A video
-//! whose span misses the session is refused.
+//! sample). Estimation prefers the GPMF UTC anchor, then the container creation
+//! time; with neither it is a `Parse` error, which the linking code
+//! (`idl_library::video`) turns into a manual offset of 0. A video whose span
+//! misses the session is refused.
 //!
-//! The session's clock is [`SessionClock`]: `GPS_EpochMs` samples paired
-//! with their own recorded times, extrapolated beyond the GPS span rather
-//! than clamped. idl0 used `SessionHandle::epoch_ms_to_time_secs_extrapolated`,
-//! which maps through sample index / nominal rate (idl0's uniform grid) and,
-//! on the lazy handle idl1 opens sessions with, silently falls back to the
-//! session origin. idl1 keeps every sample's recorded time (design §3), so
-//! the clock is read from that instead.
+//! The session's clock is [`SessionClock`]: `GPS_EpochMs` samples paired with
+//! their own recorded times, extrapolated beyond the GPS span rather than
+//! clamped.
 
 use std::path::Path;
 
@@ -49,14 +44,13 @@ impl SessionClock {
     /// is the session's effective start (UTC ms); `duration_s` its length
     /// (s).
     ///
-    /// Glitch filter (lead ruling): zero (pre-lock) and non-finite epochs are
-    /// dropped; then a pair is kept only if its offset `epoch_ms −
-    /// recorded_ms` is within [`GLITCH_TOLERANCE_MS`] of the median offset, so
-    /// one wild epoch removes only itself rather than every fix after it;
-    /// last, a pair whose epoch is not after the last kept one is dropped (an
-    /// exact duplicate keeps the first), so the result increases by
-    /// construction. A small backwards glitch inside the tolerance costs at
-    /// most about that many ms of fixes.
+    /// Glitch filter: zero (pre-lock) and non-finite epochs are dropped; then
+    /// a pair is kept only if its offset `epoch_ms − recorded_ms` is within
+    /// [`GLITCH_TOLERANCE_MS`] of the median offset, so one wild epoch removes
+    /// only itself rather than every fix after it; last, a pair whose epoch is
+    /// not after the last kept one is dropped (an exact duplicate keeps the
+    /// first), so the result increases by construction. A small backwards
+    /// glitch inside the tolerance costs at most about that many ms of fixes.
     pub fn new(start_utc_ms: i64, duration_s: f64, gps_epoch_ms: &[f64], gps_t_s: &[f64]) -> Self {
         let candidates: Vec<(f64, f64)> = gps_epoch_ms
             .iter()
@@ -111,8 +105,7 @@ impl SessionClock {
         self.duration_s
     }
 
-    /// [`Self::epoch_ms_to_session_s`] over many instants, input order
-    /// kept — the shape of idl0's `epoch_ms_to_time_secs_extrapolated`.
+    /// [`Self::epoch_ms_to_session_s`] over many instants, input order kept.
     pub fn epochs_ms_to_session_s(&self, epochs_ms: &[f64]) -> Vec<f64> {
         epochs_ms.iter().map(|&e| self.epoch_ms_to_session_s(e)).collect()
     }
@@ -190,14 +183,13 @@ pub fn video_span_utc_ms(telemetry: Option<&VideoTelemetry>, info: &Mp4Info) -> 
 /// Estimate the video↔session offset. Prefers the GPMF UTC anchor
 /// (`telemetry`), falling back to the container `creation_time` in `info`.
 ///
-/// Errors: `Parse` when neither anchor exists (idl0's behaviour; the caller
-/// links such a file as manual at 0); [`crate::video::VideoErrorKind::NoOverlap`]
-/// (detail: both spans, UTC ms) when the mapped video span misses the
-/// session. The anchor is
-/// mapped through [`SessionClock::epoch_ms_to_session_s`], which
-/// extrapolates: an anchor from outside the session must stay outside it,
-/// or footage from a different run saturates to the session edge and passes
-/// the overlap check with a fabricated offset.
+/// Errors: `Parse` when neither anchor exists (the caller links such a file as
+/// manual at 0); [`crate::video::VideoErrorKind::NoOverlap`] (detail: both spans,
+/// UTC ms) when the mapped video span misses the session. The anchor is mapped
+/// through [`SessionClock::epoch_ms_to_session_s`], which extrapolates: an anchor
+/// from outside the session must stay outside it, or footage from a different run
+/// saturates to the session edge and passes the overlap check with a fabricated
+/// offset.
 pub fn estimate_sync(telemetry: Option<&VideoTelemetry>, info: &Mp4Info, clock: &SessionClock) -> Result<SyncEstimate, VideoError> {
     let Some((t_video_s, epoch_ms, method)) = anchor(telemetry, info) else {
         return Err(VideoError::parse(
@@ -500,9 +492,8 @@ mod tests {
     fn estimate_sync_gps_clock_video_starting_before_session_yields_negative_offset() {
         // Arrange — GPS-clocked session; the camera rolled 5 s before the
         // logger did, so the true offset is -5.0 (the first 5 s of video
-        // precede the session). Real-footage regression from idl0: the GPS
-        // mapping used to clamp below-range anchors to 0.0 and lose the
-        // lead-in.
+        // precede the session). Clamping a below-range anchor to 0.0 would
+        // lose the lead-in.
         let clock = clock_with_gps(1_784_128_799_000, 113);
         let inf = info(115.0, Some(1_784_128_794_000));
 
@@ -555,11 +546,10 @@ mod tests {
         assert!(err.message.contains("--offset"));
     }
 
-    // ---- idl0 handle.rs `epoch_ms_to_time_secs_extrapolated` tests, ported
-    // to SessionClock (idl-rs tag `idl0-video-export`, handle.rs:1467–1559).
+    // ---- epoch to session time, extrapolated ----
 
-    /// `n` GPS fixes `step_ms` apart from `first_ms`, recorded at the
-    /// uniform times idl0's index / rate gave them (`i / rate_hz`).
+    /// `n` GPS fixes `step_ms` apart from `first_ms`, recorded at uniform
+    /// times (`i / rate_hz`).
     fn clock_from_uniform_gps(start_utc_ms: i64, first_ms: f64, step_ms: f64, n: usize, rate_hz: f64) -> SessionClock {
         let epochs: Vec<f64> = (0..n).map(|i| first_ms + i as f64 * step_ms).collect();
         let times: Vec<f64> = (0..n).map(|i| i as f64 / rate_hz).collect();

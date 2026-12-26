@@ -1,16 +1,8 @@
-//! Per-cell evaluation orchestrator (C3 §3.4) — the Tauri-free Rust
-//! equivalent of `CellOutput`: given a parsed [`super::WorkbookDoc`] and the
-//! structural errors [`super::parse_workbook`] collected alongside it, wires
-//! Task 6's resolved math definitions and Step 2's routed structural errors
-//! into **one [`CellEvalResult`] per cell, in document order** (C3 §3.4's own
-//! wording, literally — not one per definition; that was the plan's stated
-//! default, closed the other way by lead ruling L3-R25,
-//! `runs/2026-09-03/decisions.md` R21, because C3 §3.4 already says
-//! otherwise and "one per definition" makes `cell_id` non-unique across the
-//! returned `Vec`). L5's `eval_workbook` Tauri command (C3 §3.4) calls this
-//! once per open workbook and converts each [`CellEvalResult`] into C3's
-//! `CellOutput` JSON shape — that mapping, and `MathEvalErrorKind`'s mapping
-//! through C3 §2's `math_*` prefix, is L5's job, not built here.
+//! Per-cell evaluation orchestrator (C3 §3.4): given a parsed
+//! [`super::WorkbookDoc`] and the structural errors [`super::parse_workbook`]
+//! collected alongside it, wires the resolved math definitions and the routed
+//! structural errors into **one [`CellEvalResult`] per cell, in document
+//! order**. The bridge converts each to C3's `CellOutput` JSON shape.
 
 use std::collections::HashMap;
 
@@ -23,10 +15,8 @@ use super::{CellDoc, CellKindToken, WorkbookDoc, WorkbookError};
 
 use crate::math::eval::{ChannelLookup, MathLapContext};
 
-/// What a running evaluation asks of whoever started it (the progress
-/// spec's `EvalObserver`, `2026-09-20-idl1-evaluation-progress-DRAFT.md`
-/// §4). Synchronous and called on the evaluating thread, so an
-/// implementation must answer at once.
+/// What a running evaluation asks of whoever started it. Synchronous and
+/// called on the evaluating thread, so an implementation must answer at once.
 pub trait EvalObserver {
     /// `true` when nobody wants the result any more: the evaluation stops
     /// before its next definition and returns [`EvalCancelled`] (cancellation
@@ -53,8 +43,7 @@ impl std::error::Error for EvalCancelled {}
 /// One `math`-cell definition's evaluated result, in `def_line` source order
 /// within its cell ([`super::MathCellDef::order`]). Exactly one of `value`/
 /// `error` is `Some` — [`resolve_workbook_defs`] always produces `Ok` xor
-/// `Err` for a def that reaches evaluation (CLAUDE.md §5: a sibling
-/// definition's failure never suppresses this one's own result).
+/// `Err` for a def that reaches evaluation.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CellDefResult {
     /// The definition's identifier (C2 §3.1) — unique document-wide.
@@ -72,14 +61,13 @@ pub struct CellDefResult {
     /// means genuinely not applicable (a scalar reduction has no rate), never "unknown",
     /// and is also `None` on failure.
     pub sample_rate_hz: Option<f64>,
-    /// This definition's inferred unit (R144/R152/R154's unit model) — from
+    /// This definition's inferred unit — from
     /// [`super::resolve::resolve_workbook_units`], independent of
     /// `value`/`error`: a definition can carry a determined unit even when its
     /// own evaluation failed, and vice versa.
     pub unit: crate::math::units::UnitLabel,
-    /// Non-fatal unit diagnostics for this definition (R154 §2.1) — most
-    /// often a `+`/`-` mismatch. Never an evaluation failure; `[]` in the
-    /// overwhelming majority of cases.
+    /// Non-fatal unit diagnostics for this definition — most often a `+`/`-`
+    /// mismatch. Never an evaluation failure; `[]` usually.
     pub unit_notes: Vec<crate::math::units::UnitNote>,
     /// The evaluation failure, on failure — reuses [`MathEvalError`]
     /// verbatim (C2 §3.5.B) so C3's `math_*` IPC kind prefixes need no
@@ -88,13 +76,10 @@ pub struct CellDefResult {
 }
 
 /// One error attached to a [`CellEvalResult`]: either a structural
-/// (parse-time, C2 §3.5.A) problem routed here by [`eval_cells`]'s Step 2,
-/// or a cell-level evaluation (C2 §3.5.B) problem. `Eval` is not populated
-/// by this module today — every `math`-cell evaluation failure this task
-/// produces lives on its own [`CellDefResult::error`] instead — but is part
-/// of L3-R25's shape (`runs/2026-09-03/decisions.md` R21) for a future
-/// cell-level (not per-definition) evaluation failure, e.g. a `table`/`js`
-/// cell's own evaluation error once L5/L6 produce one.
+/// (parse-time, C2 §3.5.A) problem routed here by [`eval_cells`]'s Step 2, or
+/// a cell-level evaluation (C2 §3.5.B) problem. `Eval` is not populated by
+/// this module today: a `math` definition's failure lives on its own
+/// [`CellDefResult::error`].
 #[derive(Debug, Clone, PartialEq)]
 pub enum CellError {
     /// A structural (parse-time) error scoped to this cell (C2 §3.5.A).
@@ -116,10 +101,9 @@ pub struct CellEvalResult {
     pub kind: CellKindToken,
     /// This cell's `math`-definition results, in `def_line` source order
     /// (empty for `table`/`js` cells). **A `table` cell's success value does
-    /// NOT live here** (G9.4) — it lives on [`CellDoc::table`] plus
-    /// `table::eval`'s own per-cell `CellResult` grid; this field carries
-    /// only structural errors for a `table` cell, via [`Self::errors`]. L5
-    /// must read `CellDoc.table` for a table cell's value, not this struct.
+    /// NOT live here** — it lives on [`CellDoc::table`] plus `table::eval`'s
+    /// own per-cell `CellResult` grid; this field carries only structural
+    /// errors for a `table` cell, via [`Self::errors`].
     pub defs: Vec<CellDefResult>,
     /// This cell's structural errors (C2 §3.5.A, routed here by
     /// [`eval_cells`]'s Step 2 from the `structural` parameter) plus any
@@ -130,14 +114,13 @@ pub struct CellEvalResult {
     pub errors: Vec<CellError>,
 }
 
-/// Builds one [`CellEvalResult`] per cell in `doc.cells` (C3 §3.4): wires Task
-/// 6's [`resolve_workbook_defs`] output back onto each `math` cell's own
+/// Builds one [`CellEvalResult`] per cell in `doc.cells` (C3 §3.4): wires
+/// [`resolve_workbook_defs`] output back onto each `math` cell's own
 /// definitions (Step 1) and routes `structural`'s [`WorkbookError`]s to their
 /// owning cell by `cell_id` (Step 2); a `"front-matter"`-scoped structural
-/// error is dropped here (G9.1) — it is not cell-scoped and is already fatal
-/// or returned separately by [`super::parse_workbook`]'s caller. `table`/`js`
-/// cells get an empty `defs` (see [`CellEvalResult::defs`]'s doc comment,
-/// G9.4).
+/// error is dropped here: it is not cell-scoped and is already fatal or
+/// returned separately by [`super::parse_workbook`]'s caller. `table`/`js`
+/// cells get an empty `defs` (see [`CellEvalResult::defs`]'s doc comment).
 pub fn eval_cells(
     doc: &WorkbookDoc,
     structural: &[WorkbookError],
@@ -201,14 +184,14 @@ pub fn eval_cells_planned(
 }
 
 /// Step 1: this `math` cell's own [`super::MathCellDef`]s, in `def_line`
-/// source order ([`super::MathCellDef::order`]), each paired with its
-/// resolved result taken out of `resolved`. Keyed by `(cell_id, name)`
-/// (ledger R47 — `resolve_workbook_defs`'s [`super::resolve::DefKey`]), not
-/// name alone: a name is unique only when the document has no
-/// `DuplicateDefinition` structural error, and this function must still
-/// produce a result for *every* cell when one does — a bare-name key would
-/// let a second cell's own definition remove the first cell's already-taken
-/// entry and find nothing left (the exact panic R47 fixes).
+/// source order ([`super::MathCellDef::order`]), each paired with its resolved
+/// result taken out of `resolved`. Keyed by `(cell_id, name)`
+/// (`resolve_workbook_defs`'s [`super::resolve::DefKey`]), not name alone: a
+/// name is unique only when the document has no `DuplicateDefinition`
+/// structural error, and this function must still produce a result for *every*
+/// cell when one does — a bare-name key would let a second cell's own
+/// definition remove the first cell's already-taken entry and find nothing
+/// left.
 fn math_cell_defs(
     doc: &WorkbookDoc,
     cell: &CellDoc,
@@ -398,7 +381,7 @@ mod tests {
         assert_eq!(got[0].defs[1].name, "second");
     }
 
-    // ---- Step 1: def-level values/errors (CLAUDE.md §5 at this layer) ----
+    // ---- def-level values/errors ----
 
     #[test]
     fn one_definition_errors_its_cells_other_definition_still_returns_a_value() {
@@ -421,8 +404,7 @@ mod tests {
         assert_eq!(ok.value.as_ref().unwrap().v.to_vec(), vec![5.0]);
         assert!(ok.error.is_none());
 
-        // A scalar-literal definition has no rate — genuinely not
-        // applicable, R144's "never unknown" rule.
+        // A scalar-literal definition has no rate — genuinely not applicable.
         assert_eq!(ok.sample_rate_hz, None);
         // A failed definition also carries no rate.
         assert_eq!(bad.sample_rate_hz, None);
@@ -457,7 +439,7 @@ mod tests {
         assert_eq!(got[0].defs[0].sample_rate_hz, Some(10.0));
     }
 
-    // ---- Step 2: structural error routing by cell_id ----
+    // ---- structural error routing by cell_id ----
 
     #[test]
     fn a_cell_with_a_duplicate_definition_structural_error_the_error_appears_in_that_cells_errors_siblings_still_evaluate(

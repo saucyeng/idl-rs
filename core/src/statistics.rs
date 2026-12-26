@@ -24,13 +24,10 @@ pub fn median(values: &[f64]) -> Option<f64> {
 /// `result[0] = 0.0` (no prior sample); `result[i] = (data[i] - data[i-1]) * sample_rate_hz`.
 /// Output units = input units × Hz (e.g. m → m/s).
 ///
-/// **Not `numpy.gradient`** (R143/R151 item 3): this is a one-sided, causal
-/// difference with a zero-filled leading sample — deliberately kept under
-/// its own name rather than renamed, because changing the *implementation*
-/// to a central difference under cover of a "naming" change would silently
-/// move every existing suspension-velocity number a workbook already
-/// carries. [`gradient`] is numpy's actual central-difference formula,
-/// added alongside as a distinct, honestly-named function.
+/// **Not `numpy.gradient`**: this is a one-sided, causal difference with a
+/// zero-filled leading sample, kept under its own name because changing it to
+/// a central difference would silently move every suspension-velocity number a
+/// workbook carries. [`gradient`] is numpy's central difference.
 pub fn differentiate(data: &[f64], sample_rate_hz: f64) -> Vec<f64> {
     let n = data.len();
     let mut result = vec![0.0; n];

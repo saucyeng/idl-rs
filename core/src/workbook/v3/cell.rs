@@ -33,17 +33,15 @@ pub enum CellKindToken {
 /// very last cell, which attaches to that cell as `prose_after`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CellDoc {
-    /// 8 lowercase hex characters — either the fence's own `id=` attribute
-    /// or a freshly generated one (C2 §2.2's "assignment on first save").
-    /// Writing a generated id back into the source file is a future save
-    /// path's job, not this task's — [`scan_cells`] only ever returns an
-    /// in-memory id.
+    /// 8 lowercase hex characters — either the fence's own `id=` attribute or
+    /// a freshly generated one (C2 §2.2's "assignment on first save").
+    /// [`scan_cells`] only ever returns an in-memory id.
     pub id: String,
     /// `math` / `table` / `js` / `video`.
     pub kind_token: CellKindToken,
-    /// Raw Markdown text (not rendered — this lane does not render prose)
-    /// from the end of the previous cell (or end of front matter, for the
-    /// first cell) up to this cell's fence-open. `None` when there is none.
+    /// Raw Markdown text (not rendered) from the end of the previous cell (or
+    /// end of front matter, for the first cell) up to this cell's fence-open.
+    /// `None` when there is none.
     pub prose_before: Option<String>,
     /// Raw Markdown text after this cell's fence-close, up to the next
     /// cell's fence-open or the end of the document. Only ever `Some` on
@@ -66,12 +64,9 @@ pub struct CellDoc {
 /// Parses a fence's info string against C2 §2.2's `fence_open` grammar:
 /// `cell_kind (" " attr)*`, `attr ::= "id=" hex8`, `hex8 ::= [0-9a-f]{8}`.
 /// Returns `(kind, id)` when `info` names a math/table/js/video cell — `id` is
-/// `Some` only when a well-formed `id=<hex8>` attribute was present.
-/// Any other attribute is the "reserved attribute namespace" C2 §2.2
-/// describes (room for a future `key=value`); this task neither interprets
-/// it nor has anywhere to preserve it verbatim (no write path exists yet),
-/// so it is simply ignored. Returns `None` for any other fence language —
-/// that fence is inert (C2 §1).
+/// `Some` only when a well-formed `id=<hex8>` attribute was present. Any other
+/// attribute is ignored (C2 §2.2 reserves the namespace). Returns `None` for
+/// any other fence language — that fence is inert (C2 §1).
 fn parse_fence_open(info: &str) -> Option<(CellKindToken, Option<String>)> {
     let mut parts = info.split_whitespace();
     let kind = match parts.next()? {
@@ -94,11 +89,9 @@ fn parse_fence_open(info: &str) -> Option<(CellKindToken, Option<String>)> {
     Some((kind, id))
 }
 
-/// Generates a fresh cell id: 4 random bytes from the crate's existing `uuid`
-/// dependency, lowercase-hex encoded to 8 characters (C2 §2.2). Per lead
-/// ruling ("L3 Task 1 dispatched"), this reuses `uuid::Uuid::new_v4()` rather
-/// than adding a `rand` dependency — collision probability at workbook scale
-/// is astronomically small either way (~2⁻³² per pair, C2 §2.2).
+/// Generates a fresh cell id: 4 random bytes from a `Uuid::new_v4()`,
+/// lowercase-hex encoded to 8 characters (C2 §2.2). Collision probability is
+/// ~2⁻³² per pair.
 fn generate_cell_id() -> String {
     let random = uuid::Uuid::new_v4();
     random.as_bytes()[..4].iter().map(|b| format!("{b:02x}")).collect()

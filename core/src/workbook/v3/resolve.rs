@@ -71,56 +71,42 @@ impl ChannelLookup for OverlayLookup<'_> {
 
 /// One [`MathCellDef`]'s identity in [`resolve_workbook_defs`]'s returned map:
 /// `(cell_id, name)`, not `name` alone — C2 §3.5.A's `DuplicateDefinition`
-/// means two different cells can declare the *same* name; each such definition
-/// is still evaluated and still gets its own entry here, so the owning cell it
-/// panicked recovering from before this fix (`eval.rs`'s `math_cell_defs`) can
-/// now always find its own result.
+/// means two different cells can declare the *same* name; each is still
+/// evaluated and gets its own entry here.
 pub type DefKey = (String, String);
 
 /// Resolves every flat-namespace `def_line` in `defs` deps-first (C2 §2.4),
 /// memoizing so a definition referenced by two others is computed once, and
-/// stores every definition's own result — `Ok` or `Err` — in the returned
-/// map, keyed by [`DefKey`] (`(cell_id, name)`, ledger R47 — not `name`
-/// alone, which would collapse two same-named definitions in different
-/// cells to one entry and silently drop the other), regardless of whether
-/// anything else references it.
+/// stores every definition's own result — `Ok` or `Err` — in the returned map,
+/// keyed by [`DefKey`] (`(cell_id, name)`— not `name` alone, which would
+/// collapse two same-named definitions in different cells to one entry and
+/// silently drop the other), regardless of whether anything else references
+/// it.
 ///
-/// **Cross-referencing is still by bare name**, via the internal `resolved`
-/// overlay: a `[Name]` reference from a third definition can only ever name
-/// one target. When two definitions share a name, **the first in document
-/// order wins** — pinned by explicit construction (`primary_for_name` below),
-/// not left as a side effect of fixed-point pass timing, which resolved it
-/// order-dependently before this ruling (an unrelated edit could silently
-/// swing which duplicate a reference saw). This mirrors
-/// [`super::constants::merge_constants`]'s own rule for the same shape of
-/// collision (the first declaration of a name wins its table entry, every
-/// later one reported) — one document format should not resolve the same kind
-/// of collision two different ways. The rejected alternative was making every
-/// referencing cell error too; that buries the one signal the user needs (the
-/// `DuplicateDefinition` error naming the actual mistake, C2 §3.5.A) under
-/// cascading errors on every cell that merely mentions the name. The
-/// non-winning duplicate still gets its own result in the returned map — only
-/// the cross-reference overlay ignores it.
+/// **Cross-referencing is by bare name**, via the internal `resolved` overlay:
+/// a `[Name]` reference can only name one target. When two definitions share a
+/// name, **the first in document order wins** (`primary_for_name` below), as
+/// in [`super::constants::merge_constants`]. Making every referencing cell
+/// error instead would bury the `DuplicateDefinition` error that names the
+/// actual mistake. The non-winning duplicate still gets its own result in the
+/// returned map.
 ///
 /// Dependency edges come from [`channel_refs`] filtered to names present in
 /// `defs` — a `[Name]` reference to a name *not* in `defs` is a base/session
-/// channel and falls through to `lookup` unchanged, exactly as v2's resolver
-/// already does. Evaluation follows the planner's schedule
-/// ([`EvalPlan::schedule`], dependencies first, document order breaking ties):
-/// every definition whose dependencies (edges within `defs`) resolved gets
-/// evaluated via [`evaluate_shared`] (never `parse` +
-/// [`crate::math::eval::eval`] by hand — that would bypass the private
-/// per-pass `MemoLookup`, G6.3) against an [`OverlayLookup`] of everything
-/// resolved so far, layered over `lookup` (definitions win). Every value is
-/// kept ([`Demand::everything`]); [`resolve_planned`] is the form that
-/// releases. A definition that cannot run — a cycle member, or a dependent of
-/// a definition whose own evaluation failed — gets
-/// [`MathEvalErrorKind::UnknownChannel`] (C2 §3.5.A has no dedicated cycle
-/// kind), the message naming the one unresolved dependency that blocked it. A
-/// definition that references itself under a base channel's own name is one
-/// such cycle (L3-R18/R21 addition): because definitions win over session
-/// channels, its own name always resolves to *itself* first, so it can never
-/// read the base channel — it is never ready to run.
+/// channel and falls through to `lookup` unchanged. Evaluation follows the
+/// planner's schedule ([`EvalPlan::schedule`], dependencies first, document
+/// order breaking ties): every definition whose dependencies (edges within
+/// `defs`) resolved gets evaluated via [`evaluate_shared`] (which keeps the
+/// per-pass `MemoLookup`) against an [`OverlayLookup`] of everything resolved
+/// so far, layered over `lookup` (definitions win). Every value is kept
+/// ([`Demand::everything`]); [`resolve_planned`] is the form that releases. A
+/// definition that cannot run — a cycle member, or a dependent of a definition
+/// whose own evaluation failed — gets [`MathEvalErrorKind::UnknownChannel`]
+/// (C2 §3.5.A has no dedicated cycle kind), the message naming the one
+/// unresolved dependency that blocked it. A definition that references itself
+/// under a base channel's own name is one such cycle: because definitions win
+/// over session channels, its own name always resolves to *itself* first, so
+/// it can never read the base channel — it is never ready to run.
 pub fn resolve_workbook_defs(
     defs: &[MathCellDef],
     constants: &HashMap<String, f64>,
@@ -159,12 +145,10 @@ pub struct ResolvedValue {
 /// retain is released once its last consumer has run (or at once, when
 /// nothing reads it), keeping its metadata ([`ResolvedValue`]).
 ///
-/// The results are those of [`resolve_workbook_defs`]'s former fixed-point
-/// pass: the schedule is a topological order, so every definition sees
-/// exactly the dependencies it saw before, R49's first-wins rule is kept by
-/// identity, and a definition caught in or behind a cycle, or behind a
-/// failed dependency, gets the same `UnknownChannel` naming its first
-/// unresolved dependency.
+/// The schedule is a topological order with the first-wins rule kept by
+/// identity. A definition caught in or behind a cycle, or behind a failed
+/// dependency, gets an `UnknownChannel` naming its first unresolved
+/// dependency.
 ///
 /// # Errors
 /// [`EvalCancelled`] when `observer` reports [`EvalObserver::cancelled`],
@@ -331,9 +315,9 @@ impl ChannelLookup for UnitOverlayLookup<'_> {
 /// parses, even overriding a confidently `Known` inference — the author knows
 /// what their CSV column holds and the engine cannot. A disagreement with a
 /// `Known` inference is a diagnostic (the same non-fatal treatment as a
-/// mismatched `+`, R154 §2.1), never a silent override refusal. An annotation
-/// that fails to parse as a unit is *itself* a diagnostic and changes nothing
-/// — the inferred unit stands.
+/// mismatched `+`), never a silent override refusal. An annotation that fails
+/// to parse as a unit is *itself* a diagnostic and changes nothing — the
+/// inferred unit stands.
 fn apply_unit_annotation(
     annotation: Option<&str>,
     unit: crate::math::units::Unit,
@@ -366,15 +350,14 @@ fn apply_unit_annotation(
     }
 }
 
-/// Resolves every `def_line`'s inferred unit (R154 §3's "math definition"
-/// row: `[Name]` resolving to another definition takes that definition's
-/// own inferred unit), in the same dependency order as
-/// [`resolve_workbook_defs`] — a definition referenced by two others infers
-/// its unit once. Deliberately **independent of value evaluation**: a
-/// definition's unit is inferred from its `Ast` alone (R154's "inference is
-/// a separate pass"), never from `resolve_workbook_defs`'s `results`, so a
-/// definition can report a determined unit even when its own evaluation
-/// fails (a mismatched-rate error, say), and vice versa.
+/// Resolves every `def_line`'s inferred unit (`[Name]` resolving to another
+/// definition takes that definition's own inferred unit), in the same
+/// dependency order as [`resolve_workbook_defs`] — a definition referenced by
+/// two others infers its unit once. Deliberately **independent of value
+/// evaluation**: a definition's unit is inferred from its `Ast` alone, never
+/// from `resolve_workbook_defs`'s `results`, so a definition can report a
+/// determined unit even when its own evaluation fails (a mismatched-rate
+/// error, say), and vice versa.
 ///
 /// Cross-referencing is by bare name, first-declaration-wins, mirroring
 /// [`resolve_workbook_defs`]'s `primary_for_name` rule — the same document
@@ -579,8 +562,8 @@ mod tests {
 
     #[test]
     fn resolve_units_a_references_b_takes_bs_own_inferred_unit() {
-        // Arrange — R154 §3: a math-definition [Name] reference takes that
-        // definition's own inferred unit, in dependency order.
+        // Arrange — a math-definition [Name] reference takes that definition's
+        // own inferred unit, in dependency order.
         let defs = vec![def("c1", "A", "[B] * 2", 0), def("c1", "B", "[Travel]", 1)];
         let lk = UnitChannel { name: "Travel", unit: "mm" };
 
@@ -679,8 +662,8 @@ mod tests {
 
     #[test]
     fn resolve_units_annotated_sibling_propagates_its_declared_unit() {
-        // Arrange — R154 §3's cascade, fed by a declaration rather than a
-        // recorded C1 unit
+        // Arrange — the cascade, fed by a declaration rather than a recorded
+        // C1 unit
         let defs = vec![
             def("c1", "A", "[B] * 2", 0),
             def_with_unit("c1", "B", "[Force] / [Travel]", "N/mm", 1),
@@ -830,10 +813,8 @@ mod tests {
 
     #[test]
     fn a_name_repeated_in_two_different_cells_both_still_get_their_own_result_no_panic_no_dropped_entry() {
-        // Arrange — `DuplicateDefinition` (C2 §3.5.A) means two cells can
-        // share a name; before this fix the second cell's `math_cell_defs`
-        // panicked recovering its own result because `results` was keyed by
-        // bare name and the first cell's entry had already been removed.
+        // Arrange — two cells may share a name (`DuplicateDefinition`, C2
+        // §3.5.A); each must still get its own result.
         let defs = vec![def("c1", "x", "1", 0), def("c2", "x", "2", 0)];
 
         // Act

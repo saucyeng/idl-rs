@@ -1,13 +1,6 @@
 //! Host-variable data for `js` cells (C2 §5.1): the `{length, t, v}` channel
-//! shape, the general `channel()` lookup, and the thin `laps`/`session`/
-//! `constants` mappings. Every value here is an **in-process Rust shape**
-//! consumed by L6's Runtime injection (`postMessage` into the sandboxed
-//! iframe) — none of it crosses Tauri IPC (design's "no IPC on the
-//! interaction path" principle; C3 has no byte path for a [`HostChannel`]
-//! yet, a lead-owned flag batched into ledger R21's contract-amendment
-//! list). `host_session`/`host_laps`/`host_constants` have no caller in
-//! wave 1 — host-variable injection is L6's job (plan 96–101) — so nothing
-//! here threads a [`Session`] into Task 9's `eval_cells`.
+//! shape, the general `channel()` lookup, and the thin
+//! `laps`/`session`/`constants` mappings, for the sandboxed iframe's runtime.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -60,10 +53,8 @@ impl From<ValueAxis> for AxisKind {
 
 /// Column-oriented (SoA) channel shape handed to JS host code (C2 §5.1) —
 /// matches `@observablehq/plot`'s tabular-data protocol so `Plot.lineY(x, {x:
-/// "t", y: "v"})` addresses columns by name. **Not an IPC payload** — it never
-/// crosses Tauri IPC as bytes or JSON; decimation to the current tile budget
-/// (C2 §5.1) is the host's job in L6, not [`to_host_channel`]'s (lead-owned
-/// flag).
+/// "t", y: "v"})` addresses columns by name. Decimation (C2 §5.1) is the
+/// caller's job, not [`to_host_channel`]'s.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostChannel {
@@ -104,9 +95,8 @@ pub struct HostChannel {
 /// Converts a resolved channel's `(t_us, v)` pair into the [`HostChannel`]
 /// host-variable shape (C2 §5.1) — the one conversion site every host channel goes
 /// through. `length` is always `v.len()`; values are never dropped to match a
-/// shorter/absent `t_us` (L3-R21 — supersedes the original plan's "empty input →
-/// length 0" rule, which would silently zero out every rate-0/scalar/table-sourced
-/// definition, G8.1). `t` is `t_us[i] as f64 / 1e6` (**µs → seconds**) over
+/// shorter/absent `t_us`, or every rate-0, scalar and table-sourced definition
+/// would be silently empty. `t` is `t_us[i] as f64 / 1e6` (**µs → seconds**) over
 /// `min(t_us.len(), v.len())` entries, so `t` is empty whenever `t_us` is empty
 /// (no recorded axis) — never a synthesized ramp. `unit` is threaded through
 /// verbatim, never computed here — this function has no `Ast` and no
@@ -241,12 +231,10 @@ impl HostChannelView {
 }
 
 /// General host-variable channel lookup (C2 §5.1's `channel(name, {lap,
-/// session})`): resolves `name`, optionally windows to one lap's bounds,
-/// and converts via [`to_host_channel`]. `lookup` is the caller's plain
-/// `ChannelLookup` — Task 9's orchestrator registers every resolved `math`
-/// definition into an overlay over the base session lookup before calling
-/// this (mirroring `resolve.rs`'s `OverlayLookup`, L3-R18a/R22 precedent)
-/// so `channel()` itself only ever needs one plain lookup per session.
+/// session})`): resolves `name`, optionally windows to one lap's bounds, and
+/// converts via [`to_host_channel`]. `lookup` is the caller's plain
+/// `ChannelLookup` with every resolved `math` definition already overlaid on
+/// it.
 ///
 /// `other_session`, when `Some((id, other_lookup))`, is the cross-session
 /// lookup to use *instead of* `lookup` — this signature has no separate
@@ -402,18 +390,16 @@ pub struct HostSession {
 }
 
 /// Maps a [`Session`] to the JS `session` host variable (C2 §5.1). `name` is
-/// always `None` — `Session` (`session/mod.rs:341-362`) has no name field, and
-/// neither does `SessionJson`, C3's `SessionSummary`, or `SessionDetail`
-/// (`runs/2026-09-03/decisions.md` R21). No display string is synthesized
-/// here.
-// TODO: source `HostSession.name` once Isaac rules on Q2's naming convention
+/// always `None`: a session has no name field, and no display string is
+/// synthesized here.
+// TODO: source `HostSession.name` once its naming convention is decided
 // (rider/bike/venue_name/event_name/event_session precedence).
 pub fn host_session(session: &Session) -> HostSession {
     HostSession { id: session.session_id.clone(), name: None, timestamp_utc_ms: session.timestamp_utc_ms }
 }
 
-/// Maps `doc.constants` (Task 6's merged flat table) to the JS `constants`
-/// host variable (C2 §5.1) verbatim.
+/// Maps `doc.constants` (the merged flat table) to the JS `constants` host
+/// variable (C2 §5.1) verbatim.
 pub fn host_constants(doc: &WorkbookDoc) -> HashMap<String, f64> {
     doc.constants.clone()
 }
@@ -438,7 +424,7 @@ mod tests {
         MathLapContext::empty()
     }
 
-    // ---- Step 1: to_host_channel ----
+    // ---- to_host_channel ----
 
     #[test]
     fn recorded_axis_t_us_converts_microseconds_to_seconds() {
@@ -485,7 +471,7 @@ mod tests {
         assert!(got.v.is_empty());
     }
 
-    // ---- Step 2: channel() ----
+    // ---- channel() ----
 
     #[test]
     fn to_host_channel_a_lap_axis_carries_lap_numbers_across_not_microseconds() {
@@ -568,9 +554,8 @@ mod tests {
     fn channel_session_scoped_request_with_no_other_session_data_unknown_channel() {
         // Arrange — "requesting" a cross-session channel is only expressible
         // by handing `other_session`'s lookup in; with `other_session: None`
-        // there is no session data to satisfy the request, so the plain
-        // "not found in the lookup actually available" path applies (L3-R22
-        // doc comment: this signature carries no separate expected-id).
+        // there is no session data to satisfy the request, so the plain "not
+        // found in the lookup actually available" path applies.
         let lookup = MapLookup(HashMap::from([("X", (vec![1.0], 10.0, vec![0]))]));
 
         // Act — "X" lives only in the (unavailable) other session.
@@ -680,7 +665,7 @@ mod tests {
         assert_eq!(got, vec![HostLap { number: 3, start_t: 2.0, end_t: 3.0 }]);
     }
 
-    // ---- Step 3: host_laps / host_session / host_constants ----
+    // ---- host_laps / host_session / host_constants ----
 
     #[test]
     fn host_laps_numbers_from_1_field_for_field_against_main_lap_bounds() {

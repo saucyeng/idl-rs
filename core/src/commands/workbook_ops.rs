@@ -1,11 +1,7 @@
-//! The skeletons behind `workbook new` (via R230's "no CLI-only logic").
+//! The skeletons behind `workbook new`.
 //!
-//! R225 ratified that there is no template *concept* yet — "New from
-//! template" and "Create" fold into one `workbook.new`. A template here is
-//! therefore nothing more than a named starting document: a closed set of
-//! source skeletons, named in
-//! [`WORKBOOK_TEMPLATES`], so adding one is a new
-//! value in that list rather than a new verb or a new ruling.
+//! A template is only a named starting document: a closed set of source
+//! skeletons, named in [`WORKBOOK_TEMPLATES`].
 //!
 //! Skeletons are emitted as workbook *source text*, not as a constructed
 //! `WorkbookDoc`, because source text is what the file holds and what the

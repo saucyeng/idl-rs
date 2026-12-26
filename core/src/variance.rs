@@ -87,11 +87,11 @@ pub fn variance_time(
 /// matching arc length along the lap.
 ///
 /// Linearly interpolates `overlay_samples` at the arc length
-/// `main_arc_lengths[i]` and returns `main_samples[i] - overlay_value`.
-/// NaN where the main arc length falls outside the overlay's range — laps
-/// of different length truncate cleanly. NaN also where the main sample
-/// time falls outside the main lap window (spec §4.2); when
-/// `main_lap_start_sec >= main_lap_end_sec` the gating is disabled.
+/// `main_arc_lengths[i]` and returns `main_samples[i] - overlay_value`. NaN
+/// where the main arc length falls outside the overlay's range — laps of
+/// different length truncate cleanly. NaN also where the main sample time
+/// falls outside the main lap window; when `main_lap_start_sec >=
+/// main_lap_end_sec` the gating is disabled.
 ///
 /// `main_sample_rate_hz`, `main_lap_start_sec`, `main_lap_end_sec`: see
 /// `variance_time`.

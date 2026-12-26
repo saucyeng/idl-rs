@@ -13,14 +13,10 @@
 //!    `plotForm` subset — kept as ordinary Markdown files under
 //!    `docs/reference-src/` and appended in filename order by the caller.
 //!
-//! **Why the retired-name table is generated rather than curated**, despite
-//! ruling R222 item 1 listing it among the curated sections: C2 §3.8 states
-//! outright that `rust/core/src/math/alias.rs`'s `math_name_migrations()` is
-//! the authoritative list and that its own table "must not drift". A third
-//! hand-kept copy of a list that already has a stated single source would be
-//! the drift the ruling's own CI gate exists to catch, so the table is
-//! rendered from `alias.rs` and the curated file beside it carries only the
-//! prose around it (lane self-ruling).
+//! The retired-name table is generated, not curated: C2 §3.8 names
+//! `rust/core/src/math/alias.rs`'s `math_name_migrations()` as the
+//! authoritative list, so the table is rendered from it and the curated file
+//! carries only the prose around it.
 //!
 //! Pure and deterministic: same catalog in, byte-identical Markdown out.
 //! No I/O — the caller (`idl-rs docs workbook`) reads the curated files and

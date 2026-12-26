@@ -19,19 +19,19 @@ pub struct LookupChannel {
     pub samples: Arc<[f64]>,
     pub sample_rate_hz: f64,
     /// Per-sample recording time, **microseconds since the session's first
-    /// sample** — the C1 §8 item 5 resolution: this is
-    /// [`crate::session::Channel::t_us`] verbatim (real recorded time, not a
-    /// synthesized `i / rate` ramp), threaded through so downstream math
-    /// stays aligned to when a sample actually happened. Empty is the
-    /// explicit "no established time axis" marker (rate-0/table sources,
-    /// or a test double that declines to model time) — never a fabricated
-    /// ramp. `samples.len() == t_us.len()` whenever `t_us` is non-empty.
+    /// sample**: [`crate::session::Channel::t_us`] verbatim (real recorded
+    /// time, not a synthesized `i / rate` ramp), threaded through so
+    /// downstream math stays aligned to when a sample actually happened. Empty
+    /// is the explicit "no established time axis" marker (rate-0/table
+    /// sources, or a test double that declines to model time) — never a
+    /// fabricated ramp. `samples.len() == t_us.len()` whenever `t_us` is
+    /// non-empty.
     pub t_us: Arc<[i64]>,
 }
 
 /// Resolves `[Name]` channel references to sample data. Implemented by
 /// `SessionHandle` (base + synthesized + math-store channels) and by test
-/// doubles. A future Rust dependency resolver is just another impl (spec §5).
+/// doubles. A future Rust dependency resolver is just another impl.
 pub trait ChannelLookup {
     fn lookup(&self, name: &str) -> Option<LookupChannel>;
 
@@ -68,8 +68,7 @@ pub trait ChannelLookup {
     /// `None` for fixed-rate or absent channels. Default `None`;
     /// `SessionHandle` overrides it (GPS channels carry per-fix event times).
     /// A seconds view of [`Channel::t_us`](crate::session::Channel::t_us) kept
-    /// for the estimator (`estimate/run.rs`'s one consumer); new code reads
-    /// [`LookupChannel::t_us`] instead (C1 §8 item 5) — unchanged this task.
+    /// for the estimator; other code reads [`LookupChannel::t_us`].
     fn sample_times(&self, _name: &str) -> Option<Vec<f64>> {
         None
     }
@@ -147,8 +146,8 @@ impl ChannelLookup for MemoLookup<'_> {
 }
 
 /// Overlay (reference) session data for `variance_*`. Crosses as a second
-/// handle/lookup — overlay channels are read Rust-side, never marshalled
-/// (spec §6). Constructed by the bridge from the second `RustOpaque<SessionHandle>`.
+/// handle/lookup — overlay channels are read Rust-side, never marshalled.
+/// Constructed by the bridge from the second `RustOpaque<SessionHandle>`.
 #[derive(Clone)]
 pub struct MathOverlay {
     /// Lookup over the overlay session (its channels, read Rust-side).
@@ -323,7 +322,7 @@ pub struct EvalOutput {
     /// [`LookupChannel::t_us`]), owned rather than shared since this is the
     /// outer return value, not an intermediate widened once per pass. Empty
     /// for a scalar result or a channel with no established time axis; see
-    /// [`ChannelValue::t_us`]'s doc comment (C1 §8 item 5).
+    /// [`ChannelValue::t_us`]'s doc comment.
     ///
     /// On a [`ValueAxis::Lap`] result these are 1-based lap numbers, not
     /// microseconds — see [`ChannelValue::t_us`].
@@ -716,10 +715,9 @@ pub(super) fn require_same_shape(
 /// typed error naming both shapes — never a positional pairing of lap 3 with
 /// the third sample, which is C2 §3.6.2's whole reason for naming axes.
 ///
-/// Reported as [`MathEvalErrorKind::Type`], not a new `ShapeMismatch` kind:
-/// C3's error-kind enum is contract, this lane does not widen it, and a shape
-/// mismatch *is* an operand-type mismatch. The message carries the shapes in
-/// §3.6.1's written form so the reader sees `[lap]` and `[t]`, not prose.
+/// Reported as [`MathEvalErrorKind::Type`]: a shape mismatch *is* an
+/// operand-type mismatch. The message carries the shapes in C2 §3.6.1's
+/// written form, so the reader sees `[lap]` and `[t]`.
 ///
 /// Scalar operands never reach here — C2 §3.6.2 rule 1 makes a rank-0 value
 /// combine with any shape, so the channel×scalar arms keep the channel's axis
@@ -744,12 +742,11 @@ fn combine_axis(
 }
 
 /// Resolves the `t_us` of a channel×channel [`elemwise`] result: when both
-/// operands carry a non-empty axis they must be identical (a silent
-/// misalignment is exactly the class of bug C1 §8 item 5 exists to prevent) —
-/// mismatched axes are a typed `Runtime` error naming both, not a guess at
-/// which one is "right". When either side is empty (no established axis — e.g.
-/// a table-column or scalar-derived operand) the result inherits whichever
-/// side is non-empty, or stays empty when both are.
+/// operands carry a non-empty axis they must be identical — mismatched axes
+/// are a typed `Runtime` error naming both, not a guess at which one is
+/// "right". When either side is empty (no established axis — e.g. a
+/// table-column or scalar-derived operand) the result inherits whichever side
+/// is non-empty, or stays empty when both are.
 pub(super) fn combine_t_us(op_name: &str, a: &Arc<[i64]>, b: &Arc<[i64]>) -> Result<Arc<[i64]>, MathEvalError> {
     if a.is_empty() {
         return Ok(b.clone());
@@ -1213,26 +1210,18 @@ pub(super) fn require_ref_channel(v: &Value, ctx: &str) -> Result<(Arc<[f64]>, f
 // `main_lap_bounds`, or `None` when no window is selected at all (gate off).
 // Mirrors the uniform-time `_mainLapWindow`.
 //
-// `None` and `Some((s, e))` are the two states, and they cannot be spelled the
-// same way (closing the follow-up R128 filed): a resolved window is always
-// `Some`, *including* an empty one (`s >= e`), and "no window selected" is
-// never a pair of numbers. Before this, both states shared the exact value
-// `(0.0, 0.0)`, so a window resolving to zero seconds was indistinguishable
-// from an absent one — the conflation that produced R119, R128 and R130
-// through three different doors.
+// `None` and `Some((s, e))` are two states that cannot be confused: a resolved
+// window is always `Some`, *including* an empty one (`s >= e`), and "no window
+// selected" is never a pair of numbers.
 //
-// `main_lap_bounds` has two possible shapes, and they read differently: the
-// whole-session `load_lap_context(selection = None)` path fills it with every
-// lap in `session.json`'s order, so `main_lap_number` (1-based) is a genuine
-// index into it (`get(n - 1)`). A single *window* — one resolved
-// lap/session/range span (S1, `load_window_context`) — is always a one-entry
-// vec, and `main_lap_number` there is a fixed `Some(1)` marker ("a main lap is
-// designated"), not a position; treating a 1-entry vec as number-indexed
-// silently fell back to `None` for any lap number other than 1 and switched
-// gating off entirely (`variance_time`/`variance_dist`'s gate is `start <
-// end`) — the live defect this function now closes. A one-entry vec is
-// therefore always read directly, regardless of what `main_lap_number` says;
-// only a longer vec is still indexed by lap number.
+// `main_lap_bounds` has two possible shapes. The whole-session
+// `load_lap_context(selection = None)` path fills it with every lap in
+// `session.json`'s order, so `main_lap_number` (1-based) is an index into it
+// (`get(n - 1)`). A single *window* (`load_window_context`) is always a
+// one-entry vec, where `main_lap_number` is a lap's number or just a marker,
+// not a position. So a one-entry vec is read directly, whatever
+// `main_lap_number` says: indexing it would miss and silently switch gating
+// off (`variance_time`/`variance_dist`'s gate is `start < end`).
 pub(crate) fn main_lap_window(lap_ctx: &MathLapContext) -> Option<(f64, f64)> {
     match (lap_ctx.main_lap_number, lap_ctx.main_lap_bounds.as_slice()) {
         (Some(_), [only]) => Some(*only),
@@ -1335,16 +1324,12 @@ pub(super) fn describe_channel(ch: &ChannelValue) -> String {
 // `full_session_span_us`) — the last sample's own timestamp as `end_sec`
 // silently drops it, since it lands exactly on the excluded boundary.
 //
-// Whole range (no narrowing) when: the gate is off (`main_lap_window` returns
-// `None` — "no window selected", which is a *different value* from any
-// resolved window, never merely a different pair of numbers), or
-// `sample_rate_hz <= 0.0` — a `{col[]}` whole-column table reference has no
-// time axis and is never windowed. A resolved but non-narrowing window
-// (`Some((s, e))` with `s >= e`) yields `(0, 0)`, never `(0, len)`: conflating
-// "no window" with "an empty window" here is what let a Range clamped past the
-// session's end silently read back as the whole channel instead of nothing
-// selected. Since R128 item 3 the two states are distinct in the type, so this
-// can no longer be got wrong by writing the wrong comparison.
+// Whole range (no narrowing) when the gate is off (`main_lap_window` returns
+// `None`), or `sample_rate_hz <= 0.0` — a `{col[]}` whole-column table
+// reference has no time axis and is never windowed. A resolved but empty
+// window (`Some((s, e))` with `s >= e`) yields `(0, 0)`, never `(0, len)`, so
+// a range clamped past the session's end selects nothing rather than the whole
+// channel.
 fn window_index_range(lap_ctx: &MathLapContext, sample_rate_hz: f64, len: usize) -> (usize, usize) {
     if sample_rate_hz <= 0.0 {
         return (0, len);
@@ -1399,18 +1384,14 @@ pub(super) fn mean_across_overlays(series: &[Vec<f64>]) -> Vec<f64> {
 }
 
 // Resolves the per-sample time base for lap-aware functions as a closed-form
-// `(len, rate)`: consumers compute `i as f64 / rate` at the point of use, so
-// `Time` is never widened just to read its dims. Prefers an explicit `Time`
-// channel's dims; else the highest-rate channel's dims; else an empty 10 Hz
-// base. TODO: `Time`'s real per-sample values are `t_us[i] / 1e6` from its
-// winning source channel (session::synthesis.rs:64), not a uniform `i/rate`
-// ramp — they can drift once a source has drops or burst-seam correction. This
-// closed form's `i as f64 / rate` computation is therefore only an
-// approximation of `Time`'s actual values; current_lap()/sector_number() (the
-// only closed-form consumers, eval.rs A10) inherit that measured drift. Fixing
-// this means either widening `Time` here (losing the zero-storage win) or
-// exposing its t_us via a new dims-only accessor — deferred pending a decision
-// on which; not this task's scope.
+// `(len, rate)`, so `Time` is never widened just to read its dims. Prefers an
+// explicit `Time` channel's dims; else the highest-rate channel's dims; else
+// an empty 10 Hz base. TODO: `Time`'s real per-sample values are `t_us[i] /
+// 1e6` from its winning source channel (session::synthesis.rs:64), not a
+// uniform `i/rate` ramp — they can drift once a source has drops or burst-seam
+// correction. current_lap()/sector_number() inherit that error. Fixing it
+// means widening `Time` here or exposing its t_us through a dims-only
+// accessor.
 pub(super) fn resolve_time_base(lookup: &dyn ChannelLookup) -> (usize, f64) {
     if let Some((len, rate)) = lookup.channel_dims("Time") {
         if len > 0 && rate > 0.0 {
@@ -1493,10 +1474,10 @@ pub(super) fn take_kwarg<'a>(
     }
 }
 
-/// C2 §3.2's third keyword-argument rule: every name in `kwargs` must be
-/// one of `accepted` — an unknown keyword is a typed error, never silently
-/// dropped (a false friend in parameter form, plan §2). Call once per
-/// function, before inspecting any individual keyword.
+/// C2 §3.2's third keyword-argument rule: every name in `kwargs` must be one
+/// of `accepted` — an unknown keyword is a typed error, never silently dropped
+/// (a false friend in parameter form). Call once per function, before
+/// inspecting any individual keyword.
 pub(super) fn reject_unknown_kwargs(fn_name: &str, kwargs: &Kwargs, accepted: &[&str]) -> Result<(), MathEvalError> {
     for key in kwargs.keys() {
         if !accepted.contains(&key.as_str()) {
@@ -1570,10 +1551,7 @@ pub(super) fn parse_fft_scaling(s: &str, fn_name: &str) -> Result<crate::fft::Sc
 }
 
 /// `welch`'s `average=`. `"mean"`/`"median"` are scipy's own two values;
-/// `"max"`/`"none"` are idl1 extensions beyond scipy's API (ruling R63 (3))
-/// — kept reachable under the same keyword since they already existed on
-/// [`crate::fft::Averaging`], per R143's "diverge deliberately where not
-/// equivalent" rather than dropping them to fit scipy's smaller surface.
+/// `"max"`/`"none"` are idl1 extensions beyond scipy's API.
 pub(super) fn parse_fft_averaging(s: &str, fn_name: &str) -> Result<crate::fft::Averaging, MathEvalError> {
     use crate::fft::Averaging;
     match s {
@@ -1616,13 +1594,12 @@ fn call_function_with(
 
 /// [`MathEvalErrorKind::UnknownFunction`] for an unrecognised call name —
 /// drawn from [`crate::math::math_name_migrations`] when `name` is a retired
-/// spelling (plan §3.3, C2 §3.8), so the error stays helpful after the
-/// one-revision compatibility window closes rather than just saying the name
-/// doesn't exist. A `version: 3` document never reaches this arm for a retired
-/// name at all — `migrate_document` rewrites it in memory before evaluation
-/// (plan §3.3) — so every call here is either a genuine typo or a `version: 4`
-/// document deliberately reusing a name the language retired (never silently
-/// accepted).
+/// spelling (C2 §3.8), so the error stays helpful after the one-revision
+/// compatibility window closes rather than just saying the name doesn't exist.
+/// A `version: 3` document never reaches this arm for a retired name at all —
+/// `migrate_document` rewrites it in memory before evaluation — so every call
+/// here is either a genuine typo or a `version: 4` document deliberately
+/// reusing a name the language retired (never silently accepted).
 fn unknown_function_error(name: &str) -> MathEvalError {
     match crate::math::math_name_migrations().iter().find(|m| m.old == name) {
         // `fft` retired to two functions, not one — `new` is only the
@@ -2126,8 +2103,8 @@ mod tests {
 
     #[test]
     fn fft_is_retired_and_names_both_replacements() {
-        // Arrange — R146/R151 item 1, plan §1 row 3: `fft` is retired and
-        // reserved, never a second dispatch arm.
+        // Arrange — `fft` is a reserved retired name, never a second dispatch
+        // arm.
         let lk = lookup(&[("a", vec![0.0; 8], 100.0)]);
 
         // Act
@@ -2163,8 +2140,8 @@ mod tests {
                     assert!((got - want).abs() < 1e-9, "{got} vs {want}");
                 }
                 assert_eq!(c.sample_rate_hz, 100.0);
-                // Since 2026-11-24 a spectrum carries its bins' frequencies
-                // (µHz): 8 samples at 100 Hz → 12.5 Hz bins.
+                // A spectrum carries its bins' frequencies (µHz): 8 samples at
+                // 100 Hz → 12.5 Hz bins.
                 assert_eq!(c.axis, crate::math::value::ValueAxis::Frequency);
                 assert_eq!(&c.t_us[..2], &[0, 12_500_000]);
             }
@@ -2349,12 +2326,12 @@ mod tests {
         assert_eq!(out, 2.0);
     }
 
-    // ---- R123/R124: scalar aggregates are windowed (aggregation domain =
-    // the selected window), while the input channel stays session-length. ----
+    // ---- scalar aggregates are windowed (aggregation domain = the selected
+    // window), while the input channel stays session-length. ----
 
-    // A single-window `MathLapContext`, mirroring `load_window_context`'s real
-    // shape (S1): one bounds entry, `main_lap_number = Some(1)` ("a main lap
-    // is designated" marker, not a position).
+    // A single-window `MathLapContext`, mirroring `load_window_context`'s
+    // shape: one bounds entry, `main_lap_number = Some(1)` ("a main lap is
+    // designated" marker, not a position).
     fn window_ctx(start_s: f64, end_s: f64) -> MathLapContext {
         MathLapContext {
             main_lap_bounds: vec![(start_s, end_s)],
@@ -2414,23 +2391,13 @@ mod tests {
     #[test]
     fn scalar_aggregates_over_a_session_span_window_match_the_unwindowed_result() {
         // Arrange — a window whose bounds are the whole recorded span
-        // (`SpanDto::Session`'s shape) must change nothing: the regression
-        // that proves scope changed, not arithmetic. The bound is built the
-        // way `idl1-bridge`'s `full_session_span_us`/`resolve_window` actually
-        // produce it for `SpanDto::Session`, not a fabricated duration-shaped
-        // `(0.0, 1.0)`: 10 samples at 10 Hz have `t_us` 0, 100_000, …,
-        // 900_000, so `end_sec` is one microsecond past the *last* sample's
-        // own timestamp, `(900_000 + 1) / 1e6`. The old fabricated `(0.0,
-        // 1.0)` bound happened to equal this by coincidence (10 samples / 10
-        // Hz = 1.0 s exactly) and so never caught the drop; the old *buggy*
-        // production bound was `(0.0, 0.9)` — the last sample's own timestamp,
-        // excluded by `window_index_range`'s half-open `[start, end)`.
-        // Confirmed by hand: swapping `end_s` below back to `0.9` fails every
-        // one of these aggregates against the pre-fix code. The last sample is
-        // `4.5`, not `0.0` — a zero last sample makes `sum` numerically
-        // identical whether it is included or not, so it alone would not catch
-        // the drop (R130 review note); every other value here is already
-        // distinct and nonzero.
+        // (`SpanDto::Session`'s shape) must change nothing. 10 samples at 10
+        // Hz have `t_us` 0, 100_000, …, 900_000, so `end_sec` is one
+        // microsecond past the *last* sample's own timestamp, `(900_000 + 1) /
+        // 1e6`, as the bridge's `resolve_window` produces it. An end of `0.9`
+        // would drop the last sample, since `window_index_range` is half-open.
+        // The last sample is `4.5`, not `0.0`: a zero would leave `sum`
+        // identical either way.
         let samples = vec![1.0, 2.0, 3.0, 10.0, 5.0, 6.0, 7.0, 8.0, 9.0, 4.5];
         let lk = lookup(&[("a", samples, 10.0)]);
         let last_us: i64 = 900_000;
@@ -2483,9 +2450,8 @@ mod tests {
         // Arrange — a realistic extreme: ~30 minutes at 1 kHz (1,800,000
         // samples). `window_index_range`'s `ceil(bound_sec * rate)` and
         // `variance_time`'s per-sample gate `i as f64 / rate < end_sec` are
-        // algebraically equal, not bit-identical (R126's accepted Minor) —
-        // this documents that they still agree at this scale rather than
-        // pretending the float limitation away.
+        // algebraically equal, not bit-identical; they must still agree at
+        // this scale.
         let rate_hz = 1000.0;
         let len: usize = 30 * 60 * 1000; // 1,800,000 samples
         let last_us = (len as i64 - 1) * 1000; // 1 ms per sample at 1 kHz
@@ -2795,10 +2761,9 @@ mod tests {
 
     #[test]
     fn where_branch_at_a_different_sample_rate_is_the_typed_rate_error_not_an_index_panic() {
-        // Arrange — P0-3: an 800 Hz condition over a 1 Hz branch, the shape
-        // of `where(sector_number() == 3, [GPS_SpeedKmh], 0)`. Before this
-        // check the branch was indexed with the condition's index and
-        // answered "Sample index N out of bounds".
+        // Arrange — an 800 Hz condition over a 1 Hz branch, the shape of
+        // `where(sector_number() == 3, [GPS_SpeedKmh], 0)`. Without a length
+        // check the branch would be read past its end.
         let lk = lookup(&[("fast", vec![1.0, 1.0, 0.0, 1.0], 800.0), ("slow", vec![7.0], 1.0)]);
 
         // Act
@@ -3122,16 +3087,11 @@ mod tests {
 
     #[test]
     fn variance_time_main_lap_number_other_than_one_over_single_entry_bounds_still_gates() {
-        // Arrange — a window-scoped `MathLapContext` (S1): exactly one entry
-        // in `main_lap_bounds` (0..5 s) but `main_lap_number = Some(3)`, since
-        // a window's lap number is no longer an index into that vec. Before
-        // the fix, `main_lap_window` read `main_lap_bounds.get(3 - 1)` on a
-        // 1-element vec, missed, and fell back to "no window selected".
-        // `variance_time`'s gate is `start < end` (`variance.rs`'s
-        // `variance_time`), and no window selected disables that gate
-        // entirely, so every sample (including t = 9 s, well outside the real
-        // 0..5 s window) passed through ungated. The regression this guards is
-        // samples at/after t = 5 s must be `NaN`.
+        // Arrange — a window-scoped `MathLapContext`: exactly one entry in
+        // `main_lap_bounds` (0..5 s) but `main_lap_number = Some(3)`, which is
+        // not an index into that vec. Samples at/after t = 5 s must be `NaN`;
+        // reading the vec by number would miss, and "no window selected"
+        // disables `variance_time`'s gate.
         let lon: Vec<f64> = (0..10).map(|i| i as f64 * 0.001).collect();
         let lat = vec![0.0; 10];
         let epoch: Vec<f64> = (0..10).map(|i| (i * 1000) as f64).collect();
@@ -3223,7 +3183,7 @@ mod tests {
 
     #[test]
     fn rotate_axis_through_parser_maps_x_to_y() {
-        // Arrange — π/2 as a literal (independent of the universal-constant lane).
+        // Arrange — π/2 as a literal.
         let lk = lookup(&[]);
 
         // Act — rotate x̂ by 90° about Z → ŷ; extract y.
@@ -3254,14 +3214,13 @@ mod tests {
 
     #[test]
     fn frame_at_axle_centripetal_vertical_matches_hand_calc() {
-        // Arrange — the worked example (design §"Worked example: frame-at-axle"),
-        // reduced to a constant pitch-rate case so the result is hand-checkable.
-        // IMU0 frame, +X rear, +Y right, +Z up; lever r = (-0.835, 0, -0.46) m.
-        // Constant GyroY = 100 dps → ωy = 100·0.0174533 rad/s, GyroX=GyroZ=0.
-        // alpha = differentiate(ω) ≈ 0 at interior samples, so the vertical
-        // lever term is purely centripetal: vz(ω × (ω × r)).
-        // ω = (0, ωy, 0); ω×r = (-0.46·ωy, 0, 0.835·ωy);
-        // ω×(ω×r) = (0.835·ωy², 0, 0.46·ωy²) ⇒ vz = 0.46·ωy².
+        // Arrange — a frame-at-axle acceleration, reduced to a constant
+        // pitch-rate case so the result is hand-checkable. IMU0 frame, +X rear,
+        // +Y right, +Z up; lever r = (-0.835, 0, -0.46) m. Constant GyroY = 100
+        // dps → ωy = 100·0.0174533 rad/s, GyroX=GyroZ=0. alpha = differentiate(ω)
+        // ≈ 0 at interior samples, so the vertical lever term is purely
+        // centripetal: vz(ω × (ω × r)). ω = (0, ωy, 0); ω×r = (-0.46·ωy, 0,
+        // 0.835·ωy); ω×(ω×r) = (0.835·ωy², 0, 0.46·ωy²) ⇒ vz = 0.46·ωy².
         // front_axle_vert = AccelZ_g + 0.46·ωy²/9.81.
         let n = 20;
         let gyro_y = vec![100.0; n]; // dps, constant
@@ -3339,8 +3298,7 @@ mod tests {
 
     #[test]
     fn clip_still_guards_against_nan_and_lo_greater_than_hi_under_its_new_name() {
-        // Arrange — R146's clamp→clip rename must not lose the panic fix
-        // (plan §4 Task 1).
+        // Arrange — `clip` with reversed bounds must not panic.
         let lk = lookup(&[("a", vec![0.0; 4], 10.0)]);
 
         // Act
@@ -3365,10 +3323,7 @@ mod tests {
 
     #[test]
     fn where_with_a_scalar_cond_selects_the_whole_branch_additive_widening() {
-        // Arrange — plan §1 row 7: widening `cond` to accept a scalar is
-        // additive; every existing per-sample (channel-cond) call is
-        // untouched (see `where`'s own `parity_if_branch_selection`-derived
-        // coverage in `tests_parity.rs`).
+        // Arrange — `cond` may be a scalar as well as a channel.
         let lk = lookup(&[("t", vec![1.0, 2.0, 3.0], 10.0), ("f", vec![4.0, 5.0, 6.0], 10.0)]);
 
         // Act
@@ -3403,7 +3358,7 @@ mod tests {
 
     #[test]
     fn the_cosmetic_four_retired_names_each_name_their_replacement() {
-        // Arrange / Act / Assert — R143/R151, plan §4 Task 10.
+        // Arrange / Act / Assert
         let lk = lookup(&[("a", vec![1.0, 2.0], 10.0)]);
         for (old, new) in [("p", "percentile"), ("clamp", "clip"), ("if", "where"), ("integrate", "cumulative_trapezoid")] {
             let err = eval_expr(&format!("{old}([a], [a], [a])"), &lk).unwrap_err();
@@ -3414,9 +3369,8 @@ mod tests {
 
     #[test]
     fn angle_between_orthogonal_channels_is_half_pi() {
-        // Arrange — R143/R151 item 4: `numpy.angle` is complex phase, so
-        // the language's own angle-between-vectors function takes a
-        // deliberately different name.
+        // Arrange — `numpy.angle` is complex phase, so the language's own
+        // angle-between-vectors function takes a deliberately different name.
         let lk = lookup(&[("dummy", vec![0.0], 1.0)]);
         let ast = crate::math::parse::parse(
             "angle_between(vec(1, 0, 0), vec(0, 1, 0))",
@@ -3455,9 +3409,9 @@ mod tests {
 
     #[test]
     fn unknown_function_a_retired_name_names_its_replacement() {
-        // Arrange — plan §3.3: a `version: 4` document reusing a retired name
-        // is a typed error naming the replacement, drawn from the same table
-        // C2 §3.8 mirrors.
+        // Arrange — a `version: 4` document reusing a retired name is a typed
+        // error naming the replacement, drawn from the same table C2 §3.8
+        // mirrors.
         let lk = lookup(&[("X", vec![1.0], 10.0)]);
 
         // Act
@@ -3547,7 +3501,7 @@ mod tests {
         assert_eq!(strict.len(), 5, "10 ms is not under 5 % of 90 ms, so it is kept");
     }
 
-    // ---- L3 Task 5: per-sample t_us propagation (C1 §8 item 5) ----
+    // ---- per-sample t_us propagation ----
 
     #[test]
     fn add_two_channels_with_identical_t_us_result_carries_the_same_t_us() {
@@ -4175,8 +4129,7 @@ mod tests {
 
     #[test]
     fn resample_with_a_sample_count_second_argument_says_that_form_is_not_implemented() {
-        // Arrange — `resample(ch, 4096)`, the scipy-style form C2 §3.3
-        // reserved before R242.
+        // Arrange — `resample(ch, 4096)`, the unsupported scipy-style form.
         let lk = timed(&[("x", vec![1.0, 2.0], 1000.0, vec![0, 1000])]);
 
         // Act
@@ -4202,8 +4155,7 @@ mod tests {
 
     #[test]
     fn a_rate_mismatch_names_resample_as_the_way_out() {
-        // Arrange — finding 3: the error used to recommend an unimplemented
-        // function.
+        // Arrange — the error must not recommend an unimplemented function.
         let lk = lookup(&[("a", vec![1.0, 2.0], 100.0), ("b", vec![1.0, 2.0], 50.0)]);
 
         // Act
@@ -4320,7 +4272,7 @@ mod tests {
 
     #[test]
     fn a_time_axis_mismatch_names_resample_as_the_way_out() {
-        // Arrange — finding 5: two IMUs at the same rate on different clocks.
+        // Arrange — two IMUs at the same rate on different clocks.
         let lk = timed(&[
             ("a", vec![1.0, 2.0], 1000.0, vec![0, 1000]),
             ("b", vec![1.0, 2.0], 1000.0, vec![7, 1007]),

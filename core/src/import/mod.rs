@@ -1,6 +1,6 @@
 //! Non-device source importers (FIT, GPX, CSV) producing the canonical
 //! [`Session`] model (contract C1 §2). Pure: no I/O beyond bytes the caller
-//! already read, no Tauri, no network (CLAUDE.md §2 — this is `core`).
+//! already read, no Tauri, no network.
 //!
 //! Format-specific code runs once, at import — everything downstream of [`Importer::import`] reads the same
 //! [`Session`]/[`Channel`](crate::session::Channel) shape regardless of
@@ -27,11 +27,10 @@ pub trait Importer {
     fn source_format(&self) -> SourceFormat;
 
     /// Parses `bytes` — the exact, immutable content of the source blob, as
-    /// read from disk by the caller — into a [`Session`]. `blob_sha256` is
-    /// the caller-computed SHA-256 hex digest of `bytes` (CAS hashing is
-    /// C4's/L1's job, not repeated here); this function only stamps it onto
-    /// [`Session::blob_sha256`] and derives [`Session::session_id`] from it
-    /// via [`session_id_from_blob_hash`].
+    /// read from disk by the caller — into a [`Session`]. `blob_sha256` is the
+    /// caller-computed SHA-256 hex digest of `bytes`; this function only
+    /// stamps it onto [`Session::blob_sha256`] and derives
+    /// [`Session::session_id`] from it via [`session_id_from_blob_hash`].
     fn import(&self, bytes: &[u8], blob_sha256: &str) -> Result<ImportedSession, ImporterError>;
 
     /// This importer implementation's own version string (C1 §4.3 —
@@ -43,9 +42,8 @@ pub trait Importer {
 
 /// One [`Importer::import`] call's result: the parsed session plus any
 /// non-fatal warnings raised while recovering readable data. Never silently
-/// drops a warning-worthy condition and never panics on it either. Renamed
-/// from the plan's original `ImportOutcome` to avoid a name collision with
-/// landed `idl_library::import::ImportOutcome`.
+/// drops a warning-worthy condition and never panics on it either. Not to be
+/// confused with `idl_library::import::ImportOutcome`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ImportedSession {
     /// The parsed session.
@@ -55,10 +53,9 @@ pub struct ImportedSession {
     pub warnings: Vec<ImporterWarning>,
 }
 
-/// One non-fatal advisory raised during import. CLAUDE.md §5 — recover what is
-/// readable, never crash on bad data, never silently drop it either. Renamed
-/// from the plan's original `ImportWarning` to avoid a name collision with
-/// landed [`crate::session::ImportWarning`].
+/// One non-fatal advisory raised during import. Recover what is readable,
+/// never crash on bad data, never silently drop it either. Not to be confused
+/// with [`crate::session::ImportWarning`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImporterWarning {
     /// Human-readable text describing what was recovered/dropped and why.
@@ -73,9 +70,9 @@ impl ImporterWarning {
 }
 
 /// Derives `session_id` for a non-device source (C4 §3): the first 16
-/// lowercase hex characters of `blob_sha256`. Collision extension (18, 20,
-/// ... hex characters, on a real catalog collision) needs catalog state
-/// this pure function does not have — L1's job at catalog-insert time.
+/// lowercase hex characters of `blob_sha256`. Collision extension (18, 20, ...
+/// hex characters, on a real catalog collision) needs catalog state this pure
+/// function does not have, so the catalog does it.
 ///
 /// Precondition (C4 §3, not validated here): `blob_sha256` must already be
 /// a valid SHA-256 hex digest (64 lowercase hex characters). Every real
@@ -95,8 +92,8 @@ pub fn session_id_from_blob_hash(blob_sha256: &str) -> String {
 /// One importer this module can run, enumerable for C3 §3.3's
 /// `list_importers()`. Deliberately does **not** include `.idl0` — that source
 /// has its own entry point (`idl_library::import::import_idl0`), outside this
-/// trait's scope and outside `core::import`'s dispatch; L5's `import_file`
-/// Tauri command adds an `"idl0"` row of its own when building the full
+/// trait's scope and outside `core::import`'s dispatch; `import_file` Tauri
+/// command adds an `"idl0"` row of its own when building the full
 /// `list_importers()` response.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ImporterInfo {
@@ -104,10 +101,7 @@ pub struct ImporterInfo {
     /// importer produces (e.g. `"gpx"`) — the vocabulary `import_file`'s
     /// `importer_id` argument is validated against (C3 §3.3).
     pub id: &'static str,
-    /// Human-readable label (C3 §3.3, e.g. `"GPX track"`) — this task's own
-    /// invention, no contract or design-doc text fixes exact wording
-    /// (non-blocking, same treatment C1 §4.2 gives the `csv` `source_kind`
-    /// token: revisit if Isaac wants different copy).
+    /// Human-readable label (C3 §3.3, e.g. `"GPX track"`).
     pub label: &'static str,
     /// Lowercase file extensions this importer covers, without the leading
     /// dot (e.g. `&["gpx"]`) — `import_file`'s auto-detect path and
@@ -156,7 +150,7 @@ const IMPORTER_TABLE: &[ImporterEntry] = &[
 ];
 
 /// Lists every importer this module can run (C3 §3.3 `list_importers`),
-/// excluding `.idl0` (R51 Q1 — see [`ImporterInfo`]'s doc comment).
+/// excluding `.idl0` (see [`ImporterInfo`]'s doc comment).
 pub fn importers() -> &'static [ImporterInfo] {
     // Built once from `IMPORTER_TABLE`'s own `info` fields — a `OnceLock`
     // avoids re-allocating on every call while keeping `IMPORTER_TABLE`
@@ -166,10 +160,8 @@ pub fn importers() -> &'static [ImporterInfo] {
 }
 
 /// Selects an importer by lowercase file extension (without the dot). `None`
-/// for anything this module does not (yet) cover — the caller (CLI/L1 store)
-/// decides how to report an unrecognised extension. Reads [`IMPORTER_TABLE`]
-/// rather than hand-matching each extension — the table is the one place an
-/// extension is spelled out.
+/// for anything this module does not (yet) cover; the caller decides how to
+/// report an unrecognised extension. Reads [`IMPORTER_TABLE`].
 pub fn importer_for_extension(ext: &str) -> Option<Box<dyn Importer>> {
     IMPORTER_TABLE
         .iter()
@@ -188,13 +180,12 @@ pub fn importer_for_id(importer_id: &str) -> Option<Box<dyn Importer>> {
 }
 
 /// The running build's importer-version string for `importer_id`, the one
-/// place that unifies `.idl0`'s own entry point (`crate::parse`, outside
-/// this module's [`IMPORTER_TABLE`] by design — [`ImporterInfo`]'s doc
-/// comment) with [`IMPORTER_TABLE`]'s own `"gpx"`/`"fit"`/`"csv"` entries,
-/// mirroring what L5's `list_importers` Tauri command already does when it
-/// adds an `"idl0"` row of its own (C3 §3.3 `list_stale_sessions`, which
-/// compares a catalogued session's stored version against this). `None` for
-/// any other id.
+/// place that unifies `.idl0`'s own entry point (`crate::parse`, outside this
+/// module's [`IMPORTER_TABLE`] by design — [`ImporterInfo`]'s doc comment)
+/// with [`IMPORTER_TABLE`]'s own `"gpx"`/`"fit"`/`"csv"` entries, mirroring
+/// what `list_importers` Tauri command already does when it adds an `"idl0"`
+/// row of its own (C3 §3.3 `list_stale_sessions`, which compares a catalogued
+/// session's stored version against this). `None` for any other id.
 pub fn current_importer_version(importer_id: &str) -> Option<&'static str> {
     if importer_id == "idl1" {
         return Some(crate::parse::IDL1_IMPORTER_VERSION);
@@ -211,7 +202,7 @@ mod tests {
 
     /// Proves the trait's own shape (object-safety, method signatures)
     /// independently of any real format parser — GPX/FIT/CSV each get their
-    /// own golden tests in their own modules (Tasks 3-5).
+    /// own golden tests in their own modules.
     struct StubImporter;
     impl Importer for StubImporter {
         fn source_format(&self) -> SourceFormat {

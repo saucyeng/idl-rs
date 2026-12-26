@@ -1,12 +1,11 @@
 //! Renders a cell's prose Markdown (`CellDoc::prose_before`/`prose_after`, C2
 //! §2.4) to HTML for the sandbox iframe to display. Every `${…}` inline span
-//! (C2 §5.2) found by [`find_inline_exprs`] — reused here, not re-scanned —
-//! becomes a `<span data-span-id="…"></span>` placeholder for the sandbox to
-//! fill once it evaluates the expression (not this module's job). Raw HTML the
-//! author typed is escaped rather than passed through: R69's model is that
-//! prose HTML lands in the sandbox iframe, and a `.idl1wb` file can arrive
-//! over LAN sync (a peer's workbook, C4 §6) — a literal `<script>` or
-//! `onerror=` attribute must never execute, only render as visible text.
+//! (C2 §5.2) found by [`find_inline_exprs`] becomes a `<span
+//! data-span-id="…"></span>` placeholder for the sandbox to fill once it
+//! evaluates the expression. Raw HTML the author typed is escaped rather than
+//! passed through: a `.idl1wb` file can arrive over LAN sync (a peer's
+//! workbook, C4 §6) — a literal `<script>` or `onerror=` attribute must never
+//! execute, only render as visible text.
 
 use pulldown_cmark::{html, Event, Options, Parser};
 
@@ -52,21 +51,12 @@ pub struct RenderedProse {
 /// `extractInlineSpans` numbering convention exactly, so an interim
 /// consumer already keyed off that convention needs no new plumbing.
 ///
-/// Raw HTML the author typed in `text` (a literal `<script>`, `<b>`, an
-/// HTML comment — CommonMark's "raw HTML" grammar) is **escaped, not
-/// passed through** (ledger R69's sandbox security boundary): every
-/// `Event::Html`/`Event::InlineHtml` from the parse is turned into an
+/// Raw HTML the author typed in `text` (a literal `<script>`, `<b>`, an HTML
+/// comment) is **escaped, not passed through** (a security boundary of the
+/// sandbox): every `Event::Html`/`Event::InlineHtml` from the parse becomes an
 /// `Event::Text` carrying the same raw string *before* `push_html` runs.
-/// `push_html`'s own `Text` handling already calls
-/// `pulldown_cmark_escape::escape_html_body_text` on every `Event::Text`
-/// (verified against the vendored 0.13.4 source, `html.rs`) — reusing that
-/// existing escaping step, rather than hand-rolling a second one here, is
-/// what actually turns `<script>` into visible `&lt;script&gt;` text
-/// instead of live markup. (An earlier draft of this function additionally
-/// hand-escaped the string before wrapping it in `Event::Text` — that
-/// double-escapes, since `push_html` escapes `Event::Text` unconditionally;
-/// caught by this module's own raw-HTML test, fixed by dropping the
-/// redundant step rather than adding a second, non-standard escaper.)
+/// `push_html` escapes every `Event::Text`, so escaping here as well would
+/// double-escape.
 ///
 /// `text` and `span_id_prefix` deterministically produce the same
 /// [`RenderedProse::spans`] ids every call — a fresh per-call random nonce

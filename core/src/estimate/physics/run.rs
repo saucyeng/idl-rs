@@ -40,7 +40,7 @@ pub struct Config {
     pub tol: f64,
     /// Anchor travel near 0 in free fall.
     pub air_anchor: bool,
-    /// The force model (spec force-model F1; None: off): its parameters are identified on
+    /// The force model (None: off): its parameters are identified on
     /// [`Config::force_id_windows`] windows together, then every window solves with them frozen.
     pub forces: Option<ForceModel>,
     /// Windows the force parameters are identified on (spread through the ride).
@@ -53,7 +53,7 @@ pub struct Config {
     /// Solve only inside these spans, channel time in us (None: all riding). A prototyping
     /// aid: the force model tried on the descents alone (`IDL_PHYSICS_LAPS`).
     pub only_us: Option<Vec<(i64, i64)>>,
-    /// The helmet camera on the ride's grid (F2): accelerometer m/s^2 and gyro rad/s per sample,
+    /// The helmet camera on the ride's grid: accelerometer m/s^2 and gyro rad/s per sample,
     /// turned into the frame pod's axes by each clip's mount estimate (None: no camera).
     pub camera: Option<Vec<Option<[f64; 6]>>>,
     /// Worker threads for the window solves (1: none).
@@ -246,7 +246,7 @@ pub fn solve_ride_with(r: &Ride, bike: &Bike<f64>, bias_centre: [f64; NG], cfg: 
     if let Some(p) = progress {
         (p.on_window)(0, plan.len());
     }
-    // the ground tie (F4) needs navigation in every force window, with or without its outputs
+    // the ground tie needs navigation in every force window, with or without its outputs
     let ground = cfg.forces.as_ref().is_some_and(|m| m.w.ground.is_some());
     // attitude and velocity need GPS; a riding stretch's windows then solve in order, each
     // starting from the last
@@ -435,10 +435,10 @@ pub fn speed_on_grid(r: &Ride, latency_s: f64) -> Vec<f64> {
         .collect()
 }
 
-/// A force objective's start (F4): its warm start, which solves navigation too when the window
-/// has it; from that navigation the ground tie's inputs (the frame pod's height, its distance
-/// along the path, the world's up); then, unless `keep_nav`, the objective and its start
-/// without navigation (the force solve stays attitude-free). Without the tie or navigation, the
+/// A force objective's start: its warm start, which solves navigation too when the window has
+/// it; from that navigation the ground tie's inputs (the frame pod's height, its distance along
+/// the path, the world's up); then, unless `keep_nav`, the objective and its start without
+/// navigation (the force solve stays attitude-free). Without the tie or navigation, the
 /// objective as it is and its warm start.
 pub fn ground_start(obj: &Objective, keep_nav: bool, iters: usize, tol: f64) -> Result<(Objective, Vars), SolveError> {
     let mut v = warm_start(obj, iters, tol)?;
@@ -804,7 +804,7 @@ pub fn force_outputs(obj: &Objective, ctx: &Ctx, v: &Vars, t: usize) -> [f64; NF
         o[16 + i] = f[0][ACT_F + i];
         o[19 + i] = f[0][ACT_M + i];
     }
-    // the ground under the front patch (F4), window-local: NaN without the tie
+    // the ground under the front patch, window-local: NaN without the tie
     o[22] = match (obj.win.forces.as_ref().and_then(|w| w.ground.as_ref()), &v.ground) {
         (Some(gw), Some(gf)) => gf.height(gw.s_m[t] + gw.offset_m[0]) * 1000.0,
         _ => f64::NAN,

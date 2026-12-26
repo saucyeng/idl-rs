@@ -434,8 +434,8 @@ mod tests {
 
     #[test]
     fn place_samples_a_window_a_whole_counter_wrap_long_is_none_not_filled() {
-        // Arrange — the 2026-11-02 shape: a mark 2^32 ticks past the one
-        // before it, which would fill ~44.7 M lost slots at 96 ticks/sample.
+        // Arrange — a mark 2^32 ticks past the one before it, which would fill
+        // ~44.7 M lost slots at 96 ticks/sample.
         let mut m = marks(320, 96, None);
         m[5].chip += 1 << 32;
 

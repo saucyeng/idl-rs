@@ -1,12 +1,12 @@
 //! The calibration record as JSON — the `calibration.*` reserved block of the
-//! session's setup sheet (spec §6, question 1).
+//! session's setup sheet (question 1).
 //!
 //! [`rigid::CalibrationRecord`] is the maths layer's type, carrying `nalgebra`
 //! quaternions and vectors. This module is its serialised form: plain arrays,
 //! units in every field name, and **every unobserved field simply absent**
-//! rather than zero (R190 — blank means "not applicable", and a zero lever arm
-//! is a claim, not a blank). Round-tripping is exact, so a stored record can
-//! be read back into the estimator without re-fitting.
+//! rather than zero (blank means "not applicable", and a zero lever arm is a
+//! claim, not a blank). Round-tripping is exact, so a stored record can be
+//! read back into the estimator without re-fitting.
 //!
 //! `nalgebra` is not built with its `serde-serialize` feature here, which is
 //! why this is a separate representation rather than a derive on the record

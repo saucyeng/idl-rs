@@ -78,8 +78,8 @@ const fn t(key: &'static str, label: &'static str, family: Family) -> ParamSpec 
 
 use Family::*;
 
-/// Every parameter, in display order. The setup sheet's keys (bike-log
-/// spec §5) come first in each family, unchanged.
+/// Every parameter, in display order. The setup sheet's keys come first in
+/// each family, unchanged.
 pub const PARAMS: &[ParamSpec] = &[
     t("front_tyre.model", "Front tyre", Tyres),
     n("front_tyre.psi", "Front pressure", "psi", Tyres, true),

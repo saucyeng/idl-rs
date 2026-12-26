@@ -613,8 +613,8 @@ fn calibration_front_and_rear_rates_agree_through_the_datum_and_diverge_on_the_t
     let datum_gap = (gyro_magnitude(&session, 1, datum_k) - gyro_magnitude(&session, 0, datum_k)).abs();
     let steer_gap = (gyro_magnitude(&session, 1, steer_k) - gyro_magnitude(&session, 0, steer_k)).abs();
 
-    // Assert — with δ ≡ δ̇ ≡ 0 the bodies share a rate exactly (spec §2.2);
-    // the residual here is the constant gyro bias plus i16 quantisation.
+    // Assert — with δ ≡ δ̇ ≡ 0 the bodies share a rate exactly; the residual
+    // here is the constant gyro bias plus i16 quantisation.
     assert!(datum_gap < 0.01, "datum gap {datum_gap} rad/s");
     assert!(steer_gap > 0.2, "steer gap {steer_gap} rad/s");
 }

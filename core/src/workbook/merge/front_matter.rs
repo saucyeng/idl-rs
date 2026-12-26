@@ -43,33 +43,23 @@ fn constant_display(raw: &ConstantRaw) -> String {
     }
 }
 
-/// Merges `local` and `peer` front matter against their common `base` (C2 §7.1
-/// / plan §3.4 for the retired-name migration). `id` is immutable identity: a
-/// mismatched `id` is refused outright (`Err`) rather than merged — not the
-/// same workbook. `version` is **not** refused on a mismatch: a `version: 3`
-/// side that has not yet been re-saved through the migration meeting a
-/// `version: 4` peer that has is not a different-file situation, it's what the
-/// migration in flight looks like — the merged document's `version` is the
-/// higher of the two (the migrating side wins, never the other way: nothing
-/// here ever produces a merged `version: 3` from a `version: 4` input).
-/// [`MergeError::VersionMismatch`] is kept as a typed error for a version
-/// pairing outside `{3, 4}`, which the parser's own version gate (C2 §3.5)
-/// should already prevent from reaching here — defensive, not reachable in
-/// practice today.
+/// Merges `local` and `peer` front matter against their common `base` (C2
+/// §7.1). A mismatched `id` is refused outright (`Err`): not the same
+/// workbook. A `version: 3` side that has not been re-saved through the
+/// retired-name migration may meet a `version: 4` peer that has, so the merged
+/// `version` is the higher of the two. [`MergeError::VersionMismatch`] is for
+/// a pairing outside `{3, 4}`, which the parser's version gate (C2 §3.5)
+/// should already refuse.
 ///
-/// `peer_name` (a human-readable label for the peer device/workbook,
-/// distinct from the `name` *field* being merged) is threaded through for
-/// Task 5's conflict-marker text ("`<!-- conflict from <peer>: … -->`", C2
-/// §7.1) — this function's own returned [`MergeWarning`]s carry only the
-/// discarded value, not the marker's rendered text, since rendering is
-/// Task 5's job.
+/// `peer_name` is a human-readable label for the peer device or workbook,
+/// distinct from the `name` *field* being merged.
 pub fn merge_front_matter(
     local: &FrontMatter,
     peer: &FrontMatter,
     base: &FrontMatter,
     peer_name: &str,
 ) -> Result<(FrontMatter, Vec<MergeWarning>), MergeError> {
-    let _ = peer_name; // reserved for Task 5's marker-text rendering; unused here.
+    let _ = peer_name; // Unused here.
 
     if local.id != peer.id {
         return Err(MergeError::IdMismatch { local_id: local.id.clone(), peer_id: peer.id.clone() });
@@ -126,17 +116,12 @@ pub fn merge_front_matter(
     Ok((FrontMatter { id: local.id.clone(), name, constants, units, version, unknown }, warnings))
 }
 
-/// Merges every front-matter key this contract does not itself define (C2
-/// §1's `unknown` catch-all), one entry at a time, on the same
+/// Merges every front-matter key this contract does not itself define (C2 §1's
+/// `unknown` catch-all), one entry at a time, on the same
 /// unchanged-on-one-side/changed-on-both-keeps-local rule as `constants`
-/// above — a coarse, whole-value merge per key rather than a per-key rule
-/// tailored to what that key means, since this function has no way to know.
-/// A key with its own merge rule (C2 §3.7.2's `graph`, merged per *entry
-/// within* `nodes`/`cells` and never a conflict) gets that finer rule from
-/// its own future task; this is the generic fallback that guarantees no
-/// unrecognised key is ever silently dropped by a sync merge — the same
-/// durability guarantee ruling R135 requires of parse/render, extended here
-/// to the merge step those bytes also pass through.
+/// above: a whole-value merge per key, since this function cannot know what
+/// the key means. It guarantees no unrecognised key is ever silently dropped
+/// by a sync merge.
 fn merge_unknown(
     local: &BTreeMap<String, serde_yaml_ng::Value>,
     peer: &BTreeMap<String, serde_yaml_ng::Value>,
@@ -237,9 +222,9 @@ mod tests {
 
     #[test]
     fn merge_front_matter_a_3_vs_4_version_pairing_merges_to_4_never_a_refusal() {
-        // Arrange — R151 item 10 / plan §3.4: one side has been re-saved
-        // through the retired-name migration (now `version: 4`), the other
-        // has not (`version: 3`). Not a different-file situation.
+        // Arrange — one side has been re-saved through the retired-name
+        // migration (now `version: 4`), the other has not (`version: 3`). Not
+        // a different-file situation.
         let base = fm("Fork tuning", HashMap::new());
         let mut local = fm("Fork tuning", HashMap::new());
         local.version = 4;

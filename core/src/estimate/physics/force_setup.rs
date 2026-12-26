@@ -1,7 +1,7 @@
 //! The force model of a real bike: masses, springs and tyres from the bike's parameters (at
 //! the ride's date: its log's running sheet on top), axles and the shock from its linkage,
 //! all in IMU0's axes. Masses are measured or estimated, never fitted (whole-bike sim spec
-//! D3); every estimate here is marked.
+//! ); every estimate here is marked.
 
 use super::bike::{Bike, NL, S};
 use super::forces::{kin, AirChambers, Head, ForceBike, ForceModel, ForceSpec, ForceWeights, NFP, P_FORK_DAMP, P_FRICTION, P_PRESSURE, P_RIDER_C, P_RIDER_K, P_SHOCK_DAMP, P_TYRE_C};
@@ -22,10 +22,9 @@ use crate::sim::tyre::Tyre;
 /// and PMC7801088 table 2). Standing, they move with the pedals: the frame carries them.
 pub const LOWER_LEGS_SHARE: f64 = 2.0 * (0.0433 + 0.0137);
 
-/// The limbs, both sides, as a share of body mass: legs (thigh 14.16 %, shank 4.33 %, foot
-/// 1.37 %: de Leva 1996 males, as reproduced in PMC7801088 table 2) and arms (upper arm 2.71 %,
-/// forearm 1.62 %, hand 0.61 %: de Leva 1996 males, not checked against a source: the copies
-/// reachable on 2026-11-27 were blocked).
+/// The limbs, both sides, as a share of body mass: legs (thigh 14.16 %, shank 4.33 %, foot 1.37
+/// %: de Leva 1996 males, as reproduced in PMC7801088 table 2) and arms (upper arm 2.71 %,
+/// forearm 1.62 %, hand 0.61 %: de Leva 1996 males, not checked against a source).
 pub const LIMBS_SHARE: f64 = 2.0 * (0.1416 + 0.0433 + 0.0137) + 2.0 * (0.0271 + 0.0162 + 0.0061);
 /// The share of the limbs' mass the frame carries (the limbs sit between, isolated from the
 /// body and from the frame by the ankles and wrists). 7 % of the rider on the frame: the fit's
@@ -37,8 +36,8 @@ pub const LIMBS_ON_FRAME: f64 = 0.07 / LIMBS_SHARE;
 /// estimate: attack position, knees and hips bent; the rider pose latent's 0.25 m prior takes
 /// the rest).
 pub const RIDER_CG_ABOVE_BB_M: f64 = 0.85;
-/// ... with `rider.height_m`, as a share of it (an estimate: standing a little upright, as
-/// Isaac rides; upright standing puts it near 0.55 of height above the feet).
+/// ... with `rider.height_m`, as a share of it (an estimate: attack position; upright
+/// standing puts it near 0.55 of height above the feet).
 pub const RIDER_CG_HEIGHT_SHARE: f64 = 0.5;
 /// ... and ahead of it, m (an estimate: hips over the cranks).
 pub const RIDER_CG_AHEAD_OF_BB_M: f64 = 0.05;
@@ -107,7 +106,7 @@ pub fn force_model(bike: &Bike<f64>, p: &Params, linkage: &Linkage, drivetrain: 
     let rider = need("rider.mass_kg")? + number(p, "rider.carried_kg").unwrap_or(0.0);
     let sprung = mt.bike_sprung_kg.ok_or_else(|| ForceSetupError::Missing("mass.bike_kg".into()))?;
     let share = LIMBS_ON_FRAME * LIMBS_SHARE;
-    // the head (F2) on the body: its share of the rider plus the helmet and camera
+    // the head on the body: its share of the rider plus the helmet and camera
     let m_head = HEAD_SHARE * rider + number(p, "rider.helmet_kg").filter(|v| *v >= 0.0).unwrap_or(HELMET_KG);
     let (m_frame, m_rider) = (sprung + share * rider, (1.0 - share - HEAD_SHARE) * rider);
     let radius = number(p, "wheels.tyre_radius_m").filter(|v| *v > 0.0).unwrap_or(0.37);
@@ -196,7 +195,7 @@ pub fn force_model(bike: &Bike<f64>, p: &Params, linkage: &Linkage, drivetrain: 
 }
 
 /// Head and neck as a share of body mass: de Leva (1996) males, 6.94 % (not checked against a
-/// source: the copies reachable on 2026-11-27 were blocked, 2026-11-27: about 5.5 kg).
+/// source), about 5.5 kg.
 pub const HEAD_SHARE: f64 = 0.0694;
 /// Full-face helmet with the camera when the sheet has no `rider.helmet_kg`, kg (about
 /// 1.1 kg), on top of `rider.mass_kg`.

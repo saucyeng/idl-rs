@@ -1,4 +1,4 @@
-//! v3 (`IDL0` schema 3) parser. Ported from `BinaryParser.parseV3`.
+//! v3 (`IDL0` schema 3) parser.
 //!
 //! v3 differs from v2 only in 40-byte registry entries (explicit `scale`/
 //! `offset`) and per-channel `physical = raw × scale + offset` scaling applied
@@ -155,11 +155,10 @@ pub fn parse_v3(bytes: &[u8]) -> Result<ParseResult, ParseError> {
 
     // Burst-seam correction (contract C1 §3.3): recover each IMU's true
     // (possibly off-nominal) sample cadence from its recorded read-instant
-    // stamps and re-space every burst to a monotonic, uniform corrected
-    // axis, before gap detection ever runs — C1 §3.3's "ruled" ordering
-    // (§8 item 1). An IMU with fewer than 2 samples has no burst structure
-    // to correct; its (possibly empty) raw stamps pass through verbatim at
-    // the nominal period.
+    // stamps and re-space every burst to a monotonic, uniform corrected axis,
+    // before gap detection ever runs. An IMU with fewer than 2 samples has no
+    // burst structure to correct; its (possibly empty) raw stamps pass through
+    // verbatim at the nominal period.
     let mut corrected: [Vec<i64>; 3] = Default::default();
     let mut effective_period_us = [period_us; 3];
     let mut import_warnings: Vec<crate::session::seam_correction::ImportWarning> = Vec::new();
@@ -184,18 +183,18 @@ pub fn parse_v3(bytes: &[u8]) -> Result<ParseResult, ParseError> {
 
     // Drop reconciliation (contract C1 §3.3): gap detection runs once, here,
     // against each IMU's own corrected stamps and effective period — never the
-    // nominal period, and never inline in the hot loop (that was the
-    // phantom-drop mechanism C1's worked example demonstrates). The raw stamps
-    // go into the plan beside the corrected ones: `t` is the corrected axis
-    // (C1 §3.1) and `_t_recorded_us` is the verbatim device stamp (C1 §3.2),
-    // so the two columns describe different things and `fetch_seams` has a
-    // pre-correction sequence to detect bursts in. `imu_recorded_ts` is moved
-    // here — nothing reads it afterwards. The IMU half of the session origin,
-    // taken **before** the plan consumes the arrays: the earliest corrected
-    // stamp of every IMU — including one with too few samples to reconcile,
-    // whose `corrected` is its raw stamps verbatim (correction is a no-op
-    // there). The plan's own grid anchor covers only *reconciled* IMUs, which
-    // is right for the grid and too narrow for the origin.
+    // nominal period, and never inline in the hot loop (that invents phantom
+    // drops, C1 §3.3). The raw stamps go into the plan beside the corrected
+    // ones: `t` is the corrected axis (C1 §3.1) and `_t_recorded_us` is the
+    // verbatim device stamp (C1 §3.2), so the two columns describe different
+    // things and `fetch_seams` has a pre-correction sequence to detect bursts
+    // in. `imu_recorded_ts` is moved here — nothing reads it afterwards. The
+    // IMU half of the session origin, taken **before** the plan consumes the
+    // arrays: the earliest corrected stamp of every IMU — including one with
+    // too few samples to reconcile, whose `corrected` is its raw stamps
+    // verbatim (correction is a no-op there). The plan's own grid anchor
+    // covers only *reconciled* IMUs, which is right for the grid and too
+    // narrow for the origin.
     let imu_corrected_min = corrected.iter().filter_map(|c| c.first().copied()).min();
     let plan =
         ImuGridPlan::build_from_corrected(corrected, imu_recorded_ts, effective_period_us, period_us);
@@ -256,8 +255,7 @@ pub fn parse_v3(bytes: &[u8]) -> Result<ParseResult, ParseError> {
         } else {
             // No recorded timestamp captured for this name (should not happen
             // for a real registry channel) — empty t_us degrades gracefully
-            // rather than panicking; surfaced by the round-trip test in Task 9
-            // if it ever fires.
+            // rather than panicking.
             (Vec::new(), generic_source_kind(&name))
         };
         channels.push(Channel {
@@ -457,8 +455,8 @@ fn parse_imu(
     }
 
     if !drop_sample && idx < IMU_CHANNEL_NAMES.len() {
-        // One push per kept record (not per axis) — the raw recorded
-        // timestamp Task 6's burst-seam correction reconciles against.
+        // One push per kept record (not per axis) — the raw recorded timestamp
+        // burst-seam correction reconciles against.
         imu_recorded_ts[idx].push(ts_us);
         let names = IMU_CHANNEL_NAMES[idx];
         for axis in 0..6u32 {
@@ -714,9 +712,8 @@ mod tests {
     #[test]
     fn imu_record_with_fewer_axes_than_mask_stays_aligned() {
         // Arrange — header mask claims 6 axes (0x3F), but each IMU record carries
-        // only 4 (payload_len = 17). Mirrors the recovered 4-axis logs: previously
-        // the parser trusted the mask, over-read 4 bytes, and desynced after the
-        // first record.
+        // only 4 (payload_len = 17). Real 4-axis logs do this; trusting the mask
+        // would over-read 4 bytes and desync after the first record.
         let registry = v3_imu_axes_registry(0, 0, 833, ACCEL_SCALE, GYRO_SCALE);
         let buf = cat(&[
             Header { schema_version: 3, imu_mask: 0x3F, imu_sample_rate_hz: 833, ..Default::default() }
@@ -978,7 +975,7 @@ mod tests {
         // 3×1250 = 96_250; correction re-spaces it at the measured 1300,
         // putting the corrected first sample at 100_000 - 3×1300 = 96_100 —
         // 150 µs EARLIER than any raw stamp in the file. Anchored on the raw
-        // minimum (the pre-R248 rule) that sample sat at t = -150.
+        // minimum, that sample would sit at t = -150.
         let mut raw_stamps: Vec<i64> = Vec::new();
         for burst in 0..4i64 {
             let t_read = 100_000 + burst * 5200;
@@ -1026,10 +1023,8 @@ mod tests {
     #[test]
     fn an_imu_that_stops_early_does_not_stretch_the_session_past_its_last_real_stamp() {
         // Arrange — IMU0 records 12 samples at 1000 µs; IMU1 stops after 4.
-        // Before R241, IMU1 was padded out to IMU0's length with a
-        // forward-extrapolated tail, and both the union `t` axis and
-        // `duration_ms` (a max over channels) reported time that was never
-        // recorded.
+        // IMU1 must not be padded out to IMU0's length: the union `t` axis and
+        // `duration_ms` would report time that was never recorded.
         let registry = vec![
             v3_registry_entry(0, 4, 1000, 1.0, 0.0, "IMU0_AccelX", "raw"),
             v3_registry_entry(6, 4, 1000, 1.0, 0.0, "IMU1_AccelX", "raw"),

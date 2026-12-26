@@ -1,6 +1,6 @@
 //! The objective: whitened residuals whose half sum of squares is a negative
-//! log-likelihood. A port of `ml/idlml/factors/objective.py` and the latent
-//! layout of `ml/idlml/solve/batch.py`.
+//! log-likelihood. The reference is `ml/idlml/factors/objective.py`, with the
+//! latent layout of `ml/idlml/solve/batch.py`.
 //!
 //! Latents are uniform cubic B-splines at several knot spacings (`Spec`);
 //! the frame's angular rate is a full-rate spline that the frame gyro
@@ -113,8 +113,8 @@ impl Default for Weights {
             accel_bias_sigma: 0.5,
             air_sigma: 0.005,
             nav: NavWeights::default(),
-            // 2026-11-25, 11/21 lap-2 bottom-out: rear travel min -47 -> +3 mm, front peak 185 -> 175 mm;
-            // an exact-model bottom-out still solves to 170.0
+            // On a real bottom-out: rear travel min -47 -> +3 mm, front peak 185 -> 175 mm; an
+            // exact-model bottom-out still solves to 170.0
             huber: 3.0,
         }
     }
@@ -214,7 +214,7 @@ pub struct Vars {
     pub vel: [Vec<f64>; 3],
     /// Force latent spline coefficients, one row per force latent (empty with the force model off).
     pub frc: Vec<Vec<f64>>,
-    /// The ground profile under both tyres (F4): not a Gauss-Newton unknown, refitted before each
+    /// The ground profile under both tyres: not a Gauss-Newton unknown, refitted before each
     /// iteration ([`Objective::refit_ground`]); None until the first refit, or with the tie off.
     pub ground: Option<super::ground::GroundFit>,
 }
@@ -474,7 +474,7 @@ impl Objective {
         Some(ForceMeas { frame: self.win.frame_accel[t], fork: self.win.fork_accel[t], rear: self.win.rear_accel[t], speed: finite(sp[t]), speed_rate: finite(speed_rate), cam: fw.cam.get(t).copied().flatten(), ground })
     }
 
-    /// The ground profile under each tyre at sample `t` (F4): its first coefficient, the four
+    /// The ground profile under each tyre at sample `t`: its first coefficient, the four
     /// weights and the tie's 1 / sigma (1/m); None where that tyre's row is off.
     pub fn tie_basis(&self, v: &Vars, t: usize) -> [Option<(usize, [f64; 4], f64)>; 2] {
         let none = [None, None];
@@ -489,27 +489,27 @@ impl Objective {
         })
     }
 
-    /// The ground profile's curvature prior's weight per second difference (1/m^2; F4), None
+    /// The ground profile's curvature prior's weight per second difference (1/m^2), None
     /// without the tie.
     pub fn ground_curvature_weight(&self) -> Option<f64> {
         let (m, _) = self.force_on()?;
         self.has_ground().then(|| 1.0 / m.w.ground.as_ref().map_or(1.0, |g| g.curvature_m).powi(2))
     }
 
-    /// Half the ground profile's curvature prior (F4; 0 without a profile): counted with the
+    /// Half the ground profile's curvature prior (0 without a profile): counted with the
     /// tie, since the refit minimises the two together.
     pub fn ground_prior_loss(&self, v: &Vars) -> f64 {
         let (Some(wc), Some(g)) = (self.ground_curvature_weight(), &v.ground) else { return 0.0 };
         0.5 * wc * g.coef.windows(3).map(|c| (c[0] - 2.0 * c[1] + c[2]).powi(2)).sum::<f64>()
     }
 
-    /// Whether the ground tie (F4) runs in this window: the force model with its settings and
-    /// the window with the tie's inputs.
+    /// Whether the ground tie runs in this window: the force model with its settings and the
+    /// window with the tie's inputs.
     pub fn has_ground(&self) -> bool {
         self.force_on().is_some_and(|(m, fw)| m.w.ground.is_some() && fw.ground.is_some())
     }
 
-    /// Refits the ground profile in `v` to both tyres' patch heights at `v` (F4): each tyre that
+    /// Refits the ground profile in `v` to both tyres' patch heights at `v`: each tyre that
     /// carries at least the minimum normal force, where its tie is on, weighted by the tie's
     /// sigma, Huber like the rows. Nothing without the tie's inputs.
     pub fn refit_ground(&self, v: &mut Vars) {

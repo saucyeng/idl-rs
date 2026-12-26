@@ -1,6 +1,5 @@
 //! The force laws as plain functions generic over [`Real`], shared by the
-//! simulator and the physics estimator (force-model spec phase F0,
-//! idl1-app `docs/specs/force-model.md`
+//! simulator and the physics estimator (idl1-app `docs/specs/force-model.md`
 //! §3.2; whole-bike sim spec §5.3).
 //!
 //! Every switch (a tyre leaving the ground, a damper's knee, compression

@@ -45,7 +45,7 @@ pub const IDL0_IMPORTER_VERSION: &str = "0.3.0";
 /// The `.idl1` parser's own version (C1 §4.3), stamped into every
 /// `data.parquet` written for an `.idl1` source and bumped whenever its output
 /// or timing changes. `0.1.0`: first version, chip-clock IMU timing (`.idl1`
-/// DRAFT spec §3).
+/// spec §3).
 pub const IDL1_IMPORTER_VERSION: &str = "0.1.0";
 
 /// Validates the magic bytes (and schema byte) and dispatches to the parser.
@@ -91,8 +91,8 @@ pub fn parse(bytes: &[u8]) -> Result<ParseResult, ParseError> {
 /// ([`v3::parse_v3`]'s own read order).
 const V3_SESSION_START_MS_OFFSET: usize = 4 + 1 + 16 + 6;
 
-/// Byte offset of the `.idl1` header's `session_start_utc_ms` (`.idl1` DRAFT
-/// spec §4.1): magic 4 + format_version 2 + header_len 4 + session_uuid 16 +
+/// Byte offset of the `.idl1` header's `session_start_utc_ms` (`.idl1` spec
+/// §4.1): magic 4 + format_version 2 + header_len 4 + session_uuid 16 +
 /// device_id 6 + firmware_version 24.
 pub const IDL1_SESSION_START_MS_OFFSET: usize = 56;
 
@@ -129,7 +129,7 @@ pub fn peek_session_start_ms(head: &[u8]) -> Option<i64> {
 const V3_SESSION_UUID_OFFSET: usize = 4 + 1;
 
 /// Byte offset of the session UUID in an `.idl1` header: magic 4 +
-/// format_version 2 + header_len 4 (`.idl1` DRAFT spec §4.1).
+/// format_version 2 + header_len 4 (`.idl1` spec §4.1).
 const IDL1_SESSION_UUID_OFFSET: usize = 4 + 2 + 4;
 
 /// Bytes a caller needs to pass to [`peek_session_id`]: enough for either

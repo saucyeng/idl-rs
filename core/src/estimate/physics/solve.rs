@@ -1,4 +1,4 @@
-//! Sparse Gauss-Newton / Levenberg-Marquardt over one window. A port of
+//! Sparse Gauss-Newton / Levenberg-Marquardt over one window. The reference is
 //! `ml/idlml/solve/gn.py` (CPU, float64).
 //!
 //! Each sample's residuals depend on the 4 coefficients of each spline row
@@ -182,13 +182,13 @@ pub struct Normal {
     pub loss: f64,
     /// Threads its factorisation may use (the border's solves).
     pub threads: usize,
-    /// The ground tie's rows (F4), each with its Jacobian on the locals and on the ground
+    /// The ground tie's rows, each with its Jacobian on the locals and on the ground
     /// profile: what eliminating the profile from the step needs.
     pub tie: Vec<TieRow>,
 }
 
-/// One ground-tie row of the normal equations (F4), whitened and Huber-scaled as its rows in
-/// the band: d r / d locals (band position, value) and d r / d profile (first coefficient, four
+/// One ground-tie row of the normal equations, whitened and Huber-scaled as its rows in the
+/// band: d r / d locals (band position, value) and d r / d profile (first coefficient, four
 /// values).
 #[derive(Clone, Debug)]
 pub struct TieRow {
@@ -345,7 +345,7 @@ pub fn normal_equations(obj: &Objective, lay: &Layout, v: &Vars, global_prior: b
                 ne.loss += 0.5 * res[r] * res[r];
             }
         }
-        // the ground tie's rows, for eliminating the profile from the step (F4)
+        // the ground tie's rows, for eliminating the profile from the step
         if grounded && fj.is_some() {
             for (i, b) in obj.tie_basis(v, t).into_iter().enumerate() {
                 if let Some((kk, w, inv_sig)) = b {
@@ -652,8 +652,8 @@ pub fn gauss_newton_multi(objs: &[Objective], mut vs: Vec<Vars>, iters: usize, t
         }
     };
     share(&mut vs);
-    // the ground profile (F4) is refitted to the latents before each iteration and held through
-    // its step: each half lowers the same loss
+    // the ground profile is refitted to the latents before each iteration and held through its
+    // step: each half lowers the same loss
     let idx: Vec<usize> = (0..objs.len()).collect();
     let grounded = objs.iter().any(|o| o.has_ground());
     let refit = |vs: &mut Vec<Vars>| {
@@ -676,7 +676,7 @@ pub fn gauss_newton_multi(objs: &[Objective], mut vs: Vec<Vars>, iters: usize, t
     for it in 0..iters {
         let t0 = std::time::Instant::now();
         let nes: Vec<Normal> = par_map(&(0..objs.len()).collect::<Vec<_>>(), |&w| normal_equations(&objs[w], &lays[w], &vs[w], w == 0));
-        // the ground profile's own block (F4), to eliminate it from the step
+        // the ground profile's own block, to eliminate it from the step
         let gms: Vec<Option<super::ground::BandChol>> = if grounded { par_map(&idx, |&w| ground_block(&objs[w], &vs[w], &nes[w])) } else { Vec::new() };
         info.seconds[0] += t0.elapsed().as_secs_f64();
         let mut new;
@@ -755,8 +755,8 @@ pub fn gauss_newton_multi(objs: &[Objective], mut vs: Vec<Vars>, iters: usize, t
                 eprintln!("  LM iteration {it}: step rejected, loss {loss:.1} -> {new:.1}, predicted gain {pred:.3e}, damping {lam:.1e}");
             }
             // from a tiny damping straight to one that changes the step, then up by at most 8x a
-            // time: doubling the factor each rejection jumped 0.28 -> 140 past the cap and skipped
-            // the range where a damped step works (11/21, 2026-11-27: stopped at 6 iterations)
+            // time: doubling the factor each rejection can jump past the cap (0.28 -> 140 on one
+            // ride) and skip the range where a damped step works
             lam = (lam * nu).max(LM_FIRST_DAMPING);
             nu = (nu * 2.0).min(LM_MAX_GROWTH);
             if lam > 1e2 {
@@ -778,7 +778,7 @@ pub fn gauss_newton_multi(objs: &[Objective], mut vs: Vec<Vars>, iters: usize, t
     Ok((vs, info))
 }
 
-/// The ground profile's block of the normal equations (F4): the tie rows' d r / d profile
+/// The ground profile's block of the normal equations: the tie rows' d r / d profile
 /// squared, the profile's curvature prior and its faint pull to the mean, factored. None
 /// without a profile.
 fn ground_block(obj: &Objective, v: &Vars, ne: &Normal) -> Option<super::ground::BandChol> {
@@ -806,10 +806,10 @@ fn ground_block(obj: &Objective, v: &Vars, ne: &Normal) -> Option<super::ground:
     super::ground::BandChol::new(a, n, 3)
 }
 
-/// The damped step with the ground profile eliminated (F4): (K - E M^-1 E^T) x = -g, K the
-/// damped band, border and globals' system, E the tie rows' coupling of the locals to the
-/// profile, M the profile's block. The profile couples each tyre's samples to the other's a
-/// wheelbase away, so it is not put in the band: conjugate gradients on the reduced system,
+/// The damped step with the ground profile eliminated: (K - E M^-1 E^T) x = -g, K the damped
+/// band, border and globals' system, E the tie rows' coupling of the locals to the profile,
+/// M the profile's block. The profile couples each tyre's samples to the other's a wheelbase
+/// away, so it is not put in the band: conjugate gradients on the reduced system,
 /// preconditioned by K's own solve (the step without the elimination, where it starts). Each
 /// iteration is one back-substitution per window and a profile solve.
 fn ground_step(nes: &[Normal], fs: &[Factored], lays: &[Layout], gms: &[Option<super::ground::BandChol>], s: &[f64], lam: f64) -> Result<(Vec<Vec<f64>>, Vec<f64>), SolveError> {

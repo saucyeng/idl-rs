@@ -160,11 +160,10 @@ fn runtime_err(msg: impl Into<String>) -> MathEvalError {
 }
 
 /// The `(main_lap_start_sec, main_lap_end_sec)` pair that switches
-/// [`crate::variance`]'s per-sample gate off. That layer's convention is
-/// its own — "any `start >= end` disables gating" — so `None` (no window
-/// selected) is spelled here with bounds no resolved window can hold,
-/// never with a zero pair that would read back as a real window starting
-/// at 0 s. That conflation was the sentinel ruling R128 item 3 removed.
+/// [`crate::variance`]'s per-sample gate off. That layer's convention is its
+/// own — "any `start >= end` disables gating" — so `None` (no window selected)
+/// is spelled here with bounds no resolved window can hold; a zero pair would
+/// read back as a real window starting at 0 s.
 const NO_WINDOW_GATE: (f64, f64) = (f64::INFINITY, f64::NEG_INFINITY);
 
 /// Assembles `variance_time` inputs and delegates to
@@ -325,9 +324,8 @@ pub fn variance_dist_against(
     )
 }
 
-/// Subsamples an overlay channel to align with its arc-length array (the loop
-/// previously inlined in [`eval_variance_dist`]). Reused by the batch so the
-/// reference channel is subsampled once.
+/// Subsamples an overlay channel to align with its arc-length array. Reused by
+/// the batch so the reference channel is subsampled once.
 pub fn subsample_to_arc(overlay_ch: &[f64], overlay_arc: &[f64]) -> Vec<f64> {
     let mut out = Vec::new();
     if !overlay_ch.is_empty() && !overlay_arc.is_empty() {

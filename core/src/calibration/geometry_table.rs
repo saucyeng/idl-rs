@@ -1,7 +1,7 @@
 //! A maker's geometry table, read from the words an OCR engine found on a
-//! screenshot of it (whole-bike sim spec §9, stride 2). Deterministic: the
-//! same words give the same table. The OCR itself is the caller's (the app
-//! uses the platform's engine); this takes each word with its box.
+//! screenshot of it (whole-bike sim spec §9). Deterministic: the same words
+//! give the same table. The OCR itself is the caller's (the app uses the
+//! platform's engine); this takes each word with its box.
 //!
 //! The table is found as a header line of size names (S, M, L, SM, MD, LG,
 //! XL, S1..S6, 15.5", ...) with one row per line below it: the row's label

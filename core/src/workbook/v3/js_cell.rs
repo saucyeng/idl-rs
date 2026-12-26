@@ -1,8 +1,8 @@
 //! Inline `${…}` span extraction from prose (C2 §5.2's `inline_expr ::= "${"
-//! js_expression "}"` grammar). Used to find every splice point a `js` cell's
-//! host-mediated scope evaluates and re-evaluates reactively (C2 §5.2) —
-//! parsing/evaluating the JavaScript itself is L6's job; this module only
-//! finds the byte spans and hands back the raw expression text.
+//! js_expression "}"` grammar). Finds every splice point a `js` cell's
+//! host-mediated scope evaluates and re-evaluates reactively (C2 §5.2). The
+//! JavaScript itself is not parsed: this module only hands back byte spans and
+//! raw text.
 
 use std::ops::Range;
 
@@ -10,8 +10,7 @@ use pulldown_cmark::{Event, Options, Parser, Tag};
 
 /// One `${…}` span found in a cell's prose (C2 §5.2). `start`/`end` are **byte
 /// offsets into the `prose` slice passed to [`find_inline_exprs`]**, not into
-/// the containing document — L6 splices the evaluated result in using these,
-/// L11 merges near them.
+/// the containing document.
 #[derive(Debug, Clone, PartialEq)]
 pub struct InlineExpr {
     /// Byte offset of the leading `$` of `${` in `prose`.

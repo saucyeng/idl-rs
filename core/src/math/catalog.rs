@@ -1,15 +1,14 @@
 //! The math builtin catalog, for `list_math_builtins` (C3 §3.4) and the
 //! generated workbook reference: one row per builtin, read from
 //! [`crate::math::registry::Registry::builtins`], so the documented set is the
-//! dispatched set by construction — the second hand copy R64.2 warned about no
-//! longer exists.
+//! dispatched set by construction.
 //!
 //! `arity` is derived from each function's parameter types, or declared at
-//! registration for a function with several call forms (`rms(ch)` /
-//! `rms(ch, w)` → `&[1, 2]`). `status` collapses C2 §3.3's Status column to
-//! R64.2's two values: a function whose *only* unimplemented form is a
-//! secondary arity (`median`'s 2-arg rolling form) is
-//! [`MathBuiltinStatus::Implemented`], because its 1-arg form is real.
+//! registration for a function with several call forms (`rms(ch)` / `rms(ch,
+//! w)` → `&[1, 2]`). `status` collapses C2 §3.3's Status column to two values:
+//! a function whose *only* unimplemented form is a secondary arity (`median`'s
+//! 2-arg rolling form) is [`MathBuiltinStatus::Implemented`], because its
+//! 1-arg form is real.
 //!
 //! Excludes `main(col[])` (table-cell only, C2 §4, not §3.3) and the
 //! grammar keywords `and`/`or`/`not` (operators in `math::parse`). Order is
@@ -32,8 +31,7 @@ pub enum MathBuiltinStatus {
 /// One math builtin's catalog metadata: its name, the set of argument counts
 /// C2 §3.3's signature documents as valid, whether it is implemented, and the
 /// documentation columns the generated workbook reference and the notebook
-/// editor's hover card are both rendered from. See the module doc for
-/// provenance and the R64.2 ruling this exists for.
+/// editor's hover card are both rendered from.
 ///
 /// The six documentation fields are transcribed from the same C2 §3.3
 /// table row as `arity`/`status` — `signature` and `category` verbatim
@@ -138,8 +136,7 @@ mod tests {
 
     #[test]
     fn every_catalog_name_dispatches_in_call_functions_real_match() {
-        // Arrange — see module doc for why this is the check R64.2 asks
-        // for rather than a second hand-typed name list.
+        // Arrange — the registry itself, not a second hand-typed name list.
         let lookup = EmptyLookup;
         let lap_ctx = MathLapContext::empty();
 

@@ -187,14 +187,15 @@ pub fn window(r: &Ride, i0: usize, i1: usize, air: bool) -> Window {
     }
 }
 
-/// Airborne detection over grid samples `i0..i1` (port of `real.airborne`):
-/// the frame's specific force (10 Hz low-pass) under 0.6 g AND both unsprung
-/// pods quiet (30-150 Hz accel RMS envelope under 1.5 m/s^2: no tire contact
-/// noise) for at least 0.12 s; each event's first 80 ms (the fork may still be
-/// rebounding) and last 30 ms (filters smear the landing) are not anchored.
-/// The 30-150 Hz band is a 4th-order high-pass then a 4th-order low-pass (the
-/// reference uses a 4th-order band-pass design; the thresholds are coarse).
-/// Returns (anchor mask, events as (start, end) indices within the window).
+/// Airborne detection over grid samples `i0..i1` (the reference is
+/// `real.airborne`): the frame's specific force (10 Hz low-pass) under 0.6 g
+/// AND both unsprung pods quiet (30-150 Hz accel RMS envelope under 1.5 m/s^2:
+/// no tire contact noise) for at least 0.12 s; each event's first 80 ms (the
+/// fork may still be rebounding) and last 30 ms (filters smear the landing)
+/// are not anchored. The 30-150 Hz band is a 4th-order high-pass then a
+/// 4th-order low-pass (the reference uses a 4th-order band-pass design; the
+/// thresholds are coarse). Returns (anchor mask, events as (start, end)
+/// indices within the window).
 pub fn airborne(r: &Ride, i0: usize, i1: usize) -> (Vec<bool>, Vec<(usize, usize)>) {
     let rate = r.rate();
     let inp = &r.input;
@@ -310,14 +311,14 @@ pub struct CameraClip {
     pub gyro_rms_rad_s: f64,
 }
 
-/// The helmet camera's readings on `r`'s grid (force model F2): `cam` is the camera's
-/// accelerometer X, Y, Z (g) and gyro X, Y, Z (deg/s) as `(t_us, values)` on the session's clock.
-/// Each camera sample goes to the grid sample nearest it (within 3 ms; one grid sample each, so
-/// none counts twice); per clip (gaps over 1 s) the readings are turned into the frame pod's axes
-/// by the rotation that best matches the two gyros' slow motion (1 s averages: the head steadies
-/// itself against the bike's fast roll and pitch but follows its turns) and the mean
-/// accelerometers (gravity), the accelerometer's sign checked first.
-/// Returns the readings (m/s^2, rad/s) and the clips; None without a camera sample on the grid.
+/// The helmet camera's readings on `r`'s grid: `cam` is the camera's accelerometer X, Y, Z (g)
+/// and gyro X, Y, Z (deg/s) as `(t_us, values)` on the session's clock. Each camera sample goes
+/// to the grid sample nearest it (within 3 ms; one grid sample each, so none counts twice); per
+/// clip (gaps over 1 s) the readings are turned into the frame pod's axes by the rotation that
+/// best matches the two gyros' slow motion (1 s averages: the head steadies itself against the
+/// bike's fast roll and pitch but follows its turns) and the mean accelerometers (gravity), the
+/// accelerometer's sign checked first. Returns the readings (m/s^2, rad/s) and the clips; None
+/// without a camera sample on the grid.
 pub fn camera_on_grid(r: &Ride, cam: [(&[i64], &[f64]); 6]) -> Option<(Vec<Option<[f64; 6]>>, Vec<CameraClip>)> {
     let n = r.len();
     let mut out: Vec<Option<[f64; 6]>> = vec![None; n];

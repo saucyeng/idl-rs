@@ -2,14 +2,12 @@
 //!
 //! Simulates a rigid body carrying up to three IMUs around a closed planar
 //! loop and emits **a real schema-3 `.idl0` file** — not a `data.parquet`
-//! shortcut — so an imported synthetic session exercises the importer, the
-//! CAS blob store, the catalog, the parquet cache, lap detection and every
-//! chart path exactly as a device recording does. Beside the log it produces
-//! a ground-truth JSON: the extrinsics, the lap times, the loop geometry and
-//! the noise settings, which is what makes M6.3's rigid-body calibration
-//! testable before the hardware exists (the calibration draft's §5 validation
-//! plan asks for precisely this) and what lets a lap detector be *scored*
-//! rather than smoke-tested.
+//! shortcut — so an imported synthetic session exercises the importer, the CAS
+//! blob store, the catalog, the parquet cache, lap detection and every chart
+//! path exactly as a device recording does. Beside the log it produces a
+//! ground-truth JSON: the extrinsics, the lap times, the loop geometry and the
+//! noise settings, so rigid-body calibration can be tested without hardware
+//! and a lap detector can be *scored*.
 //!
 //! # Pure, and deterministic across platforms
 //!

@@ -1,19 +1,13 @@
-//! Predicts the SPEC §5.2 fixed-ID subset of a device's channel registry
-//! from `idl0_config.json` alone, with no device I/O (C3 §3.8
-//! `preview_channel_registry`, ruling R63 (2)).
+//! Predicts the SPEC §5.2 fixed-ID subset of a device's channel registry from
+//! `idl0_config.json` alone, with no device I/O (C3 §3.8
+//! `preview_channel_registry`).
 //!
-//! **Scope limit (R63 (2) / decisions.md R64.5):** SPEC §5.2's "Current
-//! channels in registry at v3 launch" table fixes an exact `channel_id`
-//! only for the 18 IMU axes, the 2 wheel-speed counters, the 2 pressure
-//! channels, and the 2 heart-rate channels. Every other `analog.channels[]`/
-//! `digital.channels[]` entry has no fixed `channel_id` — SPEC §5.2's own
-//! "24+ anything, TBD" row says so — so this module emits no row for them.
-//! [`preview_channel_registry`] also emits no row for the two pressure
-//! channels (20/21): SPEC §8's own `idl0_config.json` schema has no
-//! dedicated `pressure` block naming their scale/offset explicitly, and
-//! guessing a source here would be exactly the kind of invented
-//! `channel_id` this scope limit exists to avoid (open question carried to
-//! Isaac, not resolved by this task).
+//! **Scope limit:** SPEC §5.2 fixes a `channel_id` only for the 18 IMU axes,
+//! the 2 wheel-speed counters, the 2 pressure channels, and the 2 heart-rate
+//! channels, so this module emits no row for any other
+//! `analog.channels[]`/`digital.channels[]` entry. It also emits none for the
+//! two pressure channels (20/21): SPEC §8's `idl0_config.json` schema has no
+//! `pressure` block naming their scale and offset.
 
 use crate::config::VersionedConfig;
 
@@ -43,9 +37,9 @@ pub struct RegistryPreviewRow {
     pub units: String,
 }
 
-/// The relevant subset of SPEC §8's `idl0_config.json` schema this
-/// derivation needs. Does not round-trip or validate the whole document —
-/// that is the TS validator's job (SPEC §8, R53 Device Q1).
+/// The relevant subset of SPEC §8's `idl0_config.json` schema this derivation
+/// needs. Does not round-trip or validate the whole document; the app's
+/// validator does (SPEC §8).
 #[derive(Debug, serde::Deserialize)]
 pub struct DeviceConfig {
     /// SPEC §8 `config_version`. Compared against [`VersionedConfig::SUPPORTED_VERSION`].
@@ -188,15 +182,8 @@ fn push_imu_rows(out: &mut Vec<RegistryPreviewRow>, imu: &ImuConfig, imu_slot: &
 }
 
 /// Predicts the SPEC §5.2 fixed-ID subset of the channel registry a device
-/// would produce recording under `config`: the 18 IMU axes, 2 wheel
-/// counters, 2 pressure channels (only if their scale/offset are named
-/// explicitly in `config` — see this module's own scope-limit doc note,
-/// currently never, since SPEC §8's schema has no such field), and 2 HR
-/// channels. Emits **no row** for any `analog.channels[]`/
-/// `digital.channels[]` entry beyond those two named pressure slots — SPEC
-/// §5.2 itself does not fix a `channel_id` scheme for them (its own "24+
-/// anything, TBD" row); inventing one here would be a guess this function
-/// deliberately declines to make (ruling R63 (2)).
+/// would produce recording under `config`: the 18 IMU axes, 2 wheel counters
+/// and 2 HR channels. See the module's scope limit for what it leaves out.
 pub fn preview_channel_registry(config: &DeviceConfig) -> Vec<RegistryPreviewRow> {
     let mut rows = Vec::new();
 

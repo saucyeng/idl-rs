@@ -1,19 +1,12 @@
-//! C1 §8 item 8: validates the burst-seam correction (C1 §3.3) against a
-//! real `.idl0` session with GPS and IMU both enabled, cross-checking the
-//! corrected effective ODR against an independent estimate (GPS-anchored
-//! recording duration ÷ IMU sample count).
+//! Validates the burst-seam correction (C1 §3.3) against a real `.idl0`
+//! session with GPS and IMU both enabled, cross-checking the corrected
+//! effective ODR against an independent estimate (GPS-anchored recording
+//! duration ÷ IMU sample count).
 //!
-//! **Not a checked-in fixture.** The input file is real session data
-//! Isaac supplied for this one validation, gitignored (see this plan's
-//! Task 1) rather than added as a test fixture — idl-rs has no
-//! fixture-directory convention and real session data isn't source-
-//! controlled fixture material. The file lives at the idl1-app repo root,
-//! never copied into this worktree; its path is read from the
-//! `IDL_RS_REAL_SESSION_IDL0` environment variable (absolute path) rather
-//! than hard-coded, so this test is a no-op (prints a skip notice naming
-//! the variable, exits success) on any machine where the variable is
-//! unset or does not point at a real file, and never blocks `cargo test`
-//! for anyone but the machine that has it.
+//! **Not a checked-in fixture.** The input is a real session, read from the
+//! path in the `IDL_RS_REAL_SESSION_IDL0` environment variable (absolute).
+//! Where the variable is unset or does not point at a file, this test prints a
+//! skip notice and succeeds.
 
 #[test]
 fn real_session_burst_seam_correction_matches_an_independent_odr_estimate() {
@@ -38,7 +31,7 @@ fn real_session_burst_seam_correction_matches_an_independent_odr_estimate() {
     let result = idl_rs::parse::parse(&bytes).expect("parse the real .idl0 file");
     let session = result.session;
 
-    // Contract C1 §8 item 8's precondition: both GPS and IMU enabled.
+    // Precondition: both GPS and IMU enabled.
     let has_gps = session.channels.iter().any(|c| c.channel_id.starts_with("GPS") && !c.is_empty());
     let has_imu = session
         .channels
@@ -96,9 +89,8 @@ fn real_session_burst_seam_correction_matches_an_independent_odr_estimate() {
     let independent_hz = count_in_window as f64 / gps_span_s;
 
     // Corrected ODR, measured directly from what §3.3 actually produced —
-    // imu0's own corrected `t_us` span — rather than trusting that Task 6
-    // rewrote `nominal_rate_hz` correctly. `nominal_rate_hz` is printed
-    // alongside for reference only, never asserted on.
+    // imu0's own corrected `t_us` span. `nominal_rate_hz` is printed alongside
+    // for reference only, never asserted on.
     let imu0_n = imu0.t_us.len();
     let corrected_hz = (imu0_n - 1) as f64 / ((imu0.t_us[imu0_n - 1] - imu0.t_us[0]) as f64 / 1e6);
     let nominal_hz = imu0.nominal_rate_hz;
@@ -114,8 +106,7 @@ fn real_session_burst_seam_correction_matches_an_independent_odr_estimate() {
     // A generous tolerance (5%) — GPS-duration ÷ IMU-count is itself a coarse
     // estimate (whole-file span, no sub-sample precision at either end), not a
     // second ground-truth clock; this is a sanity cross-check, not a bit-exact
-    // assertion the way the synthetic worked example is. Isaac reviews the
-    // printed numbers regardless of pass/fail.
+    // assertion the way the synthetic worked example is.
     assert!(
         relative_error < 0.05,
         "corrected ODR {corrected_hz:.3} Hz disagrees with the independent GPS-based estimate \

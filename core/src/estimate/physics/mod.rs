@@ -1,5 +1,5 @@
-//! The estimator: a differentiable model of the bike (ported from `ml/`, the
-//! PyTorch reference).
+//! The estimator: a differentiable model of the bike (the reference is `ml/`,
+//! in PyTorch).
 //!
 //! It predicts what the fork and rear pods should read, given the frame pod's measurement and latent states (travel,
 //! steer, fork bending, rear and frame-pod flex); a Gauss-Newton solve picks

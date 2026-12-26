@@ -27,8 +27,8 @@ impl Default for UnitsPref {
 }
 
 /// A front-matter constant's raw value (C2 §1, §3.1): a bare number, or a
-/// number with a display-only unit suffix that is never dimensionally
-/// checked or converted (matches idl0's existing `constants` semantics).
+/// number with a display-only unit suffix that is never dimensionally checked
+/// or converted.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ConstantRaw {
     /// A bare YAML number, unitless.
@@ -85,11 +85,9 @@ impl Serialize for ConstantRaw {
 }
 
 /// Parses a front-matter constant string against C2 §3.1's unit-suffix
-/// grammar: `/^\s*(-?\d+(\.\d+)?([eE][+-]?\d+)?)\s+(\S.*)\s*$/`. Hand-written
-/// rather than via the `regex` crate (not one of Task 1's two new
-/// dependencies, see the plan's compute rules). Returns `(value,
-/// unit_display)` — `unit_display` has its own leading/trailing whitespace
-/// trimmed — or `None` if `raw` doesn't match the grammar.
+/// grammar: `/^\s*(-?\d+(\.\d+)?([eE][+-]?\d+)?)\s+(\S.*)\s*$/`. Returns
+/// `(value, unit_display)` — `unit_display` has its own leading/trailing
+/// whitespace trimmed — or `None` if `raw` doesn't match the grammar.
 fn parse_unit_suffix(raw: &str) -> Option<(f64, String)> {
     let s = raw.trim_start();
     let bytes = s.as_bytes();
@@ -203,17 +201,10 @@ pub struct FrontMatter {
 /// YAML, and validates that `id` is a well-formed UUIDv4.
 ///
 /// Every failure mode here — no `---`-delimited block, YAML that doesn't
-/// deserialize into [`FrontMatter`] at all (a syntax error, a required field
-/// missing, an unrecognised `units` value, a constant string matching
-/// neither `ConstantRaw` shape, …), or a present-but-malformed/missing `id`
-/// — collapses to a single [`WorkbookErrorKind::MissingFrontMatterId`]: the
-/// plan's Step 4 lists "YAML that doesn't parse at all" as its own
-/// front-matter-fatal case alongside `MissingFrontMatterId`, but C2 §3.5.A
-/// defines no separate error kind for it, and its own message ("front matter
-/// is missing a valid 'id'") already covers "we couldn't even parse the
-/// front matter to find one" — so this task does not invent a fourth kind
-/// for it. `version` validation is deliberately *not* done here — see
-/// [`super::parse_workbook`].
+/// deserialize into [`FrontMatter`] (a syntax error, a required field missing,
+/// an unrecognised `units` value, …), or a malformed or missing `id` — is a
+/// single [`WorkbookErrorKind::MissingFrontMatterId`]: C2 §3.5.A defines no
+/// separate kind for it. `version` is validated in [`super::parse_workbook`].
 pub fn parse_front_matter(markdown: &str) -> Result<(FrontMatter, &str), WorkbookError> {
     let missing_id = error::missing_front_matter_id;
 

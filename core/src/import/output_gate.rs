@@ -1,10 +1,10 @@
-//! The importer-version gate (ruling of 2026-10-28, session-sets spec Q4):
-//! `data.parquet` is a function of (blob, importer version), so an importer's
-//! version must change whenever its output can. Each importer's test imports a
-//! fixture, fingerprints the result ([`fingerprint`]) and checks it against
-//! that importer's history of `(version, fingerprint)` pairs
-//! ([`assert_output_matches_version`]). Changing what an importer produces
-//! without a new version fails the test; so does reusing a version.
+//! The importer-version gate: `data.parquet` is a function of (blob, importer
+//! version), so an importer's version must change whenever its output can.
+//! Each importer's test imports a fixture, fingerprints the result
+//! ([`fingerprint`]) and checks it against that importer's history of
+//! `(version, fingerprint)` pairs ([`assert_output_matches_version`]).
+//! Changing what an importer produces without a new version fails the test; so
+//! does reusing a version.
 //!
 //! The fingerprint is taken after [`crate::session::synthesis::synthesize_base_channels`],
 //! as the library writes it: a change to the shared `Time`/`Distance`

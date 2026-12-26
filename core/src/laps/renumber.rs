@@ -1,12 +1,9 @@
-//! Session-wide lap renumbering. The
-//! engine's lap detector emits **per-visit** numbering (each `TrackVisit`
-//! restarts at 1, `crate::laps::detect_laps`); this assigns the
-//! **session-wide** identity `session.json`'s `ignored_lap_numbers` etc.
-//! match against — laps from every visit, sorted by start time, renumbered
-//! 1-based across the whole session. (This independently confirms ruling
-//! R14 item 2's choice to join `laps.track_id` by timestamp containment
-//! rather than by `visit.laps[*].lap_number`, since per-visit lap numbers
-//! are not the session-wide identity anything else keys off.)
+//! Session-wide lap renumbering. The engine's lap detector emits **per-visit**
+//! numbering (each `TrackVisit` restarts at 1, `crate::laps::detect_laps`);
+//! this assigns the **session-wide** identity `session.json`'s
+//! `ignored_lap_numbers` etc. match against — laps from every visit, sorted by
+//! start time, renumbered 1-based across the whole session. Per-visit lap
+//! numbers are not the identity anything else keys off.
 
 use crate::store::session_json::{LapJson, TrackVisitJson};
 

@@ -1,4 +1,4 @@
-//! One ground under both tyres (F4).
+//! One ground under both tyres.
 //!
 //! Both tyres roll over the same surface, so a contact patch's height in the world, at its
 //! distance along the path, is the same for the rear as it was for the front a wheelbase
@@ -239,11 +239,11 @@ pub struct NavPoint {
 }
 
 /// The tie's inputs from a window's navigation solve: height and distance integrated
-/// (trapezoid, window-local), the world's up in IMU0 axes, and the tie's sigma per tyre
-/// (spec F4: the base sigma, the lateral offset between the wheels' lines in a turn and in a
-/// slide times the cross-slope, navigation's drift over the delay, root-sum-square; infinite
-/// below the minimum speed). `fwd`: the bike's forward axis; `offset_m`: each patch's distance
-/// ahead of the frame pod (front, rear).
+/// (trapezoid, window-local), the world's up in IMU0 axes, and the tie's sigma per tyre (the
+/// base sigma, the lateral offset between the wheels' lines in a turn and in a slide times the
+/// cross-slope, navigation's drift over the delay, root-sum-square; infinite below the minimum
+/// speed). `fwd`: the bike's forward axis; `offset_m`: each patch's distance ahead of the
+/// frame pod (front, rear).
 pub fn ground_window(nav: &[NavPoint], dt: f64, fwd: V3<f64>, offset_m: [f64; 2], w: &GroundWeights) -> GroundWindow {
     let n = nav.len();
     let wheelbase = offset_m[0] - offset_m[1];

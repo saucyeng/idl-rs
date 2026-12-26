@@ -1,12 +1,11 @@
-//! The scipy-alignment migration's production-shaped fixture (plan §3.7, task
-//! 2). Exercises [`crate::math::migrate_document`] against one `.idl1wb`
-//! document carrying every surface the plan calls out, rather than a
-//! synthesised one-liner: front matter with a `constants` map; a `math` cell
-//! with several `def_line`s (one with a trailing `# label:` comment, one a
-//! `const` line, one a comment line that mentions a retired name in prose, one
-//! a call nested inside an operator expression); a `table` cell whose JSON
-//! carries both a `columns[].template` and a per-cell `formula`; a `js` cell;
-//! and a prose paragraph with an inline `${…}` span.
+//! The retired-name migration's production-shaped fixture. Exercises
+//! [`crate::math::migrate_document`] against one `.idl1wb` document carrying
+//! every surface a name can appear on: front matter with a `constants` map; a
+//! `math` cell with several `def_line`s (one with a trailing `# label:`
+//! comment, one a `const` line, one a comment line that mentions a retired
+//! name in prose, one a call nested inside an operator expression); a `table`
+//! cell whose JSON carries both a `columns[].template` and a per-cell
+//! `formula`; a `js` cell; and a prose paragraph with an inline `${…}` span.
 
 use super::*;
 

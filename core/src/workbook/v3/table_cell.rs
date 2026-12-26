@@ -78,7 +78,7 @@ mod tests {
         // Act
         let table = parse_table_cell("aaaaaaaa", json).unwrap();
 
-        // Assert — nothing landed changes meaning (C2 §4, R217 items 2.1-2.2).
+        // Assert — absent keys keep their defaults (C2 §4).
         assert_eq!(table.row_source, crate::table::RowSource::Authored);
         assert_eq!(table.main_row_id, None);
     }

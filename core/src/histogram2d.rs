@@ -12,7 +12,7 @@
 /// only triples whose `x` and `y` are both finite. A non-finite colour is kept
 /// (the renderer maps it to a transparent dot). This is the same-rate G-G
 /// pairing — both channels come off the central IMU at one rate, so equal length
-/// means exact index alignment. Cross-rate resampling is deferred (design §12);
+/// means exact index alignment. Cross-rate resampling is deferred;
 /// mismatched-rate channels pair by sample index over the shorter length.
 pub fn pair_finite(
     xs: &[f64],

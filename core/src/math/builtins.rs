@@ -360,20 +360,17 @@ fn clip(ch: ChannelValue, lo: f64, hi: f64) -> Result<Value, MathEvalError> {
 }
 
 /// `where(cond, t, f)`, `numpy.where`'s name (retired from `if`): `t` where
-/// `cond` is non-zero, else `f`. A scalar `cond` selects a whole branch
-/// (additive, plan §1 row 7) — every per-sample call still takes the
-/// channel-cond path below, unchanged.
+/// `cond` is non-zero, else `f`. A scalar `cond` selects a whole branch.
 fn where_(cond: Value, t: Value, f: Value) -> Result<Value, MathEvalError> {
     if let Value::Scalar(c) = &cond {
         return Ok(if *c != 0.0 { t } else { f });
     }
     let cond = require_channel(&cond, "where(cond,t,f) — cond")?;
     let n = cond.samples.len();
-    // A channel branch is paired with `cond` sample for sample, so it
-    // must agree with it in shape, rate and length exactly as an
-    // arithmetic operand would — otherwise a 1 Hz branch under an
-    // 800 Hz condition read past its own end (P0-3). A scalar branch
-    // broadcasts and is not checked.
+    // A channel branch is paired with `cond` sample for sample, so it must
+    // agree with it in shape, rate and length exactly as an arithmetic operand
+    // would — otherwise a 1 Hz branch under an 800 Hz condition would read
+    // past its own end. A scalar branch broadcasts and is not checked.
     for branch in [&t, &f] {
         if let Value::Channel(b) = branch {
             require_same_shape("where(cond,t,f)", &cond, b)?;

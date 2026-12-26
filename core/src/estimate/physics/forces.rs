@@ -1,5 +1,5 @@
-//! The force model's rows of the objective (phase F1): Newton per body beside the pod rows and
-//! the navigation rows.
+//! The force model's rows of the objective: Newton per body beside the pod rows and the
+//! navigation rows.
 //!
 //! Accelerometers read specific force, `f = a - g`, so with gravity moved to the left every
 //! balance is `m f = sum of contact forces` and its moment form: no attitude is needed. The
@@ -14,7 +14,7 @@
 //! The whole-system balance (bike and rider) has only the two tyre forces outside it, so it
 //! needs no joint forces. Per tyre: a normal force from the radial law ([`crate::sim::laws`])
 //! at the deflection latent, along the bike's up axis, and tangential and lateral forces as
-//! latents. The ground's slope (the tilt of the normal) arrives with the ground in F4.
+//! latents. The ground's slope (the tilt of the normal) comes with the ground tie.
 //!
 //! Rows per sample ([`NFR`]):
 //!
@@ -30,18 +30,18 @@
 //! | 18..24 | rider pose priors |
 //! | 24..30 | rider active wrench priors |
 //! | 30..32 | tyre deflection priors (about the static deflection) |
-//! | 32..35 | the head's moment about its centre of mass (F2; 0 without a head) |
-//! | 35..41 | the helmet camera's accelerometer and gyro (F2; 0 without a camera sample) |
+//! | 32..35 | the head's moment about its centre of mass (0 without a head) |
+//! | 35..41 | the helmet camera's accelerometer and gyro (0 without a camera sample) |
 //! | 41..47 | the head's rotation and active neck torque priors |
-//! | 47..49 | the ground tie (F4): each tyre's patch height against the ground profile, front, rear |
+//! | 47..49 | the ground tie: each tyre's patch height against the ground profile, front, rear |
 //!
 //! The parameters ([`NFP`]) are globals, each a log multiplier on a nominal value (positive
 //! by construction, one prior width for factors): both dampers' curves, seal friction, the
 //! air springs' pressure, the tyres' stiffness and damping, the rider's springs and dampers.
-//! Masses, inertias and geometry are fixed (D3).
+//! Masses, inertias and geometry are fixed.
 //!
-//! Simplifications of F1, each to replace when the data asks: the frame pod's flex is left
-//! out (its specific force stands for the chassis's, as in the navigation rows); the pod
+//! Simplifications, each to replace when the data asks: the frame pod's flex is left out
+//! (its specific force stands for the chassis's, as in the navigation rows); the pod
 //! biases are left out of these rows (0.5 m/s^2 on a 4 kg body is 2 N against a 20 N
 //! sigma); the unsprung bodies' rotation other than the wheels' spin is left out; the
 //! sigmas are fixed (not proportional to the force yet).
@@ -158,7 +158,7 @@ pub const NFR: usize = 49;
 pub const NBAL: usize = 14;
 /// The head's balance and the camera's rows (32..41), Huber-weighted like the balances.
 pub const CAM_ROWS: (usize, usize) = (32, 41);
-/// The ground tie's rows (F4), front then rear: Huber-weighted, a line change or a rock that
+/// The ground tie's rows, front then rear: Huber-weighted, a line change or a rock that
 /// moved costs a capped amount (the tie is soft).
 pub const TIE_ROWS: (usize, usize) = (47, 49);
 
@@ -262,7 +262,7 @@ impl AirChambers {
     }
 }
 
-/// The rider's head on his body (F2): a ball joint at the neck, the helmet camera on the head.
+/// The rider's head on his body: a ball joint at the neck, the helmet camera on the head.
 #[derive(Clone, Debug)]
 pub struct Head {
     /// Head, neck share and helmet with camera, kg.
@@ -277,7 +277,7 @@ pub struct Head {
     pub cam: V3<f64>,
 }
 
-/// The bike and rider as the force rows see them: everything fixed (D3), IMU0 axes, SI.
+/// The bike and rider as the force rows see them: everything fixed, IMU0 axes, SI.
 #[derive(Clone, Debug)]
 pub struct ForceBike {
     /// Up (unit).
@@ -310,7 +310,7 @@ pub struct ForceBike {
     pub i_frame: [f64; 3],
     /// Rider's inertia, about (fwd, lat, up), kg m^2.
     pub i_rider: [f64; 3],
-    /// The head on the rider's body (F2; None: the head is part of the body).
+    /// The head on the rider's body (None: the head is part of the body).
     pub head: Option<Head>,
     /// Wheels' spin inertia, front and rear, kg m^2.
     pub wheel_inertia: [f64; 2],
@@ -379,12 +379,11 @@ pub struct ForceSpec {
 }
 
 impl ForceSpec {
-    /// Deflection every sample (the tyre hops at tens of Hz), tyre forces every 4 samples,
-    /// the rider's pose every 2, his active wrench every 4 with a smoothness [`ACTIVE_SMOOTH`]
-    /// times the core's (a low-pass near 5 Hz, Isaac 2026-11-27: he works the bars through his
-    /// wrists up to about that; a fast active part could absorb what the dampers do, and the
-    /// rider's stroke, [`ForceWeights::stroke_m`], is what bounds it). `static_deflection_m`: where
-    /// each tyre starts.
+    /// Deflection every sample (the tyre hops at tens of Hz), tyre forces every 4 samples, the
+    /// rider's pose every 2, his active wrench every 4 with a smoothness [`ACTIVE_SMOOTH`] times
+    /// the core's (a low-pass near 5 Hz, about as fast as a rider works the bars; a fast active
+    /// part could absorb what the dampers do, and the rider's stroke, [`ForceWeights::stroke_m`],
+    /// is what bounds it). `static_deflection_m`: where each tyre starts.
     pub fn standard(static_deflection_m: [f64; 2]) -> Self {
         let mut m = [2; NFL];
         let mut init = [0.0; NFL];
@@ -453,8 +452,8 @@ pub struct ForceWeights {
     pub par_sigma: [f64; NFP],
     /// Huber threshold on the balance rows, sigmas (0: plain least squares).
     pub huber: f64,
-    /// The ground tie (F4; None: off, the default until navigation's heights carry it: on
-    /// Beacon and 11/21 the tie's sigma comes to 30-80 mm and the patches sit 1-3 of it apart).
+    /// The ground tie (None: off, the default until navigation's heights carry it: on Beacon
+    /// and 11/21 the tie's sigma comes to 30-80 mm and the patches sit 1-3 of it apart).
     pub ground: Option<super::ground::GroundWeights>,
 }
 
@@ -467,7 +466,7 @@ impl Default for ForceWeights {
         par_sigma[P_TYRE_K + 1] = 0.3;
         // chamber volumes: the bike file's are estimates (no sag tests); a third either way
         par_sigma[P_VOLUME..P_VOLUME + 4].copy_from_slice(&[0.3; 4]);
-        // the limbs' share: tight until the helmet (F2) sees the rider; free, it runs to 0 and
+        // the limbs' share: tight until the helmet sees the rider; free, it runs to 0 and
         // takes the fork's damping with it (fork LSR 0.00 on 11/21)
         par_sigma[P_LIMBS] = 0.2;
         // the camera's mount correction, rad, and its gyro bias, rad/s (additive)
@@ -485,7 +484,7 @@ impl Default for ForceWeights {
             system_n: 50.0,
             system_nm: 20.0,
             tyre_tan_n: 500.0,
-            // Isaac, 2026-11-25: he shifts fore and aft about as much as up and down
+            // The rider shifts fore and aft about as much as up and down
             pos_m: [0.25, 0.2, 0.25],
             rot_rad: 0.3,
             act_n: 300.0,
@@ -522,7 +521,7 @@ pub struct ForceWindow {
     /// clip's mount estimate into the frame pod's axes at the rider's neutral pose (empty, or
     /// None at a sample: no camera there).
     pub cam: Vec<Option<[f64; 6]>>,
-    /// The ground tie's inputs from the window's navigation solve (F4; None: no tie).
+    /// The ground tie's inputs from the window's navigation solve (None: no tie).
     pub ground: Option<super::ground::GroundWindow>,
 }
 
@@ -541,11 +540,11 @@ pub struct ForceMeas {
     pub speed_rate: f64,
     /// The helmet camera's reading here ([`ForceWindow::cam`]).
     pub cam: Option<[f64; 6]>,
-    /// The ground tie's inputs here (F4; None: no tie).
+    /// The ground tie's inputs here (None: no tie).
     pub ground: Option<GroundMeas>,
 }
 
-/// One sample's ground-tie inputs (F4): from the window's navigation solve, and the ground
+/// One sample's ground-tie inputs: from the window's navigation solve, and the ground
 /// profile at the current iterate.
 #[derive(Clone, Copy, Debug)]
 pub struct GroundMeas {
@@ -729,8 +728,8 @@ pub fn rows<S: Real>(m: &ForceModel, k: &Kin<S>, x: &ForceIn<S>, meas: &ForceMea
     let wb = w0 + thd;
     let ab = a0 + thdd + w0.cross(thd);
     let m_rider_in = inertia(fb.i_rider, ab) + wb.cross(inertia(fb.i_rider, wb));
-    // the head (F2): a ball joint at the neck on the body; the neck's force on the head is its
-    // mass times its specific force, its torque a spring and damper plus an active part
+    // the head: a ball joint at the neck on the body; the neck's force on the head is its mass
+    // times its specific force, its torque a spring and damper plus an active part
     let sf_at = |p: V3<S>, v: V3<S>, a: V3<S>| f0 + a0.cross(p) + w0.cross(w0.cross(p)) + w0.cross(v).scale(c(2.0)) + a;
     let mut neck_on_body = (V3::<S>::zero(), V3::<S>::zero());
     let mut head_sys = (V3::<S>::zero(), V3::<S>::zero());
@@ -815,7 +814,7 @@ pub fn rows<S: Real>(m: &ForceModel, k: &Kin<S>, x: &ForceIn<S>, meas: &ForceMea
         r[41 + i] = f[HEAD + i] * (1.0 / w.head_prior[0]);
         r[44 + i] = f[NECK_ACT + i] * (1.0 / w.head_prior[1]);
     }
-    // the ground tie (F4): each patch's height in the world against the ground profile there
+    // the ground tie: each patch's height in the world against the ground profile there
     let mut patch_z = [c::<S>(0.0); 2];
     if let Some(g) = &meas.ground {
         let u = V3::<S>::from_f64(g.up);
@@ -1735,7 +1734,7 @@ pub(crate) mod synth {
         let out = identify_on(6.0, true, false);
 
         // Assert: the dampers and the rider's vertical as without the tie, and now the front
-        // tyre's damping, which forces alone could not tell (F1: it does not move)
+        // tyre's damping, which forces alone could not tell (there it does not move)
         for (name, start, end) in out[..6].iter().chain(&out[7..8]) {
             assert!(end.abs() < 0.3 * start.abs(), "{name}: {start} -> {end}");
         }
@@ -1837,10 +1836,10 @@ pub(crate) mod synth {
         // Arrange / Act
         let out = identify(3.0);
 
-        // Assert: the four damper numbers and the rider's vertical spring and damper keep under 30 %
-        // of their error (1 s keeps 15-70 %: identification needs seconds of riding, and a real fit
-        // pools many windows). Not identified from forces alone, as expected: the tyre's damping
-        // (needs the shared ground, F4) and the rider's pitch spring (needs the helmet, F2)
+        // Assert: the four damper numbers and the rider's vertical spring and damper keep under 30
+        // % of their error (1 s keeps 15-70 %: identification needs seconds of riding, and a real
+        // fit pools many windows). Not identified from forces alone, as expected: the tyre's
+        // damping (needs the shared ground) and the rider's pitch spring (needs the helmet)
         for (name, start, end) in &out[..6] {
             assert!(end.abs() < 0.3 * start.abs(), "{name}: {start} -> {end}");
         }

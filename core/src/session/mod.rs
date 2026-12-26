@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 /// [`ParseError::TruncatedRecord`] is *recoverable*: the parser returns the
 /// data read before the truncation point in [`ParseResult::session`] and
 /// surfaces the error via [`ParseResult::truncation_warning`] rather than
-/// failing the whole parse (CLAUDE.md §5 — recover what's readable).
+/// failing the whole parse.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ParseError {
     /// Magic bytes were neither `ESPL` (v1) nor `IDL0` (v2/v3).
@@ -97,13 +97,13 @@ pub struct GapSpan {
 pub enum SourceFormat {
     /// `.idl0` binary log from an IDL0 device.
     Idl0,
-    /// `.idl1` session file from an IDL1 device (`.idl1` DRAFT spec).
+    /// `.idl1` session file from an IDL1 device (`.idl1` spec).
     Idl1,
     /// Garmin/Wahoo/etc. `.fit` activity file.
     Fit,
     /// Garmin Connect/Strava-style `.gpx` track.
     Gpx,
-    /// Generic `.csv` import (low priority — design doc D4).
+    /// Generic `.csv` import (low priority ).
     Csv,
 }
 
@@ -156,8 +156,8 @@ impl TimestampSource {
     }
 }
 
-/// Time-series data for a single sensor channel within a session. See §15.2
-/// and contract C1 §2/§3.
+/// Time-series data for a single sensor channel within a session. See contract
+/// C1 §2/§3.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Channel {
     /// Registry name for this channel, e.g. `IMU0_AccelZ` or `WheelFront`.
@@ -189,14 +189,9 @@ pub struct Channel {
     /// Not guaranteed sorted (C1 §3.5 invariant 3) — a burst source's recorded
     /// stamps can regress slightly at a seam.
     ///
-    /// **This field is not explicit in C1 §2's struct
-    /// listing** — C1 §1 states the module layout implementing §2–§7 is
-    /// L1's own call, and C1 §4.1 requires both `t` (corrected) and
-    /// `_t_recorded_us` (verbatim) as separate, independently-readable
-    /// `data.parquet` columns; once correction diverges them for IMU
-    /// sources, the in-memory model needs to carry both, or the verbatim
-    /// value is unrecoverable at Parquet-write time. See this plan's Open
-    /// questions.
+    /// Separate from `t_us` because C1 §4.1 stores both `t` (corrected) and
+    /// `_t_recorded_us` (verbatim); once correction diverges them for IMU
+    /// sources, the verbatim value could not be recovered from `t_us`.
     pub t_recorded_us: Option<Vec<i64>>,
     /// Nominal sample rate in Hz — **metadata only**, never used to derive a
     /// sample's time. `0.0` for event-driven channels.
@@ -268,13 +263,12 @@ impl Channel {
     }
 
     /// Construct a channel from physical f64 samples with explicit,
-    /// caller-supplied `t_us` (µs since the session's first sample) — the
-    /// path for event-driven and imported channels, and for math outputs
-    /// that carry a real source's per-sample time forward. `t_us.len()` must
-    /// equal `samples.len()`; not enforced here (a length mismatch degrades
+    /// caller-supplied `t_us` (µs since the session's first sample) — the path
+    /// for event-driven and imported channels, and for math outputs that carry
+    /// a real source's per-sample time forward. `t_us.len()` must equal
+    /// `samples.len()`; not enforced here (a length mismatch degrades
     /// gracefully — [`Channel::len`] reads `column.len()`, so extra/missing
-    /// `t_us` entries are simply unreachable/absent rather than panicking,
-    /// CLAUDE.md §5).
+    /// `t_us` entries are simply unreachable/absent rather than panicking).
     pub fn from_f64_with_times(
         channel_id: impl Into<String>,
         nominal_rate_hz: f64,

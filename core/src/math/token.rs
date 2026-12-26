@@ -312,10 +312,9 @@ mod tests {
     #[test]
     fn tokenize_bare_equals_is_a_single_equals_token() {
         // Arrange / Act — C2 §3.2: a bare `=` is a keyword argument's
-        // separator, no longer a hard tokenizer error (the "did you mean ==?"
-        // message moved to the parser, which alone knows whether an `=` it
-        // hits is a keyword name's separator or truly misplaced — see
-        // `parse::tests::parse_bare_equals_...`).
+        // separator. The "did you mean ==?" message belongs to the parser,
+        // which alone knows whether an `=` is misplaced
+        // (`parse::tests::parse_bare_equals_...`).
         let toks = tokenize("a = b").unwrap();
 
         // Assert

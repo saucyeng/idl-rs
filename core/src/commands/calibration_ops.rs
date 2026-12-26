@@ -91,13 +91,13 @@ fn axis_at(axis: &Axis, t: f64) -> f64 {
 /// the m/s² and rad/s the model works in.
 ///
 /// **Time is recorded, not assumed.** The model is written on one uniform
-/// grid, but a real logger samples each IMU on its own clock (the Beacon
-/// calibration of 2026-11-04: 21 935 and 22 026 samples, and more, over the
-/// same 47 s), so pairing samples by index would pair different instants.
-/// Every axis is therefore read at the grid times by linear interpolation of
-/// its own `t_us`. The grid runs at `IMU0`'s gyro rate over the span every
-/// stream covers. A session whose streams already share one time base (the
-/// synthetic generator's) is taken as is.
+/// grid, but a real logger samples each IMU on its own clock (one real
+/// calibration: 21 935 and 22 026 samples over the same 47 s), so pairing
+/// samples by index would pair different instants. Every axis is therefore
+/// read at the grid times by linear interpolation of its own `t_us`. The grid
+/// runs at `IMU0`'s gyro rate over the span every stream covers. A session
+/// whose streams already share one time base (the synthetic generator's) is
+/// taken as is.
 ///
 /// The accelerometer is the low-g stream (`IMU{n}_LgAccel*`) where the
 /// importer split it from a high-g one: it shares the gyro's clock, and the
@@ -465,9 +465,9 @@ mod tests {
     #[test]
     fn fit_bike_calibration_generated_protocol_recovers_the_swingarm_pod_in_imu0_axes_and_refuses_a_steering_axis_swung_mid_tumble() {
         // Arrange — rest, tumble with the bars straight, then the bars swung
-        // while the tumble carries on (the 2026-09-10 spec's protocol; the hand
-        // protocol holds the frame still for the swing). The windows are the
-        // generator's own, trimmed clear of its ramps.
+        // while the tumble carries on (the hand protocol holds the frame still
+        // for the swing). The windows are the generator's own, trimmed clear of
+        // its ramps.
         let (log, truth) = generated_quiet();
         let session = parse::parse(&log).expect("parses").session;
         let hinge = truth.hinge.clone().expect("a calibration truth has a hinge");

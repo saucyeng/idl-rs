@@ -1,8 +1,5 @@
-//! Owned, parsed-session handle. The bridge wraps this in `RustOpaque`; the CLI
-//! uses it directly. Holds the parsed `Session` plus synthesized base channels
-//! and serves views (metadata, channel list, per-channel samples).
-//! No decimation tile cache this phase — that moves here in Phase 3 alongside
-//! retiring `chart_decimation`'s global registry.
+//! Owned, parsed-session handle: the parsed `Session` plus synthesized base
+//! channels, served as views (metadata, channel list, per-channel samples).
 
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
@@ -14,8 +11,7 @@ use crate::session::synthesis::synthesize_base_channels;
 use crate::session::samples::ChannelSamples;
 use crate::session::{Channel, ParseError, ParseResult, RawColumn, Session};
 
-/// Compact session summary. Mirrors roadmap §11 seam #2 (single summary
-/// extractor consumed by the SQLite catalog and any future cloud index).
+/// Compact session summary, read by the SQLite catalog.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SessionMeta {
     /// UUID matching the session header, 32-char lowercase hex (empty for v1).
@@ -109,7 +105,7 @@ pub const TIME_CHANNEL_ID: &str = "Time";
 /// because a [`SessionHandle`] has no error channel of its own: the
 /// implementation owns the typed failure (it is the layer that has one) and
 /// the evaluator degrades that channel to `math_unknown_channel` rather than
-/// aborting the process — CLAUDE.md §5, never a crash on bad data.
+/// aborting the process.
 pub trait ChannelSource: std::fmt::Debug + Send + Sync {
     /// `channel_id`'s samples, decoded now, or `None` (see the trait docs).
     fn channel(&self, channel_id: &str) -> Option<Channel>;
@@ -501,14 +497,12 @@ impl SessionHandle {
     /// One value per GPS fix, in the exact order [`crate::gps::build_gps_track`]
     /// returns fixes: `channel_id` resampled (nearest-sample, no interpolation)
     /// to each fix's recording-time instant. `NaN` where the fix falls outside
-    /// the channel's own recorded `[first, last]` span (extending R31's
-    /// `cursor_readout` rule here — a channel that ends early stops colouring
-    /// the trace rather than freezing at its last value), the channel has no
-    /// samples, or the channel is absent. Empty when the session has no GPS
-    /// fixes. As elsewhere in this module, `NaN` doubles as both "no value" and
-    /// a legitimately-recorded `NaN` sample; this function does not distinguish
-    /// the two, matching its pre-existing contract for the absent/empty-channel
-    /// cases.
+    /// the channel's own recorded `[first, last]` span (a channel that ends
+    /// early stops colouring the trace rather than freezing at its last value),
+    /// the channel has no samples, or the channel is absent. Empty when the
+    /// session has no GPS fixes. As elsewhere in this module, `NaN` doubles as
+    /// both "no value" and a legitimately-recorded `NaN` sample; this function
+    /// does not distinguish the two.
     ///
     /// One value per fix. Used to colour a GPS polyline by an arbitrary channel.
     ///
@@ -530,13 +524,9 @@ impl SessionHandle {
             if n == 0 {
                 return vec![f64::NAN; times.len()];
             }
-            // Every channel has real `t_us` now (C1 §2) — the old
-            // event-driven/fixed-rate branch collapses into one lookup. R39: a
-            // fix time outside this channel's own recorded `[first, last]`
-            // span reads `NaN` (uncoloured), the same span check
-            // `cursor_readout` performs at its call site —
-            // `nearest_by_t_us`/`nearest_at_t_us` keep clamping and stay the
-            // shared primitive; the check lives here, not in them.
+            // A fix time outside this channel's own recorded `[first, last]`
+            // span reads `NaN` (uncoloured). The check lives here because
+            // `nearest_by_t_us`/`nearest_at_t_us` clamp.
             times
                 .iter()
                 .map(|&t| {
@@ -557,9 +547,9 @@ impl SessionHandle {
 
     /// Total bytes resident in this handle's sample storage — parsed +
     /// synthesized columns, event-time arrays, and the math store. Feeds the
-    /// app's byte-budgeted residency policy (§15.3). Vec over-capacity slack
-    /// is not counted (capacity is an allocator detail); lazy columns count
-    /// only their base storage (`Ramp` 0, `Interp` its GPS-rate base).
+    /// app's byte-budgeted residency policy. Vec over-capacity slack is not
+    /// counted (capacity is an allocator detail); lazy columns count only
+    /// their base storage (`Ramp` 0, `Interp` its GPS-rate base).
     pub fn resident_bytes(&self) -> u64 {
         fn parts_bytes(column: &RawColumn, t_us: usize, t_recorded_us: Option<usize>) -> u64 {
             let col = match column {
@@ -706,27 +696,26 @@ impl SessionHandle {
         lazy.shared.write().unwrap().entry(channel_id.to_string()).or_insert(fetched).clone()
     }
 
-    /// Finite min/max of `channel_id`'s samples — the Y-axis auto-scale bound
-    /// (master design §4 seam). `None` when absent or all-non-finite. Folds over
-    /// the raw column and scales the extremum pair (no full materialization).
+    /// Finite min/max of `channel_id`'s samples — the Y-axis auto-scale bound.
+    /// `None` when absent or all-non-finite. Folds over the raw column and
+    /// scales the extremum pair (no full materialization).
     pub fn channel_min_max(&self, channel_id: &str) -> Option<(f64, f64)> {
         self.with_channel(channel_id, |c| c.min_max()).flatten()
     }
 
     /// Physical samples for the half-open index window `[start, end)` of
-    /// `channel_id` (master design §4 seam). Bounds clamp to the channel length;
-    /// an empty window or absent channel yields an empty `Vec`. Only the window
-    /// is widened — the f64 form exists only for this returned range.
+    /// `channel_id`. Bounds clamp to the channel length; an empty window or
+    /// absent channel yields an empty `Vec`. Only the window is widened — the
+    /// f64 form exists only for this returned range.
     pub fn materialize_f64(&self, channel_id: &str, start: u32, end: u32) -> Vec<f64> {
         self.with_channel(channel_id, |c| c.materialize_range(start as usize, end as usize))
             .unwrap_or_default()
     }
 
-    /// Physical samples within the inclusive time window `[t0_secs, t1_secs]`
-    /// (master design §4 seam — the lap-window slice). Fixed-rate channels map
-    /// seconds→indices via the nominal rate; event-driven channels filter on
-    /// their per-sample times. Empty for an absent channel or
-    /// a window that covers no sample.
+    /// Physical samples within the inclusive time window `[t0_secs, t1_secs]`.
+    /// Fixed-rate channels map seconds→indices via the nominal rate;
+    /// event-driven channels filter on their per-sample times. Empty for an
+    /// absent channel or a window that covers no sample.
     pub fn slice_by_time(&self, channel_id: &str, t0_secs: f64, t1_secs: f64) -> Vec<f64> {
         self.with_channel(channel_id, |c| slice_channel_by_time(c, t0_secs, t1_secs))
             .unwrap_or_default()
@@ -907,8 +896,8 @@ impl crate::math::eval::ChannelLookup for SessionHandle {
     fn lookup(&self, name: &str) -> Option<crate::math::eval::LookupChannel> {
         // Base + synthesized channels win over the math store (with_channel
         // checks session.channels first). The evaluator needs the whole array.
-        // t_us is the channel's own real recorded time (C1 §8 item 5) —
-        // never re-derived from the rate.
+        // t_us is the channel's own real recorded time — never re-derived from
+        // the rate.
         //
         // `try_materialize` rather than `materialize`: an allocation the
         // machine refuses must read as *absent* here, not as a present channel
@@ -1169,11 +1158,10 @@ mod tests {
         );
         h.store_math("M", 1.0, vec![2.0; 5]);
 
-        // Act + Assert — E: 10×8 (samples) + 10×8 (t_us) = 160.
-        // M: 5×8 (samples) + 5×8 (its own synthetic t_us) = 80.
-        // Time (Q2's fallback, nominal_rate_hz 0.0, "E"'s own t_us since
-        // it's the only/longest channel): 10×8 (samples) + 10×8 (t_us) = 160.
-        // Total 400.
+        // Act + Assert — E: 10×8 (samples) + 10×8 (t_us) = 160. M: 5×8
+        // (samples) + 5×8 (its own synthetic t_us) = 80. Time (nominal_rate_hz
+        // 0.0, "E"'s own t_us since it's the only/longest channel): 10×8
+        // (samples) + 10×8 (t_us) = 160. Total 400.
         assert_eq!(h.resident_bytes(), 400);
     }
 
@@ -1459,7 +1447,7 @@ mod tests {
         assert!(h.epoch_ms_to_time_secs(&[]).is_empty());
     }
 
-    // ---- Phase 0 seam: channel_min_max ---------------------------------------
+    // ---- channel_min_max ---------------------------------------
 
     fn handle_with(channels: Vec<ChannelInput>) -> SessionHandle {
         let meta = SessionMetaInput {
@@ -1533,7 +1521,7 @@ mod tests {
         assert_eq!(max, 7.0);
     }
 
-    // ---- Phase 0 seam: materialize_f64 ---------------------------------------
+    // ---- materialize_f64 ---------------------------------------
 
     #[test]
     fn materialize_f64_returns_half_open_index_window() {
@@ -1579,7 +1567,7 @@ mod tests {
         assert!(h.materialize_f64("nope", 0, 1).is_empty());
     }
 
-    // ---- Phase 0 seam: slice_by_time -----------------------------------------
+    // ---- slice_by_time -----------------------------------------
 
     #[test]
     fn slice_by_time_fixed_rate_returns_samples_in_window_inclusive() {

@@ -858,9 +858,9 @@ mod reconstruct_tests {
 
     #[test]
     fn reconstruct_broad_flat_top_does_not_overshoot() {
-        // Arrange — a wide, flat-topped pulse (true peak 36) clipped at 32. The
-        // pointy kernel previously overshot to ~66; the slope cap must keep the
-        // reconstructed peak physically bounded.
+        // Arrange — a wide, flat-topped pulse (true peak 36) clipped at 32.
+        // Without a slope cap the pointy kernel overshoots to ~66; the slope
+        // cap must keep the reconstructed peak physically bounded.
         let truth: Vec<f64> = (0..60)
             .map(|i| {
                 let u = (i as f64 - 30.0) / 8.0;

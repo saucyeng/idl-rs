@@ -22,13 +22,12 @@ enum Owner {
 }
 
 /// Builds the flat constants table (C2 §3.1) and validates it: a name in
-/// [`error::RESERVED_NAMES`] — Task 2's full 15-entry set, not just the four
-/// universal math constants — is reported ([`error::reserved_name`]) and
-/// **not** merged, from either source; a name declared twice (front matter +
-/// a `const` line, or two `const` lines) is [`error::duplicate_constant`].
-/// Front matter is processed first (order doesn't affect the final table,
-/// but duplicate detection must see both sources) — the *first* declaration
-/// of a name wins its table entry, and every later colliding declaration is
+/// [`error::RESERVED_NAMES`] is reported ([`error::reserved_name`]) and
+/// **not** merged, from either source; a name declared twice (front matter + a
+/// `const` line, or two `const` lines) is [`error::duplicate_constant`]. Front
+/// matter is processed first (order doesn't affect the final table, but
+/// duplicate detection must see both sources) — the *first* declaration of a
+/// name wins its table entry, and every later colliding declaration is
 /// reported without replacing it.
 ///
 /// **`cell_id` on a `DuplicateConstant`:** regardless of which source made the
@@ -160,8 +159,8 @@ mod tests {
 
     #[test]
     fn front_matter_constant_named_session_reserved_name_not_merged() {
-        // Arrange — L3-R10's explicit host-var-collision test (C2 §5.1's
-        // `session` host variable).
+        // Arrange — a name that collides with a host variable (C2 §5.1's
+        // `session`).
         let front_matter = HashMap::from([("session".to_string(), ConstantRaw::Number(1.0))]);
 
         // Act

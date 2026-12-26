@@ -266,9 +266,9 @@ impl Drivetrain {
                 upper_jockey_m: [0.008, -0.058],
                 lower_jockey_m: [0.0, -0.22],
                 jockey_teeth: [12, 12],
-                // a long coil: constant moment, 12 N back at the lower jockey
-                // (172 mm from the pivot); 27 N to pull it forward, so a 15 N
-                // clutch; 1 mm of play there (a GT Force's SRAM, measured 2026-11-20)
+                // a long coil: constant moment, 12 N back at the lower jockey (172 mm
+                // from the pivot); 27 N to pull it forward, so a 15 N clutch; 1 mm of
+                // play there (a GT Force's SRAM, measured)
                 spring_torque_nm: vec![[0.0, 12.0 * 0.172], [60.0, 12.0 * 0.172]],
                 clutch_torque_nm: 15.0 * 0.172,
                 clutch_free_play_deg: (0.001_f64 / 0.172).to_degrees(),

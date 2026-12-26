@@ -1018,7 +1018,7 @@ mod inside_wheels {
     /// than the roller's half-diameter is through the wheel, not on it.
     const INSIDE_M: f64 = CHAIN_HALF_ROLLER_M;
 
-    /// Isaac's idler (16T on the main pivot, the top span over it) on the
+    /// An idler (16T on the main pivot, the top span over it) on the
     /// placeholder GT Force, with the chain length the kinematics test uses.
     fn idler_bike() -> SimBike {
         let mut d = gt_force_drivetrain();

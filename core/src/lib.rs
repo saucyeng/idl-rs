@@ -6,9 +6,9 @@
 
 pub mod calibration;
 pub mod clip_reconstruct;
-/// The one command table and the core operations behind the rows R229 added.
-/// Pure data plus pure functions; the CLI builds its clap tree from it and
-/// `docs cli` renders it.
+/// The one command table and the core operations behind its rows. Pure data
+/// plus pure functions; the CLI builds its clap tree from it and `docs cli`
+/// renders it.
 pub mod commands;
 pub mod config;
 /// Renders `docs/WORKBOOK-REFERENCE.md` from the engine's own catalogs. Pure:
@@ -53,10 +53,10 @@ pub fn engine_identity() -> Option<&'static str> {
     option_env!("IDL_RS_GIT_COMMIT").filter(|s| !s.is_empty())
 }
 
-/// Per-thread allocation counters for memory-shape tests (evaluation memory
-/// model, Phase 1). The counters are thread-local so the inline tests, which
-/// the harness runs in parallel, each measure only their own allocations; the
-/// evaluator is single-threaded per evaluation.
+/// Per-thread allocation counters for memory-shape tests. The counters are
+/// thread-local so the inline tests, which the harness runs in parallel, each
+/// measure only their own allocations; the evaluator is single-threaded per
+/// evaluation.
 ///
 /// `pub` and `#[doc(hidden)]` so `idl-library`'s memory-shape tests can use
 /// it too; it exists only in test builds and under the `test-fixtures`

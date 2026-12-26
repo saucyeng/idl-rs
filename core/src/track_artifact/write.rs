@@ -1,9 +1,7 @@
-//! Encode side of the track file (`.idl1t`, formerly `.idl0t`; contract C4 §2) — the inventory's noted gap
-//! ("encode missing in engine"). Serialises through the same private
-//! `TrackDto` (and nested DTOs) that `track_artifact::read` already reads
-//! (`track_artifact::model`'s `From<&Track> for TrackArtifact`), so the
-//! reader stays the single authority on the `.idl0t` wire shape in both
-//! directions.
+//! Encode side of the track file (`.idl1t`, legacy `.idl0t`; contract C4 §2). Serialises through
+//! the same private `TrackDto` (and nested DTOs) that `track_artifact::read` already reads
+//! (`track_artifact::model`'s `From<&Track> for TrackArtifact`), so the reader stays the single
+//! authority on the `.idl0t` wire shape in both directions.
 
 use std::fmt;
 use std::path::{Path, PathBuf};

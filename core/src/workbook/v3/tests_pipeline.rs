@@ -1,10 +1,5 @@
-//! Integration-level parity tests for the v3 workbook pipeline (L3 Task 15, the
-//! lane's done-criteria proof task; L3-R36 replaces the original v2-vs-migration
-//! parity gate with a v3-vs-direct-evaluator one, since Task 13
-//! (`migrate_workbook`) is cut). The proof: the cell pipeline hands back the
-//! evaluator's own numbers, unaltered. (Step 2, a wire tile built from an evaluated
-//! result, moved with the tile encoder to `idl1-bridge`.) Nothing here touches
-//! migration — see R36's mapping of the lane's Done-when (1) onto this file.
+//! Integration tests for the v3 workbook pipeline: the cell pipeline hands back the
+//! evaluator's own numbers, unaltered.
 
 use super::*;
 use crate::math::eval::{evaluate_with_constants, MathLapContext};
@@ -37,30 +32,24 @@ fn synthetic_session() -> SessionHandle {
     SessionHandle::from_channels(meta, vec![chan_a, chan_b])
 }
 
-/// One v3 document, four `math`-cell definitions (per L3-R41 minus its
-/// migration-only fixture item, G15.1): `a` — plain arithmetic over `ChanA`;
-/// `b` — a `[Name]` cross-reference to `a`; `c` — a front-matter constant, the
-/// v3-only case (SPEC:1793: idl0 inlines user constants as numeric literals,
-/// so no v2 arm exists to compare against); `avg` — a scalar (`mean(...)`),
-/// the axis-less case.
+/// One v3 document, four `math`-cell definitions: `a` — plain arithmetic over
+/// `ChanA`; `b` — a `[Name]` cross-reference to `a`; `c` — a front-matter
+/// constant; `avg` — a scalar (`mean(...)`), the axis-less case.
 const WORKBOOK_MD: &str = "---\nid: 9f3c1e2d-4b6a-4f1c-9c3d-2a7e8f9b0c1d\nname: Test\nversion: 3\nconstants: { rider_mass_kg: 82 }\n---\n\n```math id=aaaaaaaa\na = [ChanA] * 2\nb = [a] + 1\nc = [ChanA] * rider_mass_kg\navg = mean([ChanA])\n```\n";
 
 /// v3 cell pipeline — four definitions over a synthetic session — every
 /// value equals a direct `evaluate` on the inlined expression, bit-for-bit.
 ///
-/// Path A routes through the real pipeline: `parse_workbook` →
-/// `eval_cells`. Path B calls `math::eval::evaluate_with_constants` directly
-/// against the bare `SessionHandle`, with any `[Name]` cross-reference
-/// (definition `b`'s `[a]`) **textually inlined** — calling
-/// `resolve_workbook_defs` for path B would just be path A again, so
-/// inlining is what makes path B an independent proof (L3-R36(ii)).
+/// Path A routes through the real pipeline: `parse_workbook` → `eval_cells`.
+/// Path B calls `math::eval::evaluate_with_constants` directly against the
+/// bare `SessionHandle`, with any `[Name]` cross-reference (definition `b`'s
+/// `[a]`) **textually inlined** — calling `resolve_workbook_defs` for path B
+/// would just be path A again, so inlining is what makes path B an independent
+/// proof.
 ///
-/// Scope: this proves *the v3 cell pipeline routes to the evaluator without
-/// altering values* — identical `f64` samples out of the same evaluator on
-/// the same inputs. It does not re-prove *the evaluator produces idl0's
-/// numbers*; that is `core/src/math/tests_parity.rs`'s job (R36(i)). The
-/// constants table and the recorded `t_us` axis are new information here,
-/// not parity regressions.
+/// Scope: this proves the pipeline routes to the evaluator without altering
+/// values. That the evaluator's numbers are right is
+/// `core/src/math/tests_parity.rs`'s job.
 #[test]
 fn workbook_v3_pipeline_values_match_a_direct_evaluate_bit_for_bit() {
     // Arrange

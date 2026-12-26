@@ -1,9 +1,7 @@
 //! Export the engine's channel set to text formats. Pure and streaming: every
-//! writer takes a caller-provided `io::Write`, so the core never opens a sink
-//! (stays within the "no I/O beyond std::fs" rule). Borrows the SessionHandle's
-//! channels — no per-channel clones. Reused by the CLI, the app, and future
-//! Python/WASM bindings (roadmap D8 / §11: export buffer as a first-class
-//! engine output).
+//! writer takes a caller-provided `io::Write`, so the core never opens a sink.
+//! Borrows the SessionHandle's channels — no per-channel clones. Shared by the
+//! CLI and the app.
 
 mod csv;
 pub mod fit;

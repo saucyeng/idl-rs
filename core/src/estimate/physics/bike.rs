@@ -1,7 +1,7 @@
 //! The bike as pose functions: where each pod sits, in IMU0's axes, for given
-//! latents. A port of `ml/idlml/bike/model.py` (the reference; the golden test
-//! holds the two equal). Everything is generic over [`Real`], so the same code
-//! gives values, time derivatives (hyper-dual) and Jacobians (dual).
+//! latents. The reference is `ml/idlml/bike/model.py`; the golden test holds
+//! the two equal. Everything is generic over [`Real`], so the same code gives
+//! values, time derivatives (hyper-dual) and Jacobians (dual).
 
 use super::la::{c, exp, rot_axis, M3, Real, V3};
 

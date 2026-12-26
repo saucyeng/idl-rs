@@ -1,9 +1,5 @@
 //! Workbook v3 (`.idl1wb`) — the Markdown/front-matter parser and cell-id
-//! assignment (C2 §1–§2). This task (Task 1 of the workbook-v3 lane) lands
-//! only the document container: front matter, fence scanning, cell ids and
-//! prose spans. Math-cell grammar (C2 §3), table cells (C2 §4), JS cells
-//! (C2 §5) and evaluation are later tasks; the fence bodies here are stored
-//! raw and unparsed (`CellDoc::raw_fence_body`).
+//! assignment (C2 §1–§2), and the modules that parse and evaluate its cells.
 
 use std::collections::{HashMap, HashSet};
 
@@ -36,13 +32,11 @@ pub use plan::{consumer_names, Demand, EvalPlan, MemoryEstimate, PlanInputs, Ret
 pub use resolve::{resolve_planned, resolve_workbook_defs, ResolvedValue};
 pub use table_cell::parse_table_cell;
 
-/// One `const` line collected from any `math` cell (C2 §3.1), flattened
-/// across the whole document. Workbook-scoped like a front-matter constant
-/// (C2 §3.1: "not scoped to their own cell") — `cell_id` records only where
-/// it was *declared*, for error messages. Handed to Task 4's
-/// `merge_constants`, this lane's single `DuplicateConstant`/`ReservedName`
-/// enforcement point for constants (this module raises neither for `Const`
-/// lines — see [`parse_workbook`]'s doc comment).
+/// One `const` line collected from any `math` cell (C2 §3.1), flattened across
+/// the whole document. Workbook-scoped like a front-matter constant (C2 §3.1:
+/// "not scoped to their own cell") — `cell_id` records only where it was
+/// *declared*, for error messages. Handed to `merge_constants`, the one place
+/// that raises `DuplicateConstant`/`ReservedName` for constants.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ConstLine {
     /// The `math` cell this `const` line was declared in.
@@ -60,10 +54,8 @@ pub struct ConstLine {
 }
 
 /// One flat-namespace `def_line` (C2 §2.4, §3.1), flattened across the whole
-/// document — Task 6's `resolve_workbook_defs` input. `order` is this
-/// definition's index within its own cell's `Def` lines (not a document-wide
-/// index): document order plus per-cell `order` together give Task 9 "which
-/// cell declared each identifier, in source order".
+/// document — `resolve_workbook_defs`'s input. `order` is this definition's
+/// index within its own cell's `Def` lines (not a document-wide index).
 #[derive(Debug, Clone, PartialEq)]
 pub struct MathCellDef {
     /// The `math` cell this definition was declared in.
@@ -96,8 +88,8 @@ pub struct WorkbookDoc {
     /// Display name.
     pub name: String,
     /// Front-matter `constants` map, unresolved (name → raw value, C2 §1,
-    /// §3.1). Task 3's flat constants table (front matter + `const` lines)
-    /// builds on this.
+    /// §3.1). The flat constants table (front matter + `const` lines) builds
+    /// on this.
     pub constants_raw: HashMap<String, ConstantRaw>,
     /// Editor unit-system preference (C2 §1); no effect on parsing/eval.
     pub units_pref: UnitsPref,
@@ -114,23 +106,20 @@ pub struct WorkbookDoc {
     /// `None` whenever there is at least one cell (trailing text then lives
     /// on that last cell's [`CellDoc::prose_after`] instead).
     pub trailing_prose: Option<String>,
-    /// Every `const` line from every `math` cell, flattened document-wide
-    /// (C2 §2.4, §3.1) — Task 4's `merge_constants` input; see
-    /// [`ConstLine`].
+    /// Every `const` line from every `math` cell, flattened document-wide (C2
+    /// §2.4, §3.1) — `merge_constants` input; see [`ConstLine`].
     pub const_lines: Vec<ConstLine>,
     /// Every `def_line` from every `math` cell, flattened document-wide (C2
     /// §2.4) in document-cell order, then `def_line` order within a cell —
-    /// Task 6's `resolve_workbook_defs` input; see [`MathCellDef`].
+    /// `resolve_workbook_defs` input; see [`MathCellDef`].
     pub defs: Vec<MathCellDef>,
-    /// The flat constants table (C2 §3.1): [`merge_constants`]'s merged
-    /// `name → f64` output over `constants_raw` and `const_lines`, run once
-    /// inside [`parse_workbook`] (L3-R16/17).
+    /// The flat constants table (C2 §3.1): [`merge_constants`]'s merged `name
+    /// → f64` output over `constants_raw` and `const_lines`, run once inside
+    /// [`parse_workbook`].
     pub constants: HashMap<String, f64>,
-    /// Every top-level front-matter key this contract does not itself
-    /// define, carried verbatim from [`FrontMatter::unknown`] (C2 §1) so
-    /// [`render_workbook`] can re-emit it instead of dropping it — the fix
-    /// for ruling R135's round-trip defect at the whole-document level, not
-    /// just the front-matter-struct level.
+    /// Every top-level front-matter key this contract does not itself define,
+    /// carried verbatim from [`FrontMatter::unknown`] (C2 §1) so
+    /// [`render_workbook`] can re-emit it instead of dropping it.
     pub front_matter_unknown: std::collections::BTreeMap<String, serde_yaml_ng::Value>,
 }
 
@@ -140,24 +129,18 @@ pub struct WorkbookDoc {
 /// `Err` only for front-matter-fatal problems —
 /// [`WorkbookErrorKind::MissingFrontMatterId`] (which also covers YAML that
 /// doesn't parse at all, see [`front_matter::parse_front_matter`]'s doc
-/// comment) or [`WorkbookErrorKind::UnsupportedWorkbookVersion`]. Every
-/// other structural problem (`DuplicateCellId` here; Task 2 adds more) is
-/// collected into the `Ok` tuple's `Vec<WorkbookError>` alongside a
-/// best-effort [`WorkbookDoc`], so an editor can still show every other
-/// cell. This is a deliberate design choice beyond what C2 states verbatim
-/// (C2 fixes the error *kinds*, not whether parsing is all-or-nothing) —
-/// stated here so Task 2 and Task 9 build on one consistent rule:
-/// **front-matter identity/version is fatal; everything else is
-/// collected.**
+/// comment) or [`WorkbookErrorKind::UnsupportedWorkbookVersion`]. Every other
+/// structural problem (e.g. `DuplicateCellId`) is collected into the `Ok`
+/// tuple's `Vec<WorkbookError>` alongside a best-effort [`WorkbookDoc`], so an
+/// editor can still show every other cell. The rule: **front-matter
+/// identity/version is fatal; everything else is collected.**
 ///
-/// Every `math` cell's fence body is parsed here too (C2 §3.1) and its
-/// `Def` lines flattened into one document-wide namespace (C2 §2.4): a
-/// repeated name raises [`WorkbookErrorKind::DuplicateDefinition`]. `Const`
-/// lines are only *collected*, into [`WorkbookDoc::const_lines`] — this
-/// function does not raise `DuplicateConstant` for them (G3.6): Task 4's
-/// `merge_constants` is this lane's single enforcement point for that kind,
-/// the same "single enforcement point" shape already used for
-/// `ReservedName`.
+/// Every `math` cell's fence body is parsed here too (C2 §3.1) and its `Def`
+/// lines flattened into one document-wide namespace (C2 §2.4): a repeated name
+/// raises [`WorkbookErrorKind::DuplicateDefinition`]. `Const` lines are only
+/// *collected*, into [`WorkbookDoc::const_lines`] — this function does not
+/// raise `DuplicateConstant` for them: `merge_constants` is the one place that
+/// does.
 pub fn parse_workbook(markdown: &str) -> Result<(WorkbookDoc, Vec<WorkbookError>), Vec<WorkbookError>> {
     let (front_matter, body) = front_matter::parse_front_matter(markdown).map_err(|e| vec![e])?;
 
@@ -229,7 +212,7 @@ pub fn parse_workbook(markdown: &str) -> Result<(WorkbookDoc, Vec<WorkbookError>
 
     // merge_constants runs exactly once here — its errors half joins the
     // collected Vec<WorkbookError>, its table half becomes
-    // WorkbookDoc.constants (Task 8's host_constants source).
+    // WorkbookDoc.constants.
     let (constants, constant_errors) = merge_constants(&front_matter.constants, &const_lines);
     errors.extend(constant_errors);
 
@@ -257,18 +240,18 @@ pub fn parse_workbook(markdown: &str) -> Result<(WorkbookDoc, Vec<WorkbookError>
     Ok((doc, errors))
 }
 
-/// Renders a [`WorkbookDoc`] back to `.idl1wb` source text (C2 §1's
-/// `document ::= front_matter body` grammar) — the inverse of
-/// [`parse_workbook`], needed by L11 Task 6's sync `install` to write a
-/// merged document to disk (`workbook::merge::merge` only ever produces a
-/// structured [`WorkbookDoc`], never text). Every byte this function emits
-/// already lives verbatim in `doc`'s fields (`raw_fence_body`,
-/// `prose_before`/`prose_after`, `trailing_prose`) — this is pure
-/// reassembly, never a re-derivation of content `parse_workbook` already
-/// captured, so it is exact for any `doc` that came from `parse_workbook` or
-/// from `workbook::merge::merge` (which only ever copies cells verbatim
-/// from one of its three inputs, plus freshly-rendered marker/prose text
-/// built with this same grammar in mind, C2 §7.2/§7.3).
+/// Renders a [`WorkbookDoc`] back to `.idl1wb` source text (C2 §1's `document
+/// ::= front_matter body` grammar) — the inverse of [`parse_workbook`], needed
+/// by sync's `install` to write a merged document to disk
+/// (`workbook::merge::merge` only ever produces a structured [`WorkbookDoc`],
+/// never text). Every byte this function emits already lives verbatim in
+/// `doc`'s fields (`raw_fence_body`, `prose_before`/`prose_after`,
+/// `trailing_prose`) — this is pure reassembly, never a re-derivation of
+/// content `parse_workbook` already captured, so it is exact for any `doc`
+/// that came from `parse_workbook` or from `workbook::merge::merge` (which
+/// only ever copies cells verbatim from one of its three inputs, plus
+/// freshly-rendered marker/prose text built with this same grammar in mind, C2
+/// §7.2/§7.3).
 ///
 /// No prior task needed this direction: ordinary editing round-trips the
 /// author's own markdown text unchanged, re-parsing it only for evaluation.
@@ -280,35 +263,20 @@ pub fn parse_workbook(markdown: &str) -> Result<(WorkbookDoc, Vec<WorkbookError>
 /// this guards the one byte a future upgrade could silently drop instead of
 /// asserting a convention this module does not own.
 ///
-/// **R103 fixed point:** the closing fence marker itself is emitted *without*
-/// a trailing `\n` — `scan_cells`'s underlying pulldown-cmark code-block byte
-/// range ends right at the closing `` ``` ``, before that line's own
-/// line-ending newline, so that newline is already the first byte of the
-/// following `prose_before` / `prose_after` / `trailing_prose` span (or, for
-/// the very last cell with no following text at all, simply absent because the
-/// source itself has no trailing newline there). A hard-coded `"```\n"` here
-/// used to double that byte, inserting a spurious blank line around every
-/// fence on every render — `render_workbook(parse_workbook(s))` was therefore
-/// never a fixed point for a document that closes any fence, and C2 §7.2's
-/// `Unchanged`/`Changed` cell classification (byte-identical content) then
-/// misread an untouched cell as edited after a single round trip through the
-/// editor's own save path.
+/// **Fixed point:** the closing fence marker is emitted *without* a trailing
+/// `\n`. `scan_cells`'s pulldown-cmark code-block range ends right at the
+/// closing `` ``` ``, so that line's own newline is already the first byte of
+/// the following `prose_before`/`prose_after`/`trailing_prose` span (or
+/// absent, for a last cell with no trailing newline). A hard-coded `"```\n"`
+/// would double that byte on every render, and the merge (C2 §7.2) would then
+/// read an untouched cell as edited.
 ///
-/// **Front matter is the one deliberate exception**, not part of this
-/// invariant: `front_matter::render_front_matter`'s own doc comment already
-/// states its contract is "round-trips through [`parse_front_matter`] back
-/// to the same `FrontMatter`... not the exact bytes emitted" (`serde_yaml_ng`
-/// picks its own YAML style). This is safe for C2 §7.1's merge, which reads
-/// front matter "per top-level key" as structured values (`id`, `name`,
-/// `units`, `constants`), never as raw YAML bytes — so a reformatted-but
-/// -equivalent front-matter block cannot manufacture the spurious-`Changed`
-/// bug R103 describes, unlike a cell's byte-for-byte-compared body. The
-/// fixed-point invariant this function upholds is therefore: byte-identical
-/// for the whole document whenever the front matter is already in
-/// `render_front_matter`'s own canonical form, and byte-identical for
-/// `body` alone (everything after the front matter's closing `---`) in
-/// every case — see the `tests` module's `render_workbook_is_a_fixed_point_*`
-/// suite.
+/// **Front matter is the one exception**: `front_matter::render_front_matter`
+/// round-trips to the same `FrontMatter`, not the same bytes (`serde_yaml_ng`
+/// picks its own YAML style). That is safe for C2 §7.1's merge, which compares
+/// front matter as structured values. So the output is byte-identical for
+/// `body` (everything after the front matter's closing `---`) always, and for
+/// the whole document when its front matter is already in canonical form.
 ///
 /// `doc.front_matter_unknown` is threaded into the rendered `FrontMatter`
 /// here, not dropped — this is the whole-document half of the fix;
@@ -358,18 +326,13 @@ pub fn render_workbook(doc: &WorkbookDoc) -> String {
                 out.push_str(prose_after);
             }
         } else {
-            // R103's invariant (this function's doc comment) holds only
-            // when the next cell's `prose_before` was captured from real
-            // source text, which always starts with the newline that
-            // terminates this closing fence's own line. A merge-minted
-            // cell's `prose_before` (a conflict copy's marker line, C2
-            // §7.2) is built fresh from a marker string instead and does
-            // not carry that leading byte — without it, this closing
-            // "```" and the next line's first character share one line,
-            // which is not a valid CommonMark closing fence, and
-            // `scan_cells` fuses this cell with everything up to the next
-            // one it can find. Supplying the missing newline only when it
-            // is actually missing keeps every real round trip byte-exact.
+            // A `prose_before` captured from source starts with the newline
+            // that terminates this closing fence's own line. A merge-minted
+            // cell's `prose_before` (a conflict copy's marker line, C2 §7.2)
+            // has no such byte, and without it the closing "```" shares a line
+            // with the next character: not a valid CommonMark closing fence,
+            // so `scan_cells` would fuse the two cells. Supply the newline
+            // only when it is missing.
             let next_starts_with_newline =
                 doc.cells[i + 1].prose_before.as_deref().is_some_and(|p| p.starts_with('\n'));
             if !next_starts_with_newline {
@@ -551,17 +514,13 @@ mod tests {
         assert!(back.cells[1].raw_fence_body.contains("x = 3"));
     }
 
-    /// R103's fixed-point suite: every fixture here asserts
-    /// `render_workbook(parse_workbook(s)) == s` on `body` alone (everything
-    /// after the front matter's closing `---\n`, via [`body_of`]) — the byte
-    /// range [`render_workbook`]'s doc comment promises unconditionally — and,
-    /// where the fixture's own front matter is already in
-    /// [`front_matter::render_front_matter`]'s canonical form (built with
-    /// [`canonical_doc`]), the *whole* document byte-for-byte too. Splits
-    /// `markdown` into `(front_matter_block, body)` on the first `\n---\n`
-    /// after the opening `---\n` — mirrors
-    /// [`front_matter::parse_front_matter`]'s own split, kept independent of
-    /// it so a bug in that function can't also hide a bug in this test.
+    /// Fixed-point suite: every fixture asserts
+    /// `render_workbook(parse_workbook(s)) == s` on `body` (via [`body_of`])
+    /// and, where its front matter is canonical (built with
+    /// [`canonical_doc`]), on the whole document. Splits `markdown` into
+    /// `(front_matter_block, body)` on the first `\n---\n` after the opening
+    /// `---\n`, independently of [`front_matter::parse_front_matter`] so a bug
+    /// there can't hide a bug here.
     fn body_of(markdown: &str) -> &str {
         let rest = markdown.strip_prefix("---\n").expect("fixture must open with '---\\n'");
         let (_yaml, body) = rest.split_once("\n---\n").expect("fixture must have a closing '---\\n'");
@@ -684,8 +643,8 @@ mod tests {
         let (doc, errors) = parse_workbook(&markdown).unwrap();
         assert!(errors.is_empty(), "fixture must parse cleanly: {errors:?}");
 
-        // Assert — both migration keys survived parse, and the whole
-        // document round-trips byte-for-byte (R135's fix).
+        // Assert — both migration keys survived parse, and the whole document
+        // round-trips byte-for-byte.
         assert_eq!(doc.front_matter_unknown.len(), 2);
         assert_fixed_point(&markdown);
     }

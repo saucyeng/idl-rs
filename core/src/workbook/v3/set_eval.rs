@@ -1,5 +1,4 @@
-//! Session-set evaluation (session-sets spec §4, phase 1): **map, then
-//! combine**.
+//! Session-set evaluation (session-sets spec §4): **map, then combine**.
 //!
 //! - [`plan_set`] computes, statically from the parsed document, which
 //!   definitions a set needs: the closure of every `rowSource: "sessions"`
@@ -40,7 +39,7 @@ pub const TEMPLATE_DEF_PREFIX: &str = "table:";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlanScope {
     /// The closure of the session-row tables' templates only (the app's
-    /// `eval_session_set`, spec §4.2).
+    /// `eval_session_set`).
     Tables,
     /// Every definition as well (the CLI's `workbook eval --values`, gap N7).
     AllDefinitions,
@@ -296,8 +295,7 @@ pub fn member_eval_plan(plan: &SetPlan, constants: &HashMap<String, f64>, inputs
 /// `eval_plan` ([`member_eval_plan`]), and keeps only reduced results (spec
 /// §4.1): every full-rate buffer is released after its last reader, so the
 /// member's peak is the planner's, not the sum of its values. Definitions
-/// resolve exactly as in a math cell (definitions first, then channels —
-/// ruling Q6).
+/// resolve exactly as in a math cell (definitions first, then channels ).
 ///
 /// # Errors
 /// [`EvalCancelled`] when `observer` cancels between two definitions.
@@ -360,8 +358,8 @@ fn reduce(v: &ResolvedValue) -> MemberValue {
 /// member's rows.
 #[derive(Debug, Clone, PartialEq)]
 pub enum MemberAbsence {
-    /// Its data is not on this device and nothing is cached (Q3: rows show
-    /// as missing; set-level reductions run over the members present).
+    /// Its data is not on this device and nothing is cached (rows show as
+    /// missing; set-level reductions run over the members present).
     Missing,
     /// No such session in the library at all.
     NotFound,
@@ -452,9 +450,9 @@ fn template_cell(member: &CombineMember, def_name: &str) -> CellResult {
     }
 }
 
-/// Combines the members' kept results into every `rowSource: "sessions"`
-/// table of `doc`, in document order, plus the Q3 warnings (spec §4.1's
-/// "combine"). `members` is every member of `set`, in set order.
+/// Combines the members' kept results into every `rowSource: "sessions"` table
+/// of `doc`, in document order, plus the warnings (spec §4.1's "combine").
+/// `members` is every member of `set`, in set order.
 ///
 /// A row whose member has no results shows that absence in every cell. A
 /// `{col[]}` reference reads the rows that have a value, so a column
@@ -525,9 +523,9 @@ pub fn set_tables(
         let bindings = vec![RowBinding::default(); row_members.len()];
         let results = evaluate_table_rows(&row_lookups, &model, &bindings, None, &preset);
 
-        // Q3: a `{col[]}` total runs over the rows that have a value. Every
-        // row it leaves out is named, with its reason — not only members
-        // missing from this device.
+        // A `{col[]}` total runs over the rows that have a value. Every row it
+        // leaves out is named, with its reason — not only members missing from
+        // this device.
         let gathered: Vec<usize> = table
             .columns
             .iter()

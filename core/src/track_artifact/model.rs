@@ -103,12 +103,9 @@ struct TrackDto {
 
 #[derive(Serialize, Deserialize)]
 struct LapGateDto {
-    // Despite the `_deg` name, these carry degrees x1e7, unchanged from idl0 —
-    // an external file-format contract independent of the engine's internal
-    // `Gate` scale. Ruling R27 moved `Gate` to physical decimal degrees, so
-    // this module's Gate/GpsFix conversions now rescale explicitly at this
-    // wire boundary (they used to copy verbatim, back when both sides were
-    // x1e7).
+    // Despite the `_deg` name, these carry degrees x1e7 — the file format's
+    // scale. The engine's `Gate` and `GpsFix` are decimal degrees, so the
+    // conversions here rescale.
     lat1_deg: f64,
     lon1_deg: f64,
     lat2_deg: f64,

@@ -389,8 +389,8 @@ pub fn parse_idl1(bytes: &[u8]) -> Result<ParseResult, ParseError> {
 /// and the merge takes the high-g reading there ("95% seems right").
 const LOW_G_SATURATION: f64 = 0.95;
 
-/// Merges each IMU accel axis's low-g and high-g streams at import
-/// (2026-10-14/15; `.idl1` DRAFT spec §4.5). For every axis with both:
+/// Merges each IMU accel axis's low-g and high-g streams at import (`.idl1`
+/// spec §4.5). For every axis with both:
 ///
 /// - the merged channel takes the low-g name (`IMU1_AccelX`), so workbooks
 ///   and charts keep working, and runs on whichever stream has the higher
@@ -608,13 +608,13 @@ fn unwrap_chip_times(imu: &Imu) -> (Vec<ClockPair>, Vec<TsMark>, Vec<TsMark>) {
 }
 
 /// Firmware through 0.3.0-beta.16 wrote each block's `read_chip_ts` as the
-/// TIMESTAMP register shifted left one byte (ST's vendored driver shifted
-/// once too often; fixed in idl1-firmware 2026-11-02): low byte zero, top
-/// byte lost. Unwrapped as is, every read→mark step looked like a 2^32-tick
-/// counter wrap. Recognised when every read (at least 4) has a zero low byte
-/// and its upper three bytes match the nearest earlier mark's lower three
-/// to within 2^16 ticks (≈1.4 s); each read is then rebuilt next to that
-/// mark. Correct data never matches: its reads' low bytes are not all zero.
+/// TIMESTAMP register shifted left one byte (ST's vendored driver shifted once
+/// too often): low byte zero, top byte lost. Unwrapped as is, every read→mark
+/// step looked like a 2^32-tick counter wrap. Recognised when every read (at
+/// least 4) has a zero low byte and its upper three bytes match the nearest
+/// earlier mark's lower three to within 2^16 ticks (≈1.4 s); each read is then
+/// rebuilt next to that mark. Correct data never matches: its reads' low bytes
+/// are not all zero.
 fn unshift_read_ts(order: &[ChipUse], raw: &mut [u32]) {
     const MATCH_TICKS: i64 = 1 << 16;
     let first_mark = order.iter().zip(raw.iter()).find(|(u, _)| !matches!(u, ChipUse::Read(_))).map(|(_, &v)| v);
@@ -795,9 +795,9 @@ fn read_session_summary(r: &mut ByteReader, len: usize) -> Result<Option<ImportW
     }))
 }
 
-/// The GPS_CONFIG record (`.idl1` DRAFT spec §4.3, 0x22): the SAM-M10Q
-/// settings a session recorded with (SPEC §8 "SAM-M10Q (IDL1)") and whether
-/// the module accepted them.
+/// The GPS_CONFIG record (`.idl1` spec §4.3, 0x22): the SAM-M10Q settings a
+/// session recorded with (SPEC §8 "SAM-M10Q (IDL1)") and whether the module
+/// accepted them.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GpsConfig {
     /// Setup result code: 0 not run, 1 OK, 2 no response, 3 baud change
@@ -1348,9 +1348,9 @@ pub(crate) mod tests {
 
     #[test]
     fn parse_idl1_beta16_shifted_read_chip_ts_is_rebuilt_and_chip_timed() {
-        // Arrange — 3 s at 480 Hz, the chip counter ~2.8e8 ticks in (the
-        // 2026-10-31 ride's), each block's read_chip_ts written as
-        // 0.3.0-beta.16 did: shifted left a byte, top byte lost.
+        // Arrange — 3 s at 480 Hz, the chip counter ~2.8e8 ticks in, each
+        // block's read_chip_ts written as 0.3.0-beta.16 did: shifted left a
+        // byte, top byte lost.
         let mut b = Builder::new();
         b.imu_axes(1, 480);
         imu_stream_written(&mut b, 1, 3, 0, -6_000_000_000, 0, |c| c << 8);

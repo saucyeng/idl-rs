@@ -69,13 +69,10 @@ pub fn plan_base_channels(dims: &[(&str, f64, usize)]) -> Option<BasePlan> {
 /// `Time`: built at the highest fixed-rate channel's rate, length = the longest
 /// sample count at that rate; `samples[i] = t_us[i] / 1e6`, where `t_us` is
 /// **that winning channel's own real `t_us`** — not `i / rate` (contract C1
-/// §3.5 invariant 4 forbids deriving `Time`'s values from the nominal rate).
-/// This is a **deliberate, documented departure from the pre-idl1
-/// zero-storage `Ramp` representation**: `Ramp`'s `value(i) = i / rate`
-/// formula is exactly the derivation invariant 4 forbids once a channel's
-/// `t_us` is not perfectly uniform (true after Task 6's burst correction, or
-/// for any channel with drops), so `Time` costs 8 B/sample again under idl1
-/// (`RawColumn::F64`, not `Ramp`).
+/// §3.5 invariant 4 forbids deriving `Time`'s values from the nominal rate). So
+/// `Time` costs 8 B/sample (`RawColumn::F64`): a zero-storage `Ramp`'s
+/// `value(i) = i / rate` is wrong for any channel with drops or burst
+/// correction.
 ///
 /// When no channel has a positive `nominal_rate_hz` (every FIT/GPX/CSV channel
 /// today), falls back to the channel with the most samples, still using its
@@ -222,8 +219,7 @@ mod tests {
 
     #[test]
     fn no_fixed_rate_channel_falls_back_to_its_own_t_us_with_zero_rate() {
-        // Arrange — only an event-driven channel (rate 0). Ledger R23 Q2:
-        // this is no longer "nothing to synthesize" — the fallback picks
+        // Arrange — only an event-driven channel (rate 0). The fallback picks
         // this channel (it's the only one, trivially "most samples") and
         // carries its own real t_us into Time, at nominal_rate_hz 0.0.
         let mut s = session(vec![Channel::from_f64_with_times(
@@ -248,10 +244,10 @@ mod tests {
 
     #[test]
     fn event_driven_fallback_uses_longer_channels_own_t_us_not_a_ramp() {
-        // Arrange — two event-driven channels (rate 0), different lengths
-        // and different t_us. Ledger R23 Q2: Time follows the longer
-        // channel's own t_us exactly, not i/rate and not a synthesized
-        // ramp, with nominal_rate_hz 0.0 (never a fabricated rate).
+        // Arrange — two event-driven channels (rate 0), different lengths and
+        // different t_us. Time follows the longer channel's own t_us exactly,
+        // not i/rate and not a synthesized ramp, with nominal_rate_hz 0.0
+        // (never a fabricated rate).
         let mut s = session(vec![
             Channel::from_f64_with_times("Short", 0.0, vec![10.0, 20.0], vec![100, 200], "short"),
             Channel::from_f64_with_times(

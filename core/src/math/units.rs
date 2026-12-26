@@ -2,22 +2,17 @@
 //! records: opaque atoms (`mm`, `g`, `km`, `h`, `Hz`, …) taken verbatim,
 //! mapped to rational exponents, never canonicalised and never converted. `mm`
 //! and `m` stay two different atoms — that is what lets `[travel_mm] +
-//! [altitude_m]` be caught, which a dimension-vector model cannot do (R154
-//! §1(b)).
+//! [altitude_m]` be caught, which a dimension-vector model cannot do.
 //!
-//! Task 1 is the algebra (`UnitExpr`, `Ratio`) above; task 2 below adds the
-//! `Unit` lattice and `infer`, a second, cheap walk of the same `Ast`
-//! `evaluate` walks — not a field threaded through `Value`/`ChannelValue`,
-//! per R154's "inference is a separate pass" ruling. Task 2 covers
-//! literals, `[Name]`, unary/binary operators and the mismatch diagnostic;
-//! every `Ast::Call` yields `Unknown(Propagated)` until task 3 installs the
-//! per-function rule table.
+//! The algebra (`UnitExpr`, `Ratio`) comes first; below it the `Unit` lattice
+//! and `infer`, a second, cheap walk of the same `Ast` `evaluate` walks — not
+//! a field threaded through `Value`/`ChannelValue`.
 //!
 //! `g`/`pi`/`tau`/`e` survive parsing as `Ast::Constant { name, value }`
 //! rather than collapsing to a bare `Ast::Number` — treating `g` as
 //! dimensionless would make `[body_accel] / g` infer the accelerometer's own
-//! unit, a confidently wrong label R152 forbids. `constant_unit` below is this
-//! module's only reader of `name`.
+//! unit, a confidently wrong label. `constant_unit` below is this module's
+//! only reader of `name`.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -126,9 +121,9 @@ fn gcd(a: u64, b: u64) -> u64 {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct UnitExpr(BTreeMap<String, Ratio>);
 
-/// Why a unit string failed to parse. Carried so a caller (task 2's
-/// inference pass) can turn it into an `Unknown` reason rather than a panic
-/// — a malformed unit string in a session must never crash evaluation.
+/// Why a unit string failed to parse. Carried so a caller (the inference pass)
+/// can turn it into an `Unknown` reason rather than a panic — a malformed unit
+/// string in a session must never crash evaluation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UnitParseError {
     /// The string was empty — C1 §4.1 uses `""` for "no unit recorded",
@@ -182,9 +177,9 @@ impl UnitExpr {
     /// renders, so parse and render round-trip on inferred compound units
     /// too.
     ///
-    /// Never converts and never validates that an atom is a "real" unit —
-    /// a typo'd atom parses fine and simply fails to equal the atom the
-    /// author meant (R154 §1(c), point 3).
+    /// Never converts and never validates that an atom is a "real" unit — a
+    /// typo'd atom parses fine and simply fails to equal the atom the author
+    /// meant.
     pub fn parse(s: &str) -> Result<UnitExpr, UnitParseError> {
         let s = s.trim();
         if s.is_empty() {
@@ -339,9 +334,8 @@ impl fmt::Display for UnitExpr {
     }
 }
 
-/// The unit lattice used during inference (R154 §1). `Scalar` is internal
-/// only — it never crosses the wire; a top-level `Scalar` result reports
-/// dimensionless (task 4).
+/// The unit lattice used during inference. `Scalar` is internal only — it
+/// never crosses the wire; a top-level `Scalar` result reports dimensionless.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Unit {
     /// A bare numeric literal, or arithmetic between literals only. Adapts
@@ -355,13 +349,11 @@ pub enum Unit {
     /// dimensionless (a ratio, a count, a comparison result) — distinct
     /// from `Scalar`, which is a number that has not yet met a unit.
     Known(UnitExpr),
-    /// Could not be worked out; carries why, for display (task 4).
+    /// Could not be worked out; carries why, for display.
     Unknown(UnknownReason),
 }
 
-/// Why [`Unit::infer`] could not determine a unit. See
-/// `runs/2026-09-08/unit-model.md` §4 — this set is closed; a new source of
-/// "unknown" is a design decision, not a call this module makes locally.
+/// Why [`Unit::infer`] could not determine a unit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UnknownReason {
     /// The channel's C1 §4.1 unit is `""` (no unit recorded), or a
@@ -372,31 +364,24 @@ pub enum UnknownReason {
     /// e.g. `"+"`.
     Mismatch { left: UnitExpr, right: UnitExpr, op: &'static str },
     /// `pow(x, n)` where `n` is not a literal and `x`'s base is not
-    /// dimensionless — task 3's function table produces this; task 2 does
-    /// not yet, since every call yields `Propagated`.
+    /// dimensionless.
     NonLiteralExponent,
     /// An operand was already `Unknown`; `of` names the channel or
     /// sub-expression it started from (best-effort, for display — not
-    /// guaranteed unique). Also used, for now, as the yield of every
-    /// `Ast::Call` — task 3 replaces that with a real per-function rule.
+    /// guaranteed unique).
     Propagated { of: String },
-    /// A math-definition dependency cycle (task 4, once inference runs in
-    /// dependency order over `resolve_workbook_defs`). Unused by this
-    /// module's own `infer`, which does not walk definition references.
+    /// A math-definition dependency cycle. Unused by this module's own
+    /// `infer`, which does not walk definition references.
     Cycle,
     /// The AST node is not a numeric construct (currently: a string literal,
     /// which only appears as a function argument, e.g. `spectrogram(x,
-    /// "density")`). Not one of the design's five listed reasons — added
-    /// because `infer` must be total over any `Ast` node reachable from a
-    /// `Call`'s `args`, and a bare string has no unit to report. Small, safe
-    /// judgment call; flagged for the lead rather than folded silently into an
-    /// existing reason.
+    /// "density")`).
     NotNumeric,
 }
 
 /// A non-fatal unit diagnostic produced during inference — most often the
-/// `+`/`-` mismatch of R154 §2.1. Never an evaluation failure: the value in
-/// `CellDefResult::value` (task 4) is unaffected by a `UnitNote`.
+/// `+`/`-` mismatch. Never an evaluation failure: the value in
+/// `CellDefResult::value` is unaffected by a `UnitNote`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnitNote {
     /// Display-ready English, e.g. "`+`: units differ (`bpm` and `km/h`);
@@ -424,20 +409,14 @@ impl UnknownReason {
     }
 }
 
-/// The unit as it crosses to the outer layers (R154 §5) — a three-state
-/// rendering of [`Unit`] with `Scalar` folded into `Dimensionless`, since
-/// `Scalar` is inference-internal only (it never crosses the wire; a top-level
-/// `Scalar` result, e.g. `count(x)`, is genuinely dimensionless as far as any
-/// consumer is concerned). `unit: string | null` must not ship in its place —
-/// `None` cannot mean both "not applicable" and "we could not work it out".
-// `serde::Serialize` here (unusually, for a `core` type — see CLAUDE.md
-// §2) mirrors `HostChannel`'s own already-established exception
-// (`core/src/workbook/v3/host.rs`): a host-variable value crosses to the
-// JS sandbox as JSON via `postMessage`, never through Tauri IPC, so there
-// is no `idl1-bridge` layer between this type and its wire form the way
-// `CellDefResult`'s own `UnitLabel` mirror (`tauri/src/commands/workbook.rs`)
-// has. Same shape as that mirror (`tag = "state"`) so the two paths render
-// identically JS-side.
+/// The unit as it crosses to the outer layers — a three-state rendering of
+/// [`Unit`] with the inference-internal `Scalar` folded into `Dimensionless`.
+/// `unit: string | null` could not tell "not applicable" from "we could not
+/// work it out".
+// `serde::Serialize` because a host-variable value crosses to the JS sandbox
+// as JSON via `postMessage` (as `HostChannel` does), never through a bridge
+// type. Same shape (`tag = "state"`) as the bridge's own `UnitLabel` mirror,
+// so both paths render identically.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum UnitLabel {
@@ -465,10 +444,9 @@ impl From<&Unit> for UnitLabel {
     }
 }
 
-/// `a op b`'s unit under `+`/`-` (R154 §2's table row for `a + b`, `a - b`):
-/// `Scalar` on either side adopts the other's unit; two different `Known`s
-/// mismatch; anything touching `Unknown` propagates. Shared by both `Add`
-/// and `Sub`, which have the same unit rule.
+/// `a op b`'s unit under `+`/`-`: `Scalar` on either side adopts the other's
+/// unit; two different `Known`s mismatch; anything touching `Unknown`
+/// propagates. Shared by both `Add` and `Sub`, which have the same unit rule.
 fn add_sub_unit(left: Unit, right: Unit, op: &'static str) -> (Unit, Option<UnitNote>) {
     match (left, right) {
         (Unit::Scalar, Unit::Scalar) => (Unit::Scalar, None),
@@ -500,9 +478,9 @@ fn describe(u: &Unit) -> String {
     }
 }
 
-/// `a * b` / `a / b`'s unit (R154 §2): `Scalar` combines as dimensionless,
-/// `Known` combines via [`UnitExpr::mul`]/[`UnitExpr::div`], anything
-/// touching `Unknown` propagates. `divide` selects `*` vs `/`.
+/// `a * b` / `a / b`'s unit: `Scalar` combines as dimensionless, `Known`
+/// combines via [`UnitExpr::mul`]/[`UnitExpr::div`], anything touching
+/// `Unknown` propagates. `divide` selects `*` vs `/`.
 fn mul_div_unit(left: Unit, right: Unit, divide: bool) -> Unit {
     let combine = |l: &UnitExpr, r: &UnitExpr| if divide { l.div(r) } else { l.mul(r) };
     match (left, right) {
@@ -533,17 +511,13 @@ fn constant_unit(name: &str) -> Unit {
 
 /// Infers the unit of `ast` by walking it once, resolving `[Name]` references
 /// against `lookup` (`ChannelLookup::unit_of`). Returns the inferred [`Unit`]
-/// plus any non-fatal diagnostics collected from nested sub-expressions (R154
-/// §2.1) — a diagnostic never stops this function from also returning a `Unit`
-/// for the whole tree.
+/// plus any non-fatal diagnostics collected from nested sub-expressions — a
+/// diagnostic never stops this function from also returning a `Unit` for the
+/// whole tree.
 ///
-/// This is task 2 of the design's 8-task plan: literals, `[Name]`, unary
-/// `-`/`not`, `+ - * /`, comparisons, `and`/`or`. Every `Ast::Call` yields
-/// `Unknown(Propagated)` regardless of function — task 3 installs the real
-/// per-function rule table. Does not resolve a math-definition `[Name]` to
-/// that definition's own inferred unit (R154 §3's second `[Name]` row) —
-/// that requires dependency-order memoization over the workbook and is
-/// task 4's `resolve.rs`/`eval.rs` wiring, not this per-expression pass.
+/// Does not resolve a math-definition `[Name]` to that definition's own
+/// inferred unit: that needs dependency order over the workbook, which
+/// `resolve.rs`/`eval.rs` provide.
 pub fn infer(ast: &Ast, lookup: &dyn ChannelLookup) -> (Unit, Vec<UnitNote>) {
     match ast {
         Ast::Number(_) => (Unit::Scalar, Vec::new()),
@@ -605,11 +579,9 @@ pub fn infer(ast: &Ast, lookup: &dyn ChannelLookup) -> (Unit, Vec<UnitNote>) {
             }
         }
         Ast::Call { name, args, kwargs } => {
-            // Task 3 (C2 §3.3/§3.3.1, transcribed — R162's own ruling that
-            // the rule column, not this table, is normative where the two
-            // could ever disagree): each positional argument is inferred
-            // first (so a nested mismatch always surfaces, function rule
-            // or not), then the named function's own rule combines them.
+            // C2 §3.3/§3.3.1 (its rule column is normative): each positional
+            // argument is inferred first, so a nested mismatch always
+            // surfaces, then the named function's own rule combines them.
             let mut notes = Vec::new();
             let arg_units: Vec<Unit> = args
                 .iter()
@@ -682,9 +654,8 @@ enum FnUnitRule {
 }
 
 /// A non-fatal §3.3.1 "check" — constrains what an argument *should* be
-/// without ever changing the output unit or the evaluated value. A
-/// violation is a `UnitNote`, the same non-fatal treatment as a mismatched
-/// `+` (R154 §2.1).
+/// without ever changing the output unit or the evaluated value. A violation
+/// is a `UnitNote`, the same non-fatal treatment as a mismatched `+`.
 enum FnUnitCheck {
     /// Argument `n`, if `Known`, should be the atom `unit`.
     Expect(usize, &'static str),
@@ -703,11 +674,9 @@ fn fixed(u: &'static str) -> Box<FnUnitRule> {
 }
 
 /// C2 §3.3's per-function unit rule, by name and positional argument count
-/// (only `min`/`max` vary by count — 1-arg aggregate vs. 2-arg
-/// elementwise). Every one of the 72 `math_builtin_catalog` entries has a
-/// case; task 3's own catalog-completeness test (below) fails loudly if a
-/// future function is added here without one, rather than silently
-/// defaulting every unlisted name to `Unknown`.
+/// (only `min`/`max` vary by count — 1-arg aggregate vs. 2-arg elementwise).
+/// Every `math_builtin_catalog` entry has a case; the catalog-completeness
+/// test below fails for a function added without one.
 fn function_unit_rule(name: &str, arg_count: usize) -> (FnUnitRule, Vec<FnUnitCheck>) {
     use FnUnitRule::*;
     let no_checks = Vec::new();
@@ -773,9 +742,7 @@ fn function_unit_rule(name: &str, arg_count: usize) -> (FnUnitRule, Vec<FnUnitCh
         // — a unit is a property of the quantity, not of its shape.
         "lap_number" => (Dimensionless, no_checks),
         "lap_time" | "sector_time" => (Fixed("s"), no_checks),
-        // A difference of two [ch] series, not a duration/distance —
-        // corrected from the original brief's Fixed(s)/Fixed(m) (lead
-        // ruling, this dispatch's message).
+        // A difference of two [ch] series, not a duration/distance.
         "lap_delta_time" | "lap_delta_dist" => (SameAsArg(0), no_checks),
         "vec" => (AllMatch(vec![0, 1, 2]), no_checks),
         "vx" | "vy" | "vz" => (SameAsArg(0), no_checks),
@@ -834,18 +801,10 @@ fn pow_call_unit(arg_units: &[Unit], y_ast: Option<&Ast>) -> Unit {
     }
 }
 
-/// Recovers a small exact [`Ratio`] from a literal `pow` exponent, when one
-/// exists within floating-point tolerance — an integer (`2`, `-1`) or a
-/// half-integer (`0.5`, `-1.5`, the `sqrt`/`cbrt`-shaped exponents authors
-/// actually write via `pow` instead of `sqrt`). `y` is an arbitrary `f64` in
-/// general (any workbook literal), which has no exact rational form in general
-/// — rather than guess a rational for something like `0.301` (an author's
-/// `log10`-flavoured exponent, not really an exact rational), this recovers
-/// only the two shapes real workbooks demonstrably need and reports `None`
-/// otherwise, which `pow_call_unit` turns into the honest
-/// `Unknown(NonLiteralExponent)` rather than a wrong-looking unit. A judgment
-/// call narrower than "any rational `y`", not a guess at what that broader
-/// rule should be.
+/// Recovers a small exact [`Ratio`] from a literal `pow` exponent within
+/// floating-point tolerance: an integer (`2`, `-1`) or a half-integer (`0.5`,
+/// `-1.5`). Anything else (`0.301`) reports `None`, which `pow_call_unit`
+/// turns into `Unknown(NonLiteralExponent)` rather than a wrong-looking unit.
 fn ratio_from_f64(y: f64) -> Option<Ratio> {
     const TOL: f64 = 1e-9;
     if (y - y.round()).abs() < TOL {
@@ -1100,7 +1059,7 @@ mod tests {
 
     #[test]
     fn parse_c1_unit_strings_round_trip() {
-        // Arrange — every unit string seen recorded in core/ (task 1 note)
+        // Arrange — every unit string seen recorded in core/
         let units = ["g", "dps", "pulse", "bar", "bpm", "deg", "m", "s", "mm", "km/h", "count"];
 
         for s in units {
@@ -1267,7 +1226,7 @@ mod tests {
         assert_eq!(r, Ratio::new(1, 2));
     }
 
-    // --- task 2: the `Unit` lattice and `infer` ---
+    // --- the `Unit` lattice and `infer` ---
 
     use crate::math::eval::{ChannelLookup, LookupChannel};
     use std::collections::HashMap;
@@ -1338,9 +1297,8 @@ mod tests {
 
     #[test]
     fn infer_accel_divided_by_g_does_not_collapse_to_the_accel_channel_unit() {
-        // Arrange — the exact confidently-wrong-label case R162 names:
-        // treating g as Scalar would make [BodyAccel] / g report "g" (the
-        // accelerometer's own unit), the wrong answer.
+        // Arrange — treating g as Scalar would make [BodyAccel] / g report "g"
+        // (the accelerometer's own unit), the wrong answer.
         let ast = parse("[BodyAccel] / g");
         let lk = units(&[("BodyAccel", "g")]);
 
@@ -1434,7 +1392,7 @@ mod tests {
 
     #[test]
     fn infer_mismatched_addition_is_unknown_with_a_visible_note() {
-        // Arrange — R154 §2.1: a diagnostic, not a hard error
+        // Arrange — a diagnostic, not a hard error
         let ast = parse("[HR] + [Speed]");
         let lk = units(&[("HR", "bpm"), ("Speed", "km/h")]);
 
@@ -1490,8 +1448,8 @@ mod tests {
 
     #[test]
     fn infer_comparison_is_always_dimensionless_but_still_checks_operands() {
-        // Arrange — R154 §2: the result is unambiguous (Known(dimensionless)
-        // never Unknown) even though the operands mismatch
+        // Arrange — the result is unambiguous (Known(dimensionless) never
+        // Unknown) even though the operands mismatch
         let ast = parse("[HR] < [Speed]");
         let lk = units(&[("HR", "bpm"), ("Speed", "km/h")]);
 
@@ -1533,8 +1491,8 @@ mod tests {
 
     #[test]
     fn infer_call_propagates_an_unknown_operand_through_same_as_arg() {
-        // Arrange — task 3's real rule table still propagates Unknown
-        // through a SameAsArg function when the operand itself is unknown
+        // Arrange — the rule table propagates Unknown through a SameAsArg
+        // function when the operand itself is unknown
         let ast = parse("abs([Raw])");
         let lk = units(&[("Raw", "")]);
 
@@ -1573,7 +1531,7 @@ mod tests {
         assert_eq!(unit, Unit::Unknown(UnknownReason::NotNumeric));
     }
 
-    // --- UnitLabel (task 4's wire shape) ---
+    // --- UnitLabel ---
 
     #[test]
     fn unit_label_known_renders_the_unit_string() {
@@ -1589,7 +1547,7 @@ mod tests {
 
     #[test]
     fn unit_label_scalar_folds_to_dimensionless() {
-        // Arrange — Scalar never crosses the wire (R154 §5)
+        // Arrange — Scalar never crosses the wire
         let unit = Unit::Scalar;
 
         // Act
@@ -1626,13 +1584,12 @@ mod tests {
         );
     }
 
-    // --- task 3: the function unit-rule table (C2 §3.3/§3.3.1) ---
+    // --- the function unit-rule table (C2 §3.3/§3.3.1) ---
 
     #[test]
     fn function_unit_rule_catalog_completeness_every_builtin_has_a_real_rule() {
-        // Arrange — task 3's own required test: a function added to
-        // call_function with no entry here must fail loudly, not silently
-        // report Unknown by omission.
+        // Arrange — a function added to call_function with no entry here must
+        // fail loudly, not silently report Unknown by omission.
         for builtin in crate::math::catalog::math_builtin_catalog() {
             // Act
             let (rule, _) = function_unit_rule(builtin.name, builtin.arity[0] as usize);

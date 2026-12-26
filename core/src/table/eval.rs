@@ -139,8 +139,8 @@ pub(crate) fn topo_order(t: &TableModel) -> Result<Vec<Addr>, Vec<Addr>> {
 /// Lookup for one cell: cell values from already-evaluated cells, plus the
 /// row's own `[Name]` resolution. `[Name]` → whatever `row_source` resolves
 /// (row-windowed channels, and workbook definitions first when the caller
-/// layered them on, ruling Q6); `{cell}` → a prior result; `{col[]}` → a
-/// whole column's prior results.
+/// layered them on); `{cell}` → a prior result; `{col[]}` → a whole column's
+/// prior results.
 struct CellLookup<'a> {
     /// This row's `[Name]` resolution.
     row_source: &'a dyn ChannelLookup,
@@ -397,8 +397,8 @@ pub fn plan_rows(
 /// row, or asks for something this row source cannot provide.
 ///
 /// The reserved literal `"fastest"` is the row with the smallest `lap_time()`
-/// among the derived rows — idl0's own default Main row — and is legal **only**
-/// under [`RowSource::WindowLaps`]. Under `Authored` it resolves to nothing and
+/// among the derived rows and is legal **only** under
+/// [`RowSource::WindowLaps`]. Under `Authored` it resolves to nothing and
 /// [`validate`] reports it: an authored table's rows are named, so a magic id
 /// there would shadow a real row id.
 ///

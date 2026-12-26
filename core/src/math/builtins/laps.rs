@@ -14,10 +14,9 @@ pub(super) fn current_lap(ctx: &Ctx) -> Result<Value, MathEvalError> {
     let out: Arc<[f64]> = (0..len)
         .map(|i| ctx.lap().lap_number_at(i as f64 / rate) as f64)
         .collect();
-    // Built off resolve_time_base's closed-form (len, rate), never a
-    // widened source — there is no real t_us to inherit here, and
-    // synthesizing one from i/rate would be exactly the fabricated
-    // axis L3-R12 forbids. Empty (no established axis).
+    // Built off resolve_time_base's closed-form (len, rate), never a widened
+    // source: there is no real t_us to inherit here, so the axis stays empty
+    // rather than synthesized from i/rate.
     Ok(channel_shared(out, rate, Arc::from(&[] as &[i64])))
 }
 

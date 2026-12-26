@@ -27,9 +27,9 @@ struct FitRecord {
     /// [`Importer::import`]'s `"timestamp"` arm; never re-add
     /// `631_065_600`).
     timestamp_utc_s: Option<i64>,
-    /// Latitude, decimal degrees (R27 — physical, unscaled).
+    /// Latitude, decimal degrees.
     lat_deg: Option<f64>,
-    /// Longitude, decimal degrees (R27 — physical, unscaled).
+    /// Longitude, decimal degrees.
     lon_deg: Option<f64>,
     /// Altitude, metres.
     altitude_m: Option<f64>,
@@ -41,9 +41,8 @@ struct FitRecord {
     power_w: Option<f64>,
 }
 
-/// Converts FIT position semicircles (`i32`) to decimal degrees:
-/// `degrees = semicircles × 180 / 2^31` (the FIT SDK's documented formula).
-/// R27: the result is stored unscaled — no `× 1e7`, no `deg_e7` anywhere.
+/// Converts FIT position semicircles (`i32`) to decimal degrees: `degrees =
+/// semicircles × 180 / 2^31` (the FIT SDK's documented formula).
 fn semicircles_to_deg(raw: i32) -> f64 {
     raw as f64 * (180.0 / 2_147_483_648.0)
 }
@@ -105,9 +104,9 @@ impl Importer for FitImporter {
             records.push(r);
         }
 
-        // L2-R7(d): a record with no timestamp cannot be placed on the time
-        // axis — recover what's readable rather than failing the whole import,
-        // but warn about every one dropped rather than dropping it silently.
+        // A record with no timestamp cannot be placed on the time axis —
+        // recover what's readable rather than failing the whole import, but
+        // warn about every one dropped rather than dropping it silently.
         let mut warnings = Vec::new();
         for (i, r) in records.iter().enumerate() {
             if r.timestamp_utc_s.is_none() {
@@ -121,9 +120,8 @@ impl Importer for FitImporter {
             ));
         }
 
-        // L2-R7(a): t0 is the minimum timestamp among the kept records, not
-        // necessarily `records[0]` — a FIT file is not guaranteed sorted by
-        // time.
+        // t0 is the minimum timestamp among the kept records, not necessarily
+        // `records[0]` — a FIT file is not guaranteed sorted by time.
         let first_utc_s = records
             .iter()
             .map(|r| {
@@ -156,9 +154,9 @@ impl Importer for FitImporter {
         let mut channels = Vec::new();
         channels.push(push_channel(&kept, &records, "GPS_Latitude", "deg", |r| r.lat_deg));
         channels.push(push_channel(&kept, &records, "GPS_Longitude", "deg", |r| r.lon_deg));
-        // Q3: GPS_EpochMs is present only on records carrying a position
-        // (both lat and lon decoded), value = timestamp_utc_s * 1000, no
-        // offset added a second time.
+        // GPS_EpochMs is present only on records carrying a position (both lat
+        // and lon decoded), value = timestamp_utc_s * 1000, no offset added a
+        // second time.
         channels.push(push_channel(&kept, &records, "GPS_EpochMs", "ms_raw", |r| {
             (r.lat_deg.is_some() && r.lon_deg.is_some()).then(|| {
                 r.timestamp_utc_s
@@ -171,8 +169,8 @@ impl Importer for FitImporter {
         channels.push(push_channel(&kept, &records, "HR_BPM", "bpm", |r| r.hr_bpm));
         channels.push(push_channel(&kept, &records, "Cadence_RPM", "rpm", |r| r.cadence_rpm));
         channels.push(push_channel(&kept, &records, "Power_W", "W", |r| r.power_w));
-        // L2-R6-equivalent: a channel absent from every record contributes
-        // no samples — omit it entirely rather than writing an empty one.
+        // A channel absent from every record contributes no samples — omit it
+        // entirely rather than writing an empty one.
         channels.retain(|c| !c.t_us.is_empty());
 
         let session = Session {
@@ -223,9 +221,7 @@ mod tests {
     use super::*;
 
     /// FIT CRC-16, the same table-driven algorithm as
-    /// `crate::export::fit::encoder::crc16` — duplicated here (that module
-    /// is private to `export::fit`, and this plan's lane does not touch
-    /// `export/` — CLAUDE.md §7) rather than reached into.
+    /// `crate::export::fit::encoder::crc16` (private to `export::fit`).
     fn fit_crc16(data: &[u8]) -> u16 {
         const TABLE: [u16; 16] = [
             0x0000, 0xCC01, 0xD801, 0x1400, 0xF001, 0x3C00, 0x2800, 0xE401, 0xA001, 0x6C00, 0x7800,
@@ -380,7 +376,7 @@ mod tests {
         // Assert — no ×1e7 scaling, plain decimal degrees.
         assert!(lat.materialize().iter().all(|&v| v.abs() <= 180.0));
 
-        // Assert — Q3: GPS_EpochMs = timestamp_utc_s * 1000 exactly, where
+        // Assert — GPS_EpochMs = timestamp_utc_s * 1000 exactly, where
         // timestamp_utc_s is fitparser's already-offset Unix-epoch value
         // (unix_s(raw)) — no *second* `+ 631_065_600` applied here on top of
         // that (every kept record here carries a position).
@@ -437,12 +433,11 @@ mod tests {
         assert_eq!(semicircles_to_deg(536_870_912), 45.0);
     }
 
-    /// thing — condition — result: L2-R7(d) — a dropped, timestamp-less
-    /// record is not silent — it raises its own `ImporterWarning` naming
-    /// the record index. Exercised at the warning-collection level
-    /// directly (the existing 7-field fixture layout always writes a
-    /// `timestamp` field, so it cannot itself produce an undecoded/missing
-    /// one — see the brief's note on this fixture's limitation).
+    /// thing — condition — result: a dropped, timestamp-less record is not
+    /// silent — it raises its own `ImporterWarning` naming the record index.
+    /// Exercised at the warning-collection level directly (the existing
+    /// 7-field fixture layout always writes a `timestamp` field, so it cannot
+    /// itself produce an undecoded/missing one ).
     #[test]
     fn dropped_timestampless_record_raises_a_warning_naming_its_index() {
         // Arrange — records[1] has no timestamp; records[0] and

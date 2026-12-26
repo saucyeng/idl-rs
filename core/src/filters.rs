@@ -13,9 +13,9 @@ use sci_rs::signal::filter::{
 
 /// A Butterworth filter's design parameters violated sci-rs's domain
 /// requirement (`0 < cutoff_hz < sample_rate_hz / 2`, i.e. below Nyquist) —
-/// returned instead of letting `butter_dyn` panic (CLAUDE.md §5: never a
-/// crash on bad data; a user-typed math cell can reach this with any
-/// `cutoff_hz`, including one at or above Nyquist, non-positive, or NaN).
+/// returned instead of letting `butter_dyn` panic (a user-typed math cell can
+/// reach this with any `cutoff_hz`, including one at or above Nyquist,
+/// non-positive, or NaN).
 #[derive(Debug, Clone, PartialEq)]
 pub struct FilterError {
     pub message: String,

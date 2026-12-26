@@ -1,8 +1,7 @@
 //! Ordering the merged cell list, conflict-copy id minting and marker-text
 //! rendering (C2 §7.2's conflict-copy text, §7.3's ordering rules), and the
-//! pure-prose three-way merge (§7.3's closing paragraph) — the part of
-//! Task 5's job [`super`]'s doc comment describes as "turning a decision
-//! into an actual edit of the merged document."
+//! pure-prose three-way merge (§7.3's closing paragraph): turning a decision
+//! into an actual edit of the merged document.
 
 use std::collections::{HashMap, HashSet};
 

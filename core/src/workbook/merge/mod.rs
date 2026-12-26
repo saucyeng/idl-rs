@@ -2,12 +2,11 @@
 //! documents (`local`, `peer`, `base`) that decides *content* — front-matter
 //! fields (§7.1) and, per cell id, which side's content the merged document
 //! should carry (§7.2). Ordering the merged document, minting fresh
-//! conflict-cell ids and rendering the conflict-marker prose text is Task
-//! 5's job ([`crate::workbook::merge`] itself never touches a file, never
-//! reorders a cell, and never mints a cell id).
+//! conflict-cell ids and rendering the conflict-marker prose text is
+//! [`order`]'s job.
 //!
-//! `base` is the last document both sides successfully synced (design §7.1); the
-//! caller (then `idl_library::sync::apply`) is responsible for reading it from
+//! `base` is the last document both sides successfully synced; the caller (then
+//! `idl_library::sync::apply`) is responsible for reading it from
 //! `<data>/workbooks/.sync-base/<id>.idl1wb` and for substituting the empty
 //! document when no cache exists yet (first-ever sync) — this module takes `base`
 //! as an ordinary parameter and is correct for an empty `base` (every cell then
@@ -89,12 +88,9 @@ pub enum MergeError {
         /// `peer`'s front-matter `id`.
         peer_id: String,
     },
-    /// `local.version != peer.version`. Unreachable in practice today — the
-    /// landed parser is fatal on any front-matter `version` other than 3, so
-    /// two documents that both parsed successfully already agree — but kept
-    /// as C2 §7.1's named defensive check against a future relaxation of
-    /// that parser rule letting a real mismatch through unmerged and
-    /// unreported.
+    /// `local.version != peer.version` outside the versions the parser
+    /// accepts. Defensive: unreachable while the parser refuses them (C2
+    /// §7.1).
     VersionMismatch {
         /// `local`'s front-matter `version`.
         local_version: u32,
@@ -144,15 +140,13 @@ pub struct MergedDoc {
 }
 
 /// Rewrites every `math`/`table` cell's raw fence body to its current
-/// spelling (R151 item 9's merge-time normalisation, plan §3.4): run on
-/// `local`/`peer`/`base` before any classification below, so a side that
-/// has not been re-saved through the retired-name migration since it
-/// shipped never conflicts a whole document against a peer that has,
-/// purely over a name the language no longer uses (C2 §3.8). A no-op clone
-/// (identical cell content) on a document that carries no retired names,
-/// including every already-`version: 4` document. Front matter (`version`
-/// among it) is untouched here — [`merge_front_matter`] decides that
-/// separately.
+/// spelling: run on `local`/`peer`/`base` before any classification below, so
+/// a side that has not been re-saved through the retired-name migration since
+/// it shipped never conflicts a whole document against a peer that has, purely
+/// over a name the language no longer uses (C2 §3.8). A no-op clone (identical
+/// cell content) on a document that carries no retired names, including every
+/// already-`version: 4` document. Front matter (`version` among it) is
+/// untouched here — [`merge_front_matter`] decides that separately.
 fn normalize_migrations(doc: &WorkbookDoc) -> WorkbookDoc {
     let mut doc = doc.clone();
     for cell in &mut doc.cells {
@@ -253,9 +247,8 @@ fn recompute_derived_fields(
 /// rather than silently merged (nothing is decided or rendered in that
 /// case).
 pub fn merge(local: &WorkbookDoc, peer: &WorkbookDoc, base: &WorkbookDoc, peer_name: &str) -> Result<MergedDoc, MergeError> {
-    // R151 item 9 / plan §3.4: normalise retired function names on all three
-    // sides before any per-cell classification below — see
-    // `normalize_migrations`'s doc comment.
+    // Normalise retired function names on all three sides before any per-cell
+    // classification below — see `normalize_migrations`'s doc comment.
     let local_norm = normalize_migrations(local);
     let peer_norm = normalize_migrations(peer);
     let base_norm = normalize_migrations(base);
@@ -538,13 +531,13 @@ mod merge_tests {
 
     #[test]
     fn merge_two_sides_differing_only_by_a_retired_function_name_zero_conflicts() {
-        // Arrange — plan §3.4's whole reason to exist: `base` was cached at
-        // a moment when it still said `variance_time`; `local` has been
-        // re-saved through the migration (`lap_delta_time`, `version: 4`)
-        // and touched nothing else; `peer` has not been re-saved yet and
-        // still says `variance_time` (`version: 3`), also untouched.
-        // Without merge-time normalisation this looks like every cell
-        // changed on both sides; normalised, the two sides agree.
+        // Arrange — `base` was cached at a moment when it still said
+        // `variance_time`; `local` has been re-saved through the migration
+        // (`lap_delta_time`, `version: 4`) and touched nothing else; `peer`
+        // has not been re-saved yet and still says `variance_time` (`version:
+        // 3`), also untouched. Without merge-time normalisation this looks
+        // like every cell changed on both sides; normalised, the two sides
+        // agree.
         let base = wb(&format!(
             "{}```math id=aaaaaaaa\nv = variance_time([X])\n```\n",
             front("version: 3\n")

@@ -413,7 +413,7 @@ mod tests {
 
     #[test]
     fn a_threaded_idler_on_the_main_pivot_is_in_the_path_at_every_travel_and_growth_has_no_jumps() {
-        // Arrange: Isaac's idler, 16T on the main pivot, the top span over it
+        // Arrange: an idler, 16T on the main pivot, the top span over it
         let mut d = gt_force_drivetrain();
         d.rollers.push(Roller { name: "Top idler".into(), body: Body::Chainstay, centre_m: [0.43717, 0.08031], teeth: Some(16), radius_m: 0.0, span: Span::Top, side: ChainSide::Over, inertia_kgm2: 2e-6, enabled: true, threaded: true });
         let bike = SimBike::new(&gt_force_linkage(), &d).unwrap();

@@ -93,10 +93,10 @@ pub enum Averaging {
     /// No cross-segment fold — takes the first segment's own per-bin power
     /// verbatim. With `nperseg: 0` (one full-record segment, [`resolve_seg`]),
     /// this is the only segment there is, so `welch()` reproduces a single
-    /// periodogram exactly (ruling R63 (3)).
+    /// periodogram exactly.
     None,
     /// Per-bin maximum across segments — surfaces the loudest transient at
-    /// each frequency rather than smoothing it away (ruling R63 (3)).
+    /// each frequency rather than smoothing it away.
     Max,
 }
 
@@ -182,9 +182,7 @@ pub fn check_none_averaging_segments(
 /// Derives a channel's effective sample rate in Hz from its recorded `t_us`
 /// (microsecond) timestamp axis: `1e6 / median(consecutive-sample gaps in
 /// microseconds)` — never a nominal/configured rate (C1 §3.5: metadata only,
-/// never used to synthesize time). Lives in `core` rather than the Tauri
-/// wrapper that consumes it: it is arithmetic on sample timestamps, and
-/// CLAUDE.md §2's decision rule assigns that to `core`.
+/// never used to synthesize time).
 ///
 /// Returns [`FftError::InvalidSampleRate`] when there are fewer than two
 /// samples (no gap to measure), or when the derived rate is not finite and
@@ -213,13 +211,9 @@ pub fn effective_rate_hz_from_t_us(t_us: &[i64]) -> Result<f64, FftError> {
 /// Output units of the spectrum.
 pub enum Scaling {
     /// RMS magnitude in input units (sqrt of mean power). Single-segment,
-    /// rectangular window, no detrend reproduces the legacy `fft()` bin-for-
-    /// bin. **Not** one of scipy's two `scaling` values (`"density"` /
-    /// `"spectrum"`) — the math language exposes this one only under the
-    /// deliberately-different name `"raw_magnitude"`
-    /// (`runs/2026-09-08/scipy-alignment-plan.md` §5 Q1): the migration pins
-    /// every existing `fft()` call to it so no workbook's numbers move under
-    /// cover of the rename, and no *new* call defaults to it.
+    /// rectangular window, no detrend reproduces `fft()` bin-for-bin. **Not**
+    /// one of scipy's two `scaling` values (`"density"`/`"spectrum"`), so the
+    /// math language names it `"raw_magnitude"`; no call defaults to it.
     Magnitude,
     /// Power spectral density in input-units squared per Hz — scipy's
     /// `scaling="density"` (both `periodogram` and `welch`'s default):

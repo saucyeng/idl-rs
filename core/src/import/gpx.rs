@@ -17,9 +17,9 @@ pub struct GpxImporter;
 /// absent.
 #[derive(Debug, Clone, Default)]
 struct TrkPt {
-    /// Latitude, decimal degrees (R27 — physical, unscaled).
+    /// Latitude, decimal degrees.
     lat_deg: Option<f64>,
-    /// Longitude, decimal degrees (R27 — physical, unscaled).
+    /// Longitude, decimal degrees.
     lon_deg: Option<f64>,
     /// Elevation, metres.
     ele_m: Option<f64>,
@@ -74,9 +74,8 @@ impl Importer for GpxImporter {
                     ))),
                 }
             }
-            // L2-R7(a): t0 is the minimum timestamp among the kept points,
-            // not the first one encountered — a GPX file is not guaranteed
-            // sorted by time.
+            // t0 is the minimum timestamp among the kept points, not the first
+            // one encountered — a GPX file is not guaranteed sorted by time.
             let t0_ms = timestamped
                 .iter()
                 .map(|&(_, ms)| ms)
@@ -159,11 +158,11 @@ impl Importer for GpxImporter {
 }
 
 /// Builds one channel from the accessor's values at the kept trackpoints —
-/// `kept` holds `(trackpoint index, its t_us)` pairs (L2-R7's axis). Keeps
-/// only samples where `f` returns `Some` (L2-R6 — filter-and-collect, never
-/// map-with-default): an absent field contributes no sample, not a `0.0`
-/// one. `GPS_Latitude`/`GPS_Longitude` are always `Some` over the kept set
-/// by construction, so this reduces to "every kept point" for those two.
+/// `kept` holds `(trackpoint index, its t_us)` pairs. Keeps only samples where
+/// `f` returns `Some` (filter-and-collect, never map-with-default): an absent
+/// field contributes no sample, not a `0.0` one.
+/// `GPS_Latitude`/`GPS_Longitude` are always `Some` over the kept set by
+/// construction, so this reduces to "every kept point" for those two.
 fn push_channel(
     kept: &[(usize, i64)],
     trkpts: &[TrkPt],
@@ -217,8 +216,8 @@ fn parse_trkpts(text: &str) -> Result<Vec<TrkPt>, ImporterError> {
             Event::Empty(e) => {
                 // `<trkpt lat lon/>` is valid GPX with valid coordinates and
                 // no children — not a GpxMissingLatLon error. It falls into
-                // L2-R7's missing-timestamp handling like any other
-                // untimestamped point.
+                // the missing-timestamp handling like any other untimestamped
+                // point.
                 if local_str(&e) == "trkpt" {
                     let mut pt = TrkPt::default();
                     read_lat_lon(&e, &mut pt)?;
@@ -397,9 +396,8 @@ mod tests {
   </trkseg></trk>
 </gpx>"#;
 
-    /// thing — condition — result: golden fixture — a duplicate timestamp
-    /// and a point with no `<ele>`/`<hr>` — maps channels per L2-R6/R27 and
-    /// drops the duplicate.
+    /// thing — condition — result: golden fixture — a duplicate timestamp and
+    /// a point with no `<ele>`/`<hr>` — maps channels and drops the duplicate.
     #[test]
     fn gpx_importer_golden_fixture_maps_channels_and_drops_duplicate_timestamp() {
         // Arrange / Act
@@ -515,9 +513,9 @@ mod tests {
         assert!(matches!(result, Err(ImporterError::GpxMalformedXml(_))));
     }
 
-    /// thing — condition — result: L2-R7 case (b) — no trackpoint anywhere
-    /// has a parseable `<time>` — synthesizes a 1 Hz index, warns once, and
-    /// never creates `GPS_EpochMs`.
+    /// thing — condition — result: no trackpoint anywhere has a parseable
+    /// `<time>` — synthesizes a 1 Hz index, warns once, and never creates
+    /// `GPS_EpochMs`.
     #[test]
     fn gpx_importer_no_timestamps_at_all_synthesizes_once_and_omits_epoch_ms() {
         // Arrange
@@ -549,10 +547,9 @@ mod tests {
             .all(|c| c.channel_id != "GPS_EpochMs"));
     }
 
-    /// thing — condition — result: L2-R7 case (c) — one of several points
-    /// lacks `<time>` — that point is dropped with its own warning, the
-    /// kept points' axis starts at 0 relative to the minimum kept
-    /// timestamp, and `GPS_EpochMs` is present.
+    /// thing — condition — result: one of several points lacks `<time>` — that
+    /// point is dropped with its own warning, the kept points' axis starts at
+    /// 0 relative to the minimum kept timestamp, and `GPS_EpochMs` is present.
     #[test]
     fn gpx_importer_some_missing_timestamps_drops_them_and_keeps_epoch_ms() {
         // Arrange — the first point has no <time>; the other two do, in
@@ -595,13 +592,13 @@ mod tests {
         assert_eq!(epoch.materialize(), vec![946_684_800_000.0, 946_684_802_000.0]);
     }
 
-    /// thing — condition — result: L2-R7 case (c) combined with the
-    /// duplicate/non-monotonic dedup pass — an untimestamped point is
-    /// dropped alongside a later-in-document point whose timestamp is
-    /// *earlier* than the point before it; `t0` still anchors to the true
-    /// minimum timestamp among all timestamped points (computed before the
-    /// document-order dedup pass runs), even though the point carrying that
-    /// minimum is itself the one the dedup pass drops.
+    /// thing — condition — result: a missing timestamp combined with the
+    /// duplicate/non-monotonic dedup pass — an untimestamped point is dropped
+    /// alongside a later-in-document point whose timestamp is *earlier* than
+    /// the point before it; `t0` still anchors to the true minimum timestamp
+    /// among all timestamped points (computed before the document-order dedup
+    /// pass runs), even though the point carrying that minimum is itself the
+    /// one the dedup pass drops.
     #[test]
     fn gpx_importer_untimestamped_and_out_of_order_points_both_dropped_t0_anchors_to_true_minimum() {
         // Arrange — point 0 has no <time> (dropped, case (c)'s per-point
@@ -643,9 +640,8 @@ mod tests {
         assert_eq!(outcome.session.timestamp_utc_ms, 946_684_800_000);
     }
 
-    /// thing — condition — result: L2-R8 — a self-closing `<trkpt/>` with
-    /// valid lat/lon imports successfully rather than raising
-    /// `GpxMissingLatLon`.
+    /// thing — condition — result: a self-closing `<trkpt/>` with valid
+    /// lat/lon imports successfully rather than raising `GpxMissingLatLon`.
     #[test]
     fn gpx_importer_self_closing_trkpt_with_valid_lat_lon_imports_successfully() {
         // Arrange

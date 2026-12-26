@@ -28,8 +28,7 @@ use super::rigid::{CalibrationInput, GRAVITY_M_S2};
 pub const BIKE_CALIBRATION_VERSION: u32 = 1;
 
 /// Largest gyro scatter (RMS about its mean, rad/s) a "still" window may show.
-/// The Beacon recordings of 2026-11-04 sit at 0.002 rad/s; a hand on the bars
-/// is ten times that.
+/// Real recordings sit at 0.002 rad/s; a hand on the bars is ten times that.
 pub const STILL_MAX_GYRO_RMS_RAD_S: f64 = 0.01;
 /// Largest departure of the still window's mean specific force from 1 g
 /// (fraction). Beyond the sensors' offset spread the bike was moving.

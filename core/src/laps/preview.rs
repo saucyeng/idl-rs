@@ -1,6 +1,6 @@
 //! What a track's gates catch on one session, before the track is saved
-//! (track editor spec §3, `preview_track_runs`): the runs, and the GPS line a
-//! new track takes as its reference polyline.
+//! (`preview_track_runs`): the runs, and the GPS line a new track takes as its
+//! reference polyline.
 
 use crate::gps::{build_gps_track, GpsFix};
 use crate::laps::detect::detect_laps;

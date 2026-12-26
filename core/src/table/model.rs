@@ -29,11 +29,8 @@ pub struct Row {
 /// the model only records which lap.
 ///
 /// **`lap_number` is 1-based** (C2 §4), matching C3's `LapSummary.lap_number`
-/// and [`crate::laps::model::Lap::lap_number`]. It was spelled `lapIndex` with
-/// no documented base until 2026-09-11, which left a reader unable to tell
-/// whether `1` meant the first lap or the second; the old key is still
-/// **accepted on read** (`serde(alias)`), so no stored table fails to parse,
-/// and the writer emits the new one.
+/// and [`crate::laps::model::Lap::lap_number`]. The old key `lapIndex` is
+/// still **accepted on read** (`serde(alias)`); the writer emits the new one.
 ///
 /// **`lap_number` is absent on a session row** (C2 §4, `rowSource:
 /// "sessions"`): such a row is a whole session, not a lap of one, so its
@@ -89,9 +86,7 @@ pub struct TableModel {
     pub columns: Vec<Column>,
     pub rows: Vec<Row>,
     pub cells: Vec<Vec<Cell>>,
-    /// Where the rows come from (C2 §4). Absent in every table written before
-    /// 2026-09-11, and absent means [`RowSource::Authored`], so nothing landed
-    /// changes.
+    /// Where the rows come from (C2 §4). Absent means [`RowSource::Authored`].
     #[serde(default, skip_serializing_if = "is_default_row_source")]
     pub row_source: RowSource,
     /// The id of the row `main({col[]})` compares against — C2 §4's Main row,
@@ -108,8 +103,8 @@ pub struct TableModel {
     pub row_group: Option<String>,
 }
 
-/// The reserved [`TableModel::main_row_id`] naming the fastest derived row
-/// (C2 §4) — idl0's own default Main row.
+/// The reserved [`TableModel::main_row_id`] naming the fastest derived row (C2
+/// §4).
 pub const MAIN_ROW_FASTEST: &str = "fastest";
 
 /// `skip_serializing_if` for [`TableModel::row_source`]: an absent key and

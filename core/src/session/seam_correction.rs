@@ -26,9 +26,7 @@ pub struct SeamCorrection {
     /// re-spaced at (falls back to `nominal_period_us` if fewer than two
     /// bursts, or if the computed value was non-positive).
     pub effective_period_us: i64,
-    /// Non-fatal anomalies encountered (CLAUDE.md §5: recover what's
-    /// readable, never crash on bad data, never silently synthesize a wrong
-    /// value without saying so).
+    /// Non-fatal anomalies encountered.
     pub warnings: Vec<ImportWarning>,
 }
 
@@ -42,11 +40,10 @@ pub enum ImportWarningKind {
     /// recompute) was `<= 0`; fell back to the nominal period for that burst.
     NonPositiveLocalPeriod,
     /// An `.idl1` logger diagnostic: a LOGGER_EVENT or SESSION_SUMMARY record,
-    /// or FIFO-overrun flags on IMU blocks (`.idl1` DRAFT spec §4.3).
+    /// or FIFO-overrun flags on IMU blocks (`.idl1` spec §4.3).
     LoggerDiagnostic,
     /// An `.idl1` IMU stream had too few chip timestamps to be timed by the
-    /// chip clock and was timed from read instants instead (`.idl1` DRAFT
-    /// spec §3).
+    /// chip clock and was timed from read instants instead (`.idl1` spec §3).
     TimingFallback,
 }
 
