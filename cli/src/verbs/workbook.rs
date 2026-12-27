@@ -21,6 +21,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use clap::ArgMatches;
 use serde_json::{json, Value};
@@ -669,13 +670,15 @@ fn lap_context(
         }
     };
 
-    lap_ops::lap_context(&laps, designated).map_err(|available| {
+    let mut ctx = lap_ops::lap_context(&laps, designated).map_err(|available| {
         CliError::with_details(
             ErrorKind::NotFound,
             "--main-lap names a lap this session does not have",
             json!({ "available_lap_numbers": available }),
         )
-    })
+    })?;
+    ctx.tracks = Some(Arc::new(vec![artifact]));
+    Ok(ctx)
 }
 
 /// Writes `bytes`, creating the parent directory.

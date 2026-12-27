@@ -2,14 +2,25 @@
 //! circuit, start/finish crossing to the next (plus out-lap and in-lap runs
 //! when the track has those gates); on a point-to-point track, a start
 //! crossing to the next finish crossing (a second start discards the run in
-//! progress). Then sector splits and neutral-zone subtraction. `detect_laps`
-//! reads GPS from the handle and keeps the runs inside an optional visit
-//! window.
+//! progress), passing up to [`TRAIL_GATE_MARGIN_M`] beside a gate. Then sector
+//! splits and neutral-zone subtraction. `detect_laps` reads GPS from the handle
+//! and keeps the runs inside an optional visit window.
 
 use crate::gps::{build_gps_track, GpsFix};
 use crate::laps::geometry::find_crossings;
 use crate::laps::model::{Gate, Lap, LapKind, LapTiming, NeutralZone, NeutralZoneVisit, Sector, SectorGate};
 use crate::session::handle::SessionHandle;
+
+/// How far past either end of a point-to-point track's start and finish gates a
+/// crossing still counts, metres. GPS under trees is off by a few metres, about
+/// the width of the gates drawn across a trail, so the drawn ends alone miss
+/// real runs.
+///
+/// Circuits get no margin. A trail run needs its start, its finish and the line
+/// between them, so a stray crossing makes no run; on a circuit any two
+/// crossings make a lap, and a motocross track doubles back within 5 m of its
+/// own start gate.
+pub const TRAIL_GATE_MARGIN_M: f64 = 5.0;
 
 /// One gate-bounded candidate lap, before sectors and neutral zones.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,8 +46,10 @@ pub fn detect_runs(gps: &[GpsFix], timing: &LapTiming) -> Vec<Run> {
         Out,
         In,
     }
+    let point_to_point = matches!(timing, LapTiming::PointToPoint { .. });
+    let margin_m = if point_to_point { TRAIL_GATE_MARGIN_M } else { 0.0 };
     let mut events: Vec<(i64, Event)> = Vec::new();
-    let mut add = |gate: &Gate, event: Event| events.extend(find_crossings(gps, gate).into_iter().map(|t| (t, event)));
+    let mut add = |gate: &Gate, event: Event| events.extend(find_crossings(gps, gate, margin_m).into_iter().map(|t| (t, event)));
     match timing {
         LapTiming::Circuit { start_finish, out_lap_gate, in_lap_gate } => {
             add(start_finish, Event::StartFinish);
@@ -57,7 +70,6 @@ pub fn detect_runs(gps: &[GpsFix], timing: &LapTiming) -> Vec<Run> {
     // Stable, so a start pushed before a finish at the same millisecond stays first.
     events.sort_by_key(|e| e.0);
 
-    let point_to_point = matches!(timing, LapTiming::PointToPoint { .. });
     let mut runs = Vec::new();
     let mut open: Option<(i64, LapKind)> = None; // (start_ms, kind) of the run in progress
     for (t, event) in events {
@@ -180,7 +192,7 @@ fn compute_sectors(
         .collect();
     let mut boundaries = vec![lap_start];
     for sg in sector_gates {
-        let crossings = find_crossings(&lap_track, &sg.gate);
+        let crossings = find_crossings(&lap_track, &sg.gate, 0.0);
         if let Some(&first) = crossings.first() {
             boundaries.push(first);
         }
@@ -207,8 +219,8 @@ fn apply_neutral_zones(lap: Lap, gps: &[GpsFix], neutral_zones: &[NeutralZone]) 
     let mut visits: Vec<NeutralZoneVisit> = Vec::new();
     for zone in neutral_zones {
         let in_window = |t: &i64| *t >= lap.start_ms && *t <= lap.end_ms;
-        let enters: Vec<i64> = find_crossings(gps, &zone.enter).into_iter().filter(in_window).collect();
-        let exits: Vec<i64> = find_crossings(gps, &zone.exit).into_iter().filter(in_window).collect();
+        let enters: Vec<i64> = find_crossings(gps, &zone.enter, 0.0).into_iter().filter(in_window).collect();
+        let exits: Vec<i64> = find_crossings(gps, &zone.exit, 0.0).into_iter().filter(in_window).collect();
         let (mut i, mut j) = (0usize, 0usize);
         while i < enters.len() && j < exits.len() {
             let enter_ms = enters[i];
@@ -350,6 +362,38 @@ mod tests {
         assert_eq!(laps.len(), 1);
         assert_eq!(laps[0].start_ms, 1000 + 20 * 1000);
         assert_eq!(laps[0].end_ms, 1000 + 80 * 1000);
+    }
+
+    #[test]
+    fn point_to_point_passing_3_m_beside_a_gate_is_a_lap_and_6_m_is_not() {
+        // Arrange — 10 m gates across a trail ridden north, east of their ends.
+        let timing = LapTiming::PointToPoint { start: gate((100.0, -10.0), (100.0, 0.0)), finish: gate((400.0, -10.0), (400.0, 0.0)) };
+        let ride = |east_m: f64| handle(&crate::gps::synthetic::walk(0, 1000, 10.0, &[(0.0, east_m), (500.0, east_m)]), 1.0);
+
+        // Act
+        let near = detect_laps(&ride(3.0), &timing, &[], &[], None);
+        let far = detect_laps(&ride(6.0), &timing, &[], &[], None);
+
+        // Assert
+        assert_eq!(near.iter().map(|l| l.lap_time_ms).collect::<Vec<_>>(), [30_000]);
+        assert!(far.is_empty());
+    }
+
+    #[test]
+    fn circuit_doubling_back_3_m_beside_its_start_gate_is_not_split() {
+        // Arrange — out through a 10 m gate, back 3 m past its end, and round again.
+        let start_finish = gate((100.0, -10.0), (100.0, 0.0));
+        let mut route = vec![(0.0, -5.0)];
+        for _ in 0..2 {
+            route.extend([(200.0, -5.0), (200.0, 3.0), (0.0, 3.0), (0.0, -5.0)]);
+        }
+        let fixes = crate::gps::synthetic::walk(0, 1000, 4.0, &route);
+
+        // Act
+        let laps = detect_laps(&handle(&fixes, 1.0), &circuit(start_finish), &[], &[], None);
+
+        // Assert
+        assert_eq!(laps.len(), 1);
     }
 
     #[test]
@@ -564,11 +608,11 @@ mod tests {
 
         // Assert — out lap (pit exit → first S/F), then two ordinary laps;
         // the run open after the last S/F never closes.
-        let sf = find_crossings(&fixes, &start_finish());
+        let sf = find_crossings(&fixes, &start_finish(), 0.0);
         assert_eq!(laps.len(), 3);
         assert_eq!(laps[0].kind, LapKind::Out);
         assert_eq!(laps[0].lap_number, 1);
-        assert_eq!(laps[0].start_ms, find_crossings(&fixes, &pit_exit())[0]);
+        assert_eq!(laps[0].start_ms, find_crossings(&fixes, &pit_exit(), 0.0)[0]);
         assert_eq!(laps[0].end_ms, sf[0]);
         assert_eq!(laps[0].lap_time_ms, sf[0] - laps[0].start_ms);
         assert_eq!(laps[1].kind, LapKind::Normal);
@@ -601,7 +645,7 @@ mod tests {
         let laps = detect_laps(&handle(&fixes, 1.0), &with_gates(None, None), &[], &[], None);
 
         // Assert
-        let sf = find_crossings(&fixes, &start_finish());
+        let sf = find_crossings(&fixes, &start_finish(), 0.0);
         assert_eq!(laps.len(), 2);
         assert!(laps.iter().all(|l| l.kind == LapKind::Normal));
         assert_eq!(laps[0].start_ms, sf[0]);
@@ -616,12 +660,12 @@ mod tests {
         let laps = detect_laps(&handle(&fixes, 1.0), &with_gates(None, Some(pit_entry())), &[], &[], None);
 
         // Assert — two ordinary laps, then last S/F → pit entry as `in`.
-        let sf = find_crossings(&fixes, &start_finish());
+        let sf = find_crossings(&fixes, &start_finish(), 0.0);
         assert_eq!(laps.len(), 3);
         let last = &laps[2];
         assert_eq!(last.kind, LapKind::In);
         assert_eq!(last.start_ms, sf[2]);
-        assert_eq!(last.end_ms, find_crossings(&fixes, &pit_entry())[0]);
+        assert_eq!(last.end_ms, find_crossings(&fixes, &pit_entry(), 0.0)[0]);
     }
 
     #[test]
@@ -633,7 +677,7 @@ mod tests {
         let laps = detect_laps(&handle(&fixes, 1.0), &with_gates(None, None), &[], &[], None);
 
         // Assert — the last lap is the last S/F → S/F, ordinary.
-        let sf = find_crossings(&fixes, &start_finish());
+        let sf = find_crossings(&fixes, &start_finish(), 0.0);
         let last = laps.last().unwrap();
         assert_eq!(last.kind, LapKind::Normal);
         assert_eq!(last.end_ms, sf[2]);

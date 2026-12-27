@@ -4,12 +4,28 @@
 //! per-window path, the session-set runner and the CLI build the same
 //! [`MathLapContext`] for the same window.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use idl_rs::math::eval::{LapSpan, MathLapContext};
+use idl_rs::gps::GpsFix;
+use idl_rs::math::eval::{LapSpan, MathLapContext, TrackLines};
+use idl_rs::math::{MathEvalError, MathEvalErrorKind};
 use idl_rs::session::handle::SessionHandle;
 use idl_rs::store::parquet::{open_session_lazy, read_time_axis_bounds, ParquetStoreError};
 use idl_rs::store::session_json::{parse_session_json, LapJson, SessionJson};
+
+use crate::lap_index::load_track_library;
+
+/// The tracks of the library at this data root, read when a line is asked for.
+#[derive(Debug)]
+struct LibraryTracks(PathBuf);
+
+impl TrackLines for LibraryTracks {
+    fn reference_line(&self, name: &str) -> Result<Vec<GpsFix>, MathEvalError> {
+        let (tracks, _) = load_track_library(&self.0).map_err(|e| MathEvalError::new(MathEvalErrorKind::Runtime, e.message))?;
+        tracks.reference_line(name)
+    }
+}
 
 /// One [`LapJson`] as the `[lap]` axis reads it (C2 §3.6.1). `lap_time_secs`
 /// comes from the recorded `lap_time_ms`, **not** from the bounds: a
@@ -42,8 +58,9 @@ pub fn laps_in_window(laps: &[LapJson], (start, end): (f64, f64)) -> Vec<LapSpan
 /// window covers, each keeping its number; `session_laps` is every lap of the
 /// session, so the lap functions number against the whole session whatever the
 /// window. Never a row context. A lap in `doc`'s `ignored_lap_numbers` is
-/// [`LapSpan::excluded`], like an out or in lap.
-pub fn window_lap_context(doc: Option<&SessionJson>, bounds: (f64, f64)) -> MathLapContext {
+/// [`LapSpan::excluded`], like an out or in lap. Tracks are read from the library
+/// at `data_root` when an expression names one.
+pub fn window_lap_context(data_root: &Path, doc: Option<&SessionJson>, bounds: (f64, f64)) -> MathLapContext {
     let ignored: &[u32] = doc.map_or(&[][..], |d| d.ignored_lap_numbers.as_slice());
     let mark = |span: LapSpan| LapSpan { excluded: span.excluded || ignored.contains(&span.lap_number), ..span };
     let laps = doc.map(|d| laps_in_window(&d.laps, bounds)).unwrap_or_default().into_iter().map(mark).collect();
@@ -56,6 +73,7 @@ pub fn window_lap_context(doc: Option<&SessionJson>, bounds: (f64, f64)) -> Math
         laps,
         row_lap: None,
         session_laps: Some(doc.map(|d| d.laps.iter().map(lap_span).map(mark).collect()).unwrap_or_default()),
+        tracks: Some(Arc::new(LibraryTracks(data_root.to_path_buf()))),
     }
 }
 
@@ -77,8 +95,8 @@ pub fn whole_session_bounds(session_dir: &Path) -> Result<(f64, f64), ParquetSto
 /// the window. Used for a member whose demanded definitions read no channel
 /// (lap and sector statistics come from `session.json` alone, session-sets
 /// spec §4.2).
-pub fn whole_session_context_without_data(doc: Option<&SessionJson>) -> MathLapContext {
-    window_lap_context(doc, (f64::NEG_INFINITY, f64::INFINITY))
+pub fn whole_session_context_without_data(data_root: &Path, doc: Option<&SessionJson>) -> MathLapContext {
+    window_lap_context(data_root, doc, (f64::NEG_INFINITY, f64::INFINITY))
 }
 
 /// Opens session `id` of the library at `root` over its whole recording: its
@@ -90,7 +108,7 @@ pub fn open_library_session(root: &Path, id: &str) -> Result<(SessionHandle, Mat
     let json = std::fs::read(dir.join("session.json")).ok().and_then(|b| parse_session_json(&b).ok());
     crate::estimated::apply_estimated_channels(root, id, &handle);
     let bounds = whole_session_bounds(&dir)?;
-    Ok((handle, window_lap_context(json.as_ref(), bounds)))
+    Ok((handle, window_lap_context(root, json.as_ref(), bounds)))
 }
 
 #[cfg(test)]
@@ -128,7 +146,7 @@ mod tests {
         doc.laps = vec![lap(1, 5.0, 10.0), lap(2, 10.0, 20.0)];
 
         // Act
-        let ctx = whole_session_context_without_data(Some(&doc));
+        let ctx = whole_session_context_without_data(Path::new(""), Some(&doc));
 
         // Assert
         assert_eq!(ctx.laps.len(), 2);
@@ -148,7 +166,7 @@ mod tests {
         doc.ignored_lap_numbers = vec![3];
 
         // Act
-        let ctx = whole_session_context_without_data(Some(&doc));
+        let ctx = whole_session_context_without_data(Path::new(""), Some(&doc));
 
         // Assert
         let excluded: Vec<bool> = ctx.laps.iter().map(|l| l.excluded).collect();

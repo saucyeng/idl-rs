@@ -336,7 +336,7 @@ mod tests {
         let v = detect_visits(&handle(&fixes, 1.0), &[track], VisitParams::default());
 
         // Assert — four crossings, three laps, one visit spanning them.
-        let crossings = crate::laps::find_crossings(&fixes, &sf);
+        let crossings = crate::laps::find_crossings(&fixes, &sf, 0.0);
         assert_eq!(crossings.len(), 4);
         assert_eq!(v.len(), 1);
         assert_eq!((v[0].start_timestamp_ms, v[0].end_timestamp_ms), (crossings[0], crossings[3]));

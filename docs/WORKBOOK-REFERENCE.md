@@ -12,7 +12,7 @@ curated sources under `docs/reference-src/`, never this file.
 
 ## Math builtins
 
-76 functions a `math` cell's expression can call, grouped by category
+78 functions a `math` cell's expression can call, grouped by category
 (C2 §3.3). A function marked **not implemented** parses and validates —
 it is part of the committed language surface — but evaluating it is an
 error today.
@@ -28,9 +28,9 @@ error today.
 - **Trig conversion** — [`deg2rad`](#deg2rad), [`rad2deg`](#rad2deg)
 - **Frequency** — [`periodogram`](#periodogram), [`welch`](#welch), [`transfer`](#transfer), [`transfer_phase`](#transfer_phase), [`coherence`](#coherence), [`spectrogram`](#spectrogram), [`envelope`](#envelope)
 - **Correlation** — [`correlate`](#correlate), [`convolve`](#convolve)
-- **Resampling** — [`resample`](#resample), [`deglitch_pulses`](#deglitch_pulses)
+- **Resampling** — [`resample`](#resample), [`deglitch_pulses`](#deglitch_pulses), [`count_missed_pulses`](#count_missed_pulses)
 - **Logic** — [`keep`](#keep), [`where`](#where)
-- **Lap** — [`current_lap`](#current_lap), [`lap_start_time`](#lap_start_time), [`lap_start_distance`](#lap_start_distance), [`sector_number`](#sector_number), [`lap_number`](#lap_number), [`lap_time`](#lap_time), [`sector_time`](#sector_time)
+- **Lap** — [`current_lap`](#current_lap), [`lap_start_time`](#lap_start_time), [`lap_start_distance`](#lap_start_distance), [`sector_number`](#sector_number), [`lap_number`](#lap_number), [`lap_time`](#lap_time), [`sector_time`](#sector_time), [`track_position`](#track_position)
 - **Lap delta** — [`lap_delta_time`](#lap_delta_time), [`lap_delta_dist`](#lap_delta_dist)
 - **Vector** — [`vec`](#vec), [`vx`](#vx), [`vy`](#vy), [`vz`](#vz), [`vadd`](#vadd), [`vsub`](#vsub), [`vscale`](#vscale), [`cross`](#cross), [`dot`](#dot), [`norm`](#norm), [`normalize`](#normalize), [`angle_between`](#angle_between)
 - **Rotation** — [`rotate_mat`](#rotate_mat), [`rotate_axis`](#rotate_axis), [`rotate_euler`](#rotate_euler)
@@ -1111,6 +1111,27 @@ Example:
 result = deglitch_pulses([WheelFront])
 ```
 
+#### count_missed_pulses
+
+```
+count_missed_pulses(pulses, other, pickups=12)
+```
+
+A wheel-pulse event channel recounted so that pickups the sensor missed are included, at the same recorded times: its rate of change is then the wheel's real speed. `other` is the other wheel's pulses and `pickups` how many each wheel has a turn. A gap too long for the other wheel's speed counts as missed pickups when it skips pickups this sensor often misses (learned from the ride), and as a slowed or locked wheel otherwise. A gap counts at most 8 pickups, so distance is lost where a sensor drops out for longer. Clean extra edges out of `pulses` first if it has them (`deglitch_pulses`); `other` is cleaned for you.
+
+| | |
+|---|---|
+| Shape | `[t]` |
+| Unit rule | `SameAsArg(0)` |
+| Status | implemented |
+| Arguments | 2 |
+
+Example:
+
+```
+result = count_missed_pulses([WheelRear], [WheelFront])
+```
+
 ### Logic
 
 #### keep
@@ -1302,6 +1323,27 @@ Example:
 
 ```
 result = sector_time(1)
+```
+
+#### track_position
+
+```
+track_position(track, lat, lon, travelled)
+```
+
+Metres along the reference line of the library track named `track`, at each GPS fix, so two runs of a trail can be compared at the same place; it needs no lap, so a run that stopped early has a position too. `travelled` is a running distance in metres at the same fixes: it smooths the GPS, which alone is 2 to 4 m out along the trail. NaN more than 30 m from the line and beyond its ends.
+
+| | |
+|---|---|
+| Shape | `[t]` |
+| Unit rule | `Fixed(m)` |
+| Status | implemented |
+| Arguments | 4 |
+
+Example:
+
+```
+result = track_position("Mystery Meat", [GPS_Latitude], [GPS_Longitude], cumulative_trapezoid([GPS_SpeedKmh]) / 3.6)
 ```
 
 ### Lap delta
@@ -1832,7 +1874,7 @@ A single selected window is byte-identical to having no window concept at all:
 `laps` is the active session's lap table — `{ number, startT, endT }[]`, with
 `number` 1-based.
 
-The lap functions divide into three groups:
+The lap functions divide into four groups:
 
 - **Where am I?** `current_lap()` gives the 1-based lap number at each sample
   and `0` outside any lap; `sector_number()` gives the 0-based sector index and
@@ -1857,11 +1899,43 @@ The lap functions divide into three groups:
   arc-length-matched respectively — and take the mean across every overlay when
   more than one is selected. Both carry `ch`'s own units: they are a difference
   of two `[ch]` series, not a time or a distance.
+- **How far down the trail?** `track_position(track, lat, lon, travelled)` is
+  metres along a library track's own line, the same place on every run whatever
+  line was ridden. It needs no lap; see
+  [Comparing two runs of a trail](#comparing-two-runs-of-a-trail).
 
 `channel(name, { lap: n })` fixes a lookup to one lap, and
 `channel(name, { from: a, to: b })` to a stretch of session seconds; see
 [The data a chart gets](#the-data-a-chart-gets). A different session is
 reached by selecting its window, not from cell code.
+
+### Comparing two runs of a trail
+
+Plot against metres down the trail, not time, and the same corner lines up on
+every run:
+
+```
+trail_m = track_position("Mystery Meat", [GPS_Latitude], [GPS_Longitude], cumulative_trapezoid([GPS_SpeedKmh]) / 3.6)
+```
+
+Select the runs, and draw how much further behind the first the second is at
+each metre. The line climbs where the second run loses time:
+
+```js
+const [a, b] = d3.groups(channel("trail_m").filter((p) => p.v > 0), (p) => p.w).map(([, run]) => run);
+const clock = d3.scaleLinear(a.map((p) => p.v), a.map((p) => p.tr));
+return Plot.plot({
+  x: { label: "Metres down the trail" },
+  y: { label: "Seconds behind" },
+  marks: [Plot.ruleY([0]), Plot.line(b, { x: "v", y: (p) => p.tr - clock(p.v) })]
+});
+```
+
+For any other channel, put the position on its samples and use the two as a
+scatter chart's x and y: `fork_m = resample([trail_m], [front_travel])`.
+
+Two runs line up to 1 or 2 m, a few metres at worst. That separates one corner
+or rock garden from the next, not one root from another.
 
 ### The lap-relative time axis
 

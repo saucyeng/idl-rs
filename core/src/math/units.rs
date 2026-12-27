@@ -727,12 +727,14 @@ fn function_unit_rule(name: &str, arg_count: usize) -> (FnUnitRule, Vec<FnUnitCh
         // same reason — that argument does not enter the result).
         "resample" => (SameAsArg(0), no_checks),
         "deglitch_pulses" => (SameAsArg(0), no_checks),
+        "count_missed_pulses" => (SameAsArg(0), no_checks),
         "keep" => (SameAsArg(0), no_checks),
         "where" => (AllMatch(vec![1, 2]), no_checks),
         "current_lap" => (Dimensionless, no_checks),
         "lap_start_time" => (Fixed("s"), no_checks),
         "lap_start_distance" => (Fixed("m"), no_checks),
         "sector_number" => (Dimensionless, no_checks),
+        "track_position" => (Fixed("m"), no_checks),
         // The lap-shaped trio (C2 §3.6). `lap_number()` counts laps, so it is
         // dimensionless; the two durations are seconds. The shape these return
         // (scalar in a table row, `[lap]` in a math cell) does not enter here

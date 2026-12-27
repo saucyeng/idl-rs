@@ -32,6 +32,7 @@ use idl_rs::store::parquet::{
 };
 use idl_rs::workbook::v3::plan::{PlanInputs, ESTIMATE_MARGIN};
 use idl_rs::workbook::v3::EvalObserver;
+use crate::lap_index::{load_track_library, track_library_hash};
 use crate::session_context::{whole_session_bounds, whole_session_context_without_data, window_lap_context};
 use idl_rs::store::session_json::{parse_session_json, SessionJson};
 use idl_rs::workbook::v3::session_set::{default_member_label, SessionSet};
@@ -305,6 +306,13 @@ pub fn run_session_set(
         (false, _) => None,
     };
     let catalog = open_catalog_read_only(data_dir);
+    // `track_position` reads a track's line, so editing a track changes what a
+    // workbook that calls it came to.
+    let tracks = if plan.maths_text.contains("track_position(") {
+        load_track_library(data_dir).map_or(String::new(), |(tracks, _)| format!("|{}", track_library_hash(&tracks)))
+    } else {
+        String::new()
+    };
 
     let mut members = Vec::with_capacity(total);
     let mut results: Vec<Option<MemberResults>> = Vec::with_capacity(total);
@@ -336,7 +344,7 @@ pub fn run_session_set(
         let start_utc_ms = catalog_row.as_ref().map(|(_, t)| *t);
         // a new solve gives the ride new channels, so it is part of what a result came from
         let solves = crate::estimated::solves_key_part(data_dir, &member.id);
-        let identity = identity.map(|i| format!("{i}|{solves}"));
+        let identity = identity.map(|i| format!("{i}|{solves}{tracks}"));
         let label = member
             .label
             .clone()
@@ -385,8 +393,8 @@ pub fn run_session_set(
             // channel is ever decoded (spec §4.2).
             progress(&SetProgress { done, total, session_id: member.id.clone(), phase: SetPhase::Evaluating });
             let ctx = match has_data.then(|| whole_session_bounds(&dir).ok()).flatten() {
-                Some(bounds) => window_lap_context(json.as_ref(), bounds),
-                None => whole_session_context_without_data(json.as_ref()),
+                Some(bounds) => window_lap_context(data_dir, json.as_ref(), bounds),
+                None => whole_session_context_without_data(data_dir, json.as_ref()),
             };
             Ok(evaluate_member(&plan, &doc.constants, &no_data_handle(&member.id), &ctx))
         } else {
@@ -554,7 +562,7 @@ fn evaluate_with_data(
         crate::estimated::apply_estimated_channels(data_dir, session_id, &handle);
     }
     let bounds = whole_session_bounds(dir).map_err(|e| io(e.message))?;
-    let ctx = window_lap_context(json, bounds);
+    let ctx = window_lap_context(data_dir, json, bounds);
     report.timing.open_ms = opened.elapsed().as_secs_f64() * 1e3;
     phase(SetPhase::Evaluating);
     observer.marks.lock().unwrap_or_else(|p| p.into_inner()).clear();
@@ -724,6 +732,39 @@ mod tests {
         assert!(first.members.iter().all(|m| m.status == MemberStatus::Computed && m.decoded_channels > 0));
         assert!(second.members.iter().all(|m| m.status == MemberStatus::Cached && m.decoded_channels == 0));
         assert_eq!(first.tables, second.tables);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn result_cache_a_tracks_line_edited_track_position_computed_again() {
+        // Arrange — a ride 111.32 m up a trail that runs due north; `Fork` holds its latitudes.
+        let root = temp_root();
+        for id in ["s1", "s2", "s3"] {
+            seed(&root, id, vec![45.0005, 45.001], 10.0);
+        }
+        let trail = |start_lat: f64, updated_at_ms: i64| {
+            let line = [start_lat, 45.01].map(|lat| idl_rs::gps::GpsFix { timestamp_ms: 0, lat, lon: 0.0 }).to_vec();
+            let track = idl_rs::track_artifact::Track {
+                id: "t".into(), name: "Flow".into(), venue: String::new(), timing: None, sector_gates: Vec::new(),
+                neutral_zones: Vec::new(), reference_polyline: line, created_at_ms: 0, updated_at_ms,
+            };
+            idl_rs::track_artifact::write_track(&root, &track).unwrap();
+        };
+        let md = MD.replace("max([Fork])", "last(track_position(\"Flow\", [Fork], [Fork] * 0, ([Fork] - 45) * 111320))");
+        let peaks = |r: &SetJobReport| r.tables[0].results[0][0].value.unwrap();
+
+        // Act
+        trail(45.0, 1);
+        let first = run(&root, &md, options(true));
+        let again = run(&root, &md, options(true));
+        trail(44.999, 2);
+        let edited = run(&root, &md, options(true));
+
+        // Assert
+        assert!((peaks(&first) - 111.32).abs() < 0.1, "{}", peaks(&first));
+        assert_eq!(again.members[0].status, MemberStatus::Cached);
+        assert_eq!(edited.members[0].status, MemberStatus::Computed);
+        assert!((peaks(&edited) - 222.64).abs() < 0.1, "{}", peaks(&edited));
         let _ = std::fs::remove_dir_all(&root);
     }
 

@@ -171,8 +171,9 @@ pub fn compute_lap_index(handle: &SessionHandle, tracks: &[Track], ignored_lap_n
 /// `"2"`: visits from gate crossings confirmed by the polyline, out/in laps,
 /// and no lap before a circuit's first start/finish crossing. `"3"`: a circuit
 /// lap over 1.6x the median normal lap is `long` (a missed start/finish
-/// crossing merges two laps).
-pub const LAP_DETECTOR_VERSION: &str = "3";
+/// crossing merges two laps). `"4"`: a run on a point-to-point track counts when
+/// it passes just beside a gate ([`idl_rs::laps::TRAIL_GATE_MARGIN_M`]).
+pub const LAP_DETECTOR_VERSION: &str = "4";
 
 /// Outcome of one [`index_laps`]/[`reindex_laps`] call.
 #[derive(Debug)]

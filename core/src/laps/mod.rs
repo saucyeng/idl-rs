@@ -10,8 +10,8 @@ pub mod model;
 pub mod preview;
 pub mod renumber;
 
-pub use detect::{detect_laps, detect_runs, Run};
-pub use distance::{GateCrossing, LapDistanceAccumulator, LapDistanceError, LapDistanceErrorKind};
+pub use detect::{detect_laps, detect_runs, Run, TRAIL_GATE_MARGIN_M};
+pub use distance::position_along;
 pub use gate_synthesis::{
     endpoint_gates, endpoint_gates_default, perpendicular_gate_at, snap_to_nearest_fix, GateSynthesisError,
     GateSynthesisErrorKind,

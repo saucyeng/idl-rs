@@ -219,6 +219,10 @@ pub(super) fn register(r: &mut Registry) -> Result<(), RegistryError> {
         signature: "deglitch_pulses(pulses, max_fraction=0.35)",
         description: "A wheel-pulse event channel without the extra edges a marginal sensor adds: a pulse is dropped when the gap ending at it is under `max_fraction` of both the gap before and the gap after, so it reads as an extra edge inside one ordinary gap. Comparing both sides means the first pulses after a locked wheel spins up, and the growing gaps of hard braking, are never dropped. The result is renumbered 1, 2, 3, ... from the first kept pulse, at the kept pulses' recorded times.",
         example: "deglitch_pulses([WheelFront])" }, signal::deglitch_pulses)?;
+    r.add(BuiltinMeta { name: "count_missed_pulses", category: "Resampling", unit_rule: "SameAsArg(0)", shape: "[t]", kwargs: &["pickups"],
+        signature: "count_missed_pulses(pulses, other, pickups=12)",
+        description: "A wheel-pulse event channel recounted so that pickups the sensor missed are included, at the same recorded times: its rate of change is then the wheel's real speed. `other` is the other wheel's pulses and `pickups` how many each wheel has a turn. A gap too long for the other wheel's speed counts as missed pickups when it skips pickups this sensor often misses (learned from the ride), and as a slowed or locked wheel otherwise. A gap counts at most 8 pickups, so distance is lost where a sensor drops out for longer. Clean extra edges out of `pulses` first if it has them (`deglitch_pulses`); `other` is cleaned for you.",
+        example: "count_missed_pulses([WheelRear], [WheelFront])" }, signal::count_missed_pulses)?;
     r.add(BuiltinMeta { name: "keep", category: "Logic", unit_rule: "SameAsArg(0)", shape: "[t]", kwargs: &[],
         signature: "keep(x, cond)",
         description: "Only the samples of `x` where `cond` is true (non-zero), each at its own recorded time: an event list, such as every pulse gap over a threshold, comes out as a short channel instead of a full-length one with zeros. `cond` pairs with `x` sample for sample (put it on `x`'s axis with `resample` first if it is not); a number keeps all or nothing. Nothing kept is an empty channel. Over a `[lap]` value it keeps laps.",
@@ -255,6 +259,10 @@ pub(super) fn register(r: &mut Registry) -> Result<(), RegistryError> {
         signature: "sector_time(i)",
         description: "Duration of the lap's `i`-th sector (0-based, as `sector_number()` counts) in seconds; NaN when the lap has no such sector.",
         example: "sector_time(1)" }, laps::sector_time)?;
+    r.add(BuiltinMeta { name: "track_position", category: "Lap", unit_rule: "Fixed(m)", shape: "[t]", kwargs: &[],
+        signature: "track_position(track, lat, lon, travelled)",
+        description: "Metres along the reference line of the library track named `track`, at each GPS fix, so two runs of a trail can be compared at the same place; it needs no lap, so a run that stopped early has a position too. `travelled` is a running distance in metres at the same fixes: it smooths the GPS, which alone is 2 to 4 m out along the trail. NaN more than 30 m from the line and beyond its ends.",
+        example: "track_position(\"Mystery Meat\", [GPS_Latitude], [GPS_Longitude], cumulative_trapezoid([GPS_SpeedKmh]) / 3.6)" }, laps::track_position)?;
     r.add(BuiltinMeta { name: "lap_delta_time", category: "Lap delta", unit_rule: "SameAsArg(0)", shape: "[t]", kwargs: &[],
         signature: "lap_delta_time(ch)",
         description: "Main lap minus overlay lap, time-matched; the mean across every overlay when more than one is selected. Retired name: `variance_time`.",

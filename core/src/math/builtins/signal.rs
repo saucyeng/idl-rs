@@ -285,12 +285,7 @@ pub(super) fn resample(x: Value, onto: Value) -> Result<Value, MathEvalError> {
 /// to [`crate::pulse::DEFAULT_MAX_FRACTION`].
 pub(super) fn deglitch_pulses(ctx: &Ctx, ch: ChannelValue) -> Result<Value, MathEvalError> {
     let name = ctx.name();
-    let Spacing::Recorded(t_us) = ch.spacing() else {
-        return Err(err(
-            MathEvalErrorKind::Runtime,
-            format!("{name} takes a pulse event channel (samples at recorded times), and {} is not one", describe_channel(&ch)),
-        ));
-    };
+    let t_us = pulse_times(name, &ch)?;
     let max_fraction = match ctx.kwarg("max_fraction") {
         Some(v) => require_scalar(v, name)?,
         None => crate::pulse::DEFAULT_MAX_FRACTION,
@@ -300,4 +295,37 @@ pub(super) fn deglitch_pulses(ctx: &Ctx, ch: ChannelValue) -> Result<Value, Math
     let samples: Vec<f64> = (0..kept.len()).map(|k| first + k as f64).collect();
     let times: Arc<[i64]> = kept.iter().map(|&i| t_us[i]).collect();
     Ok(channel(samples, 0.0, times))
+}
+
+/// `count_missed_pulses(pulses, other, pickups=12)`: the wheel-pulse event
+/// channel `pulses` renumbered so that pickups its sensor missed are counted
+/// ([`crate::pulse::count_missed`]). `other` is the other wheel's pulses.
+pub(super) fn count_missed_pulses(ctx: &Ctx, ch: ChannelValue, other: ChannelValue) -> Result<Value, MathEvalError> {
+    let name = ctx.name();
+    let (t_us, other_t_us) = (pulse_times(name, &ch)?, pulse_times(name, &other)?);
+    let pickups = match ctx.kwarg("pickups") {
+        Some(v) => require_scalar(v, name)?,
+        None => 12.0,
+    };
+    if pickups.fract() != 0.0 || !(1.0..=120.0).contains(&pickups) {
+        return Err(err(MathEvalErrorKind::Runtime, format!("{name}: pickups is a whole number from 1 to 120, got {pickups}")));
+    }
+    let count = crate::pulse::count_missed(t_us, other_t_us, pickups as usize).ok_or_else(|| {
+        err(MathEvalErrorKind::Runtime, format!("{name}: {} has too few pulses to give a speed", describe_channel(&other)))
+    })?;
+    let first = ch.samples.first().copied().unwrap_or(0.0);
+    let samples: Vec<f64> = count.iter().map(|&k| first + k as f64).collect();
+    Ok(channel(samples, 0.0, ch.t_us.clone()))
+}
+
+/// The recorded times (µs) of a pulse event channel, or a typed error naming
+/// the function `name` it was passed to.
+fn pulse_times<'a>(name: &str, ch: &'a ChannelValue) -> Result<&'a [i64], MathEvalError> {
+    match ch.spacing() {
+        Spacing::Recorded(t_us) => Ok(t_us),
+        _ => Err(err(
+            MathEvalErrorKind::Runtime,
+            format!("{name} takes a pulse event channel (samples at recorded times), and {} is not one", describe_channel(ch)),
+        )),
+    }
 }
