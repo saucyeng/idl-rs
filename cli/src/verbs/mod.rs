@@ -35,6 +35,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use clap::builder::ValueParser;
 use clap::{Arg as ClapArg, ArgAction, ArgMatches, Command as ClapCommand};
 use idl_library::bikelog::parse_change;
 use serde_json::{json, Value};
@@ -82,6 +83,11 @@ pub struct Ctx {
 }
 
 impl Ctx {
+    /// The uniform flags of a command run inside the app, on its library.
+    pub fn in_library(m: &ArgMatches, root: &Path) -> Ctx {
+        Ctx { data_dir: Some(root.to_path_buf()), ..Ctx::from_matches(m) }
+    }
+
     /// Reads the uniform flags out of a parsed subcommand.
     fn from_matches(m: &ArgMatches) -> Ctx {
         let data_dir = m
@@ -118,18 +124,31 @@ impl Ctx {
 
 /// Adds one clap subcommand per noun in the table to `cmd`.
 ///
-/// The noun-less verbs are declared by `main.rs`'s derive; this only ever adds.
+/// The noun-less verbs are declared by `lib.rs`'s derive; this only ever adds.
 pub fn augment(cmd: ClapCommand) -> ClapCommand {
-    let mut cmd = cmd;
+    augment_with(cmd, |_| true, |_| clap::value_parser!(PathBuf).into())
+}
+
+/// [`augment`] over the rows `include` keeps, reading each row's path values
+/// with the parser `paths` gives for it.
+pub fn augment_with(
+    mut cmd: ClapCommand,
+    include: impl Fn(&CommandRow) -> bool,
+    paths: impl Fn(&CommandRow) -> ValueParser,
+) -> ClapCommand {
     for noun in nouns_in_use() {
         let mut group = ClapCommand::new(noun)
             .about(noun_about(noun))
             .subcommand_required(true)
             .arg_required_else_help(true);
         for row in rows_for(noun) {
-            group = group.subcommand(clap_for(row));
+            if include(row) {
+                group = group.subcommand(clap_for(row, paths(row)));
+            }
         }
-        cmd = cmd.subcommand(group);
+        if group.has_subcommands() {
+            cmd = cmd.subcommand(group);
+        }
     }
     cmd
 }
@@ -151,28 +170,28 @@ fn noun_about(noun: &str) -> &'static str {
 
 /// Builds one row's clap subcommand: its positionals, its own flags, then the
 /// uniform ones.
-fn clap_for(row: &CommandRow) -> ClapCommand {
+fn clap_for(row: &CommandRow, paths: ValueParser) -> ClapCommand {
     let mut cmd = ClapCommand::new(row.verb).about(row.help);
     for arg in row.args {
-        cmd = cmd.arg(clap_arg(arg));
+        cmd = cmd.arg(clap_arg(arg, &paths));
     }
     for flag in row.all_flags() {
-        cmd = cmd.arg(clap_flag(&flag));
+        cmd = cmd.arg(clap_flag(&flag, &paths));
     }
     cmd
 }
 
 /// One positional argument.
-fn clap_arg(arg: &Arg) -> ClapArg {
+fn clap_arg(arg: &Arg, paths: &ValueParser) -> ClapArg {
     let mut a = ClapArg::new(arg.name).help(arg.help).required(arg.required);
     if arg.repeatable {
         a = a.num_args(0..).action(ArgAction::Append);
     }
-    typed(a, arg.kind, arg.choices)
+    typed(a, arg.kind, arg.choices, paths)
 }
 
 /// One long flag: a switch, or a value of the row's declared kind.
-fn clap_flag(flag: &Flag) -> ClapArg {
+fn clap_flag(flag: &Flag, paths: &ValueParser) -> ClapArg {
     let mut a = ClapArg::new(flag.long).long(flag.long).help(flag.help);
     match flag.kind {
         None => a = a.action(ArgAction::SetTrue),
@@ -183,7 +202,7 @@ fn clap_flag(flag: &Flag) -> ClapArg {
             if let Some(default) = flag.default {
                 a = a.default_value(default);
             }
-            a = typed(a, kind, flag.choices);
+            a = typed(a, kind, flag.choices, paths);
         }
     }
     a
@@ -191,9 +210,9 @@ fn clap_flag(flag: &Flag) -> ClapArg {
 
 /// Attaches the value parser for a [`ValueKind`], so clap rejects a bad
 /// value with its own usage error rather than the command doing it later.
-fn typed(a: ClapArg, kind: ValueKind, choices: &'static [&'static str]) -> ClapArg {
+fn typed(a: ClapArg, kind: ValueKind, choices: &'static [&'static str], paths: &ValueParser) -> ClapArg {
     match kind {
-        ValueKind::Path => a.value_parser(clap::value_parser!(PathBuf)),
+        ValueKind::Path => a.value_parser(paths.clone()),
         ValueKind::Integer => a.value_parser(clap::value_parser!(i64)).allow_negative_numbers(true),
         ValueKind::Choice => a.value_parser(clap::builder::PossibleValuesParser::new(choices)),
         ValueKind::Text => a.value_parser(clap::value_parser!(String)).allow_negative_numbers(true),
@@ -202,7 +221,7 @@ fn typed(a: ClapArg, kind: ValueKind, choices: &'static [&'static str]) -> ClapA
 
 /// Runs one `(noun, verb)` pair, having been handed the verb's own matches.
 ///
-/// Returns `None` when `noun` names no table group, which is how `main.rs`
+/// Returns `None` when `noun` names no table group, which is how `lib.rs`
 /// tells a generated subcommand apart from one of its own.
 pub fn dispatch(noun: &str, matches: &ArgMatches) -> Option<ExitCode> {
     if !nouns_in_use().contains(&noun) {
@@ -211,48 +230,54 @@ pub fn dispatch(noun: &str, matches: &ArgMatches) -> Option<ExitCode> {
     let (verb, m) = matches.subcommand()?;
     let row = find(noun, verb)?;
     let ctx = Ctx::from_matches(m);
+    if noun == "library" {
+        // These print as they go.
+        return Some(store::library(row, &ctx, m));
+    }
+    Some(emit(row, &ctx, run(row, &ctx, m)))
+}
 
-    let result = match (noun, verb) {
-        ("session", "list") => session::list(&ctx, m),
-        ("session", "show") => session::show(&ctx, m),
-        ("session", "laps") => session::laps(&ctx, m),
-        ("session", "set-start") => session::set_start(&ctx, m),
-        ("session", "set-meta") => session::set_meta(&ctx, m),
-        ("session", "import") => session::import(&ctx, m),
-        ("session", "synth") => session::synth(&ctx, m),
-        ("session", "calibrate") => session::calibrate(&ctx, m),
-        ("workbook", "new") => workbook::new(&ctx, m),
-        ("workbook", "check") => workbook::check(&ctx, m),
-        ("workbook", "cells") => workbook::cells(&ctx, m),
-        ("workbook", "eval") => workbook::eval(&ctx, m),
-        ("workbook", "data") => workbook::data(&ctx, m),
-        ("workbook", "export") => workbook::export(&ctx, m),
-        ("track", "list") => catalog::track_list(&ctx, m),
-        ("track", "detect") => catalog::track_detect(&ctx, m),
-        ("bike", "list") => bike::list(&ctx, m),
-        ("bike", "show") => bike::show(&ctx, m),
-        ("bike", "note") => bike::note(&ctx, m),
-        ("bike", "copy") => bike::copy(&ctx, m),
-        ("bike", "calibrate") => bike::calibrate(&ctx, m),
-        ("bike", "set") => bike::set(&ctx, m),
-        ("bike", "predict") => prediction::predict(&ctx, m),
-        ("bike", "check") => prediction::check(&ctx, m),
-        ("sim", "sag") => sim::sag(&ctx, m),
-        ("sim", "kinematics") => sim::kinematics(&ctx, m),
-        ("sim", "run") => sim::run(&ctx, m),
-        ("session", "set-bikes") => session::set_bikes(&ctx, m),
-        ("session", "estimate-physics") => session::estimate_physics(&ctx, m),
-        ("catalog", "verify") => catalog::verify(&ctx, m),
-        ("catalog", "rebuild") => catalog::rebuild(&ctx, m),
-        ("library", _) => return Some(store::library(row, &ctx, m)),
-        ("docs", _) => store::docs(row, &ctx, m),
-        _ => Err(CliError::new(
+/// Does what `row` names and returns its result unprinted. Not for `library`
+/// rows, which print as they go.
+pub fn run(row: &CommandRow, ctx: &Ctx, m: &ArgMatches) -> Result<VerbOutput, CliError> {
+    match (row.noun, row.verb) {
+        ("session", "list") => session::list(ctx, m),
+        ("session", "show") => session::show(ctx, m),
+        ("session", "laps") => session::laps(ctx, m),
+        ("session", "set-start") => session::set_start(ctx, m),
+        ("session", "set-meta") => session::set_meta(ctx, m),
+        ("session", "import") => session::import(ctx, m),
+        ("session", "synth") => session::synth(ctx, m),
+        ("session", "calibrate") => session::calibrate(ctx, m),
+        ("workbook", "new") => workbook::new(ctx, m),
+        ("workbook", "check") => workbook::check(ctx, m),
+        ("workbook", "cells") => workbook::cells(ctx, m),
+        ("workbook", "eval") => workbook::eval(ctx, m),
+        ("workbook", "data") => workbook::data(ctx, m),
+        ("workbook", "export") => workbook::export(ctx, m),
+        ("track", "list") => catalog::track_list(ctx, m),
+        ("track", "detect") => catalog::track_detect(ctx, m),
+        ("bike", "list") => bike::list(ctx, m),
+        ("bike", "show") => bike::show(ctx, m),
+        ("bike", "note") => bike::note(ctx, m),
+        ("bike", "copy") => bike::copy(ctx, m),
+        ("bike", "calibrate") => bike::calibrate(ctx, m),
+        ("bike", "set") => bike::set(ctx, m),
+        ("bike", "predict") => prediction::predict(ctx, m),
+        ("bike", "check") => prediction::check(ctx, m),
+        ("sim", "sag") => sim::sag(ctx, m),
+        ("sim", "kinematics") => sim::kinematics(ctx, m),
+        ("sim", "run") => sim::run(ctx, m),
+        ("session", "set-bikes") => session::set_bikes(ctx, m),
+        ("session", "estimate-physics") => session::estimate_physics(ctx, m),
+        ("catalog", "verify") => catalog::verify(ctx, m),
+        ("catalog", "rebuild") => catalog::rebuild(ctx, m),
+        ("docs", _) => store::docs(row, ctx, m),
+        (noun, verb) => Err(CliError::new(
             ErrorKind::Internal,
             format!("`{noun} {verb}` is in the command table but has no implementation"),
         )),
-    };
-
-    Some(emit(row, &ctx, result))
+    }
 }
 
 /// Prints one verb's result and returns its exit code.
@@ -287,7 +312,7 @@ pub fn emit(row: &CommandRow, ctx: &Ctx, result: Result<VerbOutput, CliError>) -
 }
 
 /// The success envelope: `schema_version`, the command, and its `data`.
-fn success_envelope(row: &CommandRow, data: &Value) -> Value {
+pub fn success_envelope(row: &CommandRow, data: &Value) -> Value {
     json!({
         "schema_version": JSON_SCHEMA_VERSION,
         "ok": true,
@@ -298,7 +323,7 @@ fn success_envelope(row: &CommandRow, data: &Value) -> Value {
 }
 
 /// The error envelope: the same header, a typed `error`, no `data`.
-fn error_envelope(row: &CommandRow, error: CliError) -> Value {
+pub fn error_envelope(row: &CommandRow, error: CliError) -> Value {
     json!({
         "schema_version": JSON_SCHEMA_VERSION,
         "ok": false,
@@ -309,7 +334,7 @@ fn error_envelope(row: &CommandRow, error: CliError) -> Value {
 }
 
 /// Pretty-print. Serializing an envelope of plain data cannot fail.
-fn pretty(value: &Value) -> String {
+pub fn pretty(value: &Value) -> String {
     serde_json::to_string_pretty(value).expect("envelope serialize")
 }
 
