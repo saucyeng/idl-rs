@@ -64,7 +64,7 @@ def test_rides(kind, count):
                         "clipped": [~p["mask"].numpy() for p in pods], "q": s["q"].numpy()})
             continue
         if not kind.startswith("replay"):
-            q = rides.invent_latents(rng, w0, f0, b.up.numpy(), b.fwd.numpy(), [0.0, 0.8][k % 2])
+            q = rides.invent_latents(rng, w0, f0, b, [0.0, 0.8][k % 2])
         errors = rides.Errors() if kind in ("errors", "replay+") else rides.IDEAL
         out.append(rides.simulate(b, w0, f0, q, rng, errors))
     return out
@@ -119,8 +119,11 @@ def solve_air():
         return
     b, d, half = bike(), load(SESSION), SECONDS * 200
     ev = air_events(d)
-    med, done = np.full((len(ev), 2), np.nan), None
+    part = path + ".part.npy"  # an hour's work: kept as it goes
+    med, done = np.load(part) if os.path.exists(part) else np.full((len(ev), 2), np.nan), None
     for k, (a, z) in enumerate(ev):
+        if np.isfinite(med[k]).all():
+            continue
         if done is None or z > done[0].stop - 800:  # one window serves neighbouring events
             s = slice(max(0, a - half // 2), a - half // 2 + 2 * half)
             obj = window_objective(d, s, b, REAL, dev="cpu", air=False)
@@ -128,8 +131,10 @@ def solve_air():
             with torch.no_grad():
                 done = s, obj.latents(v)[0].numpy()[:, [0, 4]]
         med[k] = np.median(done[1][a - done[0].start:z - done[0].start], 0)
+        np.save(part, med)
         print(f"air {k + 1}/{len(ev)} at {a / 400:.0f} s: {np.round(1e3 * med[k])} mm", flush=True)
     np.savez(path, events=np.array(ev), travel=med)
+    os.remove(part)
 
 
 def bands(err):

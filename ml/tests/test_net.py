@@ -9,7 +9,7 @@ from idlml.bike.model import D, NL, S, Bike  # noqa: E402
 from net import features, model, rides  # noqa: E402
 from test_gn import CAL  # noqa: E402
 
-EXACT = rides.Errors(0, 0, 0, 0, 0, (0.0, 0.0), (0.0, 0.0), 0, 0, 0, 0, 0)
+EXACT = rides.Errors(0, 0, 0, 0, 0, 0, (0.0, 0.0), (0.0, 0.0), 0, 0, 0, 0, 0)
 
 
 def riding(n=4096, seed=0):

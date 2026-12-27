@@ -60,7 +60,7 @@ def _make(seed):
     w0 = np.asarray(s["w"][i:i + SEGMENT], float) * rng.uniform(0.7, 1.4)
     f0 = np.asarray(s["f"][i:i + SEGMENT], float)
     load_share = 0.0 if rng.random() > s["load"] else rng.uniform(0.3, 1.0)
-    q = rides.invent_latents(rng, w0, f0, b.up.numpy(), b.fwd.numpy(), load_share)
+    q = rides.invent_latents(rng, w0, f0, b, load_share)
     r = rides.simulate(b, w0, f0, q, rng)
     x = features.compute(s["geo"], r["gyro"], r["accel"], r["clipped"])
     y = r["q"][::2, [0, 4]].astype(np.float32)

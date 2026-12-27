@@ -30,14 +30,15 @@ NET_RATE = 200.0  # Hz; travel above ~60 Hz is under 0.2 mm
 SLOW_HZ, FAST_HZ = 0.3, 1.5  # Hz, below which the two double-integral channels fade out: the first reaches
 # slower travel, the second is hardly touched by calibration error
 ANGLE_S = 8.0
-EVIDENCE_BANDS = ((2.0, 7.0), (7.0, 14.0))  # Hz; above, bending and wheel shake drown the lever term
+EVIDENCE_BANDS = ((1.5, 4.0), (4.0, 8.0), (8.0, 14.0))  # Hz. Anything springy that follows load reads as extra travel,
+# growing with frequency squared; travel itself reads the same in every band, so the bands tell them apart
 EVIDENCE_S = (0.3, 1.0)  # s, how long the evidence is averaged: short and long
 
 _XYZ, _FORK, _REAR = "xyz", ("axis", "fore", "lat"), ("path", "normal", "lat")
 NAMES = ([f"frame_gyro_{a}" for a in _XYZ] + [f"frame_accel_{a}" for a in _XYZ]
          + [f"fork_gyro_{a}" for a in _FORK] + [f"fork_accel_{a}" for a in _FORK] + [f"fork_lever_{a}" for a in _FORK] + ["fork_angle"]
          + [f"rear_gyro_{a}" for a in _REAR] + [f"rear_accel_{a}" for a in _REAR] + [f"rear_lever_{a}" for a in _REAR] + ["rear_angle"]
-         + [f"{p}_{k}_{b}_{h}" for p in ("fork", "rear") for b in ("low", "high") for h in ("short", "long") for k in ("evidence", "weight")]
+         + [f"{p}_{k}_{b}_{h}" for p in ("fork", "rear") for b in ("low", "mid", "high") for h in ("short", "long") for k in ("evidence", "weight")]
          + ["fork_slow", "rear_slow", "fork_fast", "rear_fast", "fork_clipped", "rear_clipped"])
 N_FEATURES = len(NAMES)
 FORK_FAST = NAMES.index("fork_fast")  # and rear_fast after it
@@ -51,6 +52,7 @@ class Joint:
     axes: np.ndarray  # [3,3] rows: the way travel moves it, then two directions across that
     hinge: np.ndarray  # unit axis it turns about against the frame
     hinge_point: np.ndarray  # m, a point on that axis; None if the turning is part of travel
+    bend_arm: float = 0.0  # m the pod moves sideways per radian it bends, at 50 mm of travel
 
 
 @dataclass
@@ -76,7 +78,8 @@ def geometry(bike):
     path = unit(num(p[2] - p[1]))
     fore = unit(fwd - axis * (axis @ fwd))
     return Geometry(np.stack([fwd, left, up]),
-                    Joint(num(rf[0]), num(pf[0]), np.stack([axis, fore, np.cross(axis, fore)]), axis, steer_point),
+                    Joint(num(rf[0]), num(pf[0]), np.stack([axis, fore, np.cross(axis, fore)]), axis, steer_point,
+                          float(bike.bend_k * (bike.bend_len - 0.05))),
                     Joint(num(r[0]), num(p[0]), np.stack([path, np.cross(left, path), left]), left, None))
 
 
@@ -135,7 +138,12 @@ def _pod(j, w, alpha, f0, gyro, accel, good, rate):
         moving = np.gradient(v, 1 / rate, axis=0) + 2 * np.cross(w, v)
     lever = carried(np.broadcast_to(j.axes[0], w.shape))
     left = f_pod - f0 - carried(p) - moving
-    return (w_pod - w) @ j.axes.T, left @ j.axes.T, lever @ j.axes.T, angle
+    turn, left = (w_pod - w) @ j.axes.T, left @ j.axes.T
+    # a bending fork turns the pod as it moves it, so the gyro gives the bending's share away
+    bending = np.gradient(turn, 1 / rate, axis=0) * j.bend_arm
+    left[:, 1] += bending[:, 2]
+    left[:, 2] -= bending[:, 1]
+    return turn, left, lever @ j.axes.T, angle
 
 
 def _evidence(left, lever, w, axes, fast, good, rate):

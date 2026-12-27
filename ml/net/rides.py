@@ -34,8 +34,9 @@ WHEEL_SHAKE = ((3, 8, 1.3), (8, 20, 1.8), (20, 50, 1.9), (50, 90, 1.4))
 @dataclass
 class Errors:
     """1-sigma sizes of what the network is not told. Zeroed for ideal rides."""
-    accel_scale: float = 0.01
-    accel_misalign: float = 0.006  # rad, also stands in for the pod mount
+    accel_scale: float = 0.012
+    accel_misalign: float = 0.004  # rad
+    mount: float = 0.012  # rad per axis: two calibrations of the real pods disagree by 1.2-1.5 deg
     accel_bias: float = 0.15  # m/s^2
     gyro_bias: float = 0.002  # rad/s, left after the still recording
     clock: float = 0.0003  # s
@@ -48,7 +49,7 @@ class Errors:
     link_scale: float = 0.03
 
 
-IDEAL = Errors(0, 0, 0, 0, 0, (0.3, 0.3), (0.01, 0.01), 0, 0, 0, 0, 0)
+IDEAL = Errors(0, 0, 0, 0, 0, 0, (0.3, 0.3), (0.01, 0.01), 0, 0, 0, 0, 0)
 
 
 def _band(x, lo, hi):
@@ -108,7 +109,9 @@ def invent_travel(rng, w0, f0, up, fwd, load):
         level = rng.uniform(0.3, 1.3)
         for b in WHEEL_SHAKE:
             lo, hi, ratio = b
-            a = level * ratio * shake[b] * _noise(rng, n, lo, hi)
+            # part of the wheels' shake is the frame's own, through the damper
+            own = rng.uniform(-0.6, 0.6)
+            a = level * ratio * (shake[b] * _noise(rng, n, lo, hi) * np.sqrt(1 - own**2) + own * _band(fz, lo, hi))
             x = x - _double(a, lo)
         out.append(_softclip(x, 0.0005, top - 0.0005))
     return out
@@ -121,22 +124,45 @@ def _double(a, lo):
     return np.fft.irfft(np.fft.rfft(a) * g, len(a))
 
 
-def invent_latents(rng, w0, f0, up, fwd, load):
-    """[T, NL] latents in idlml's order."""
+def _springy(a, hz, damping):
+    """How far a mass on a spring of natural frequency `hz` lags behind when its
+    base accelerates at `a` [T] (m/s^2 -> m, or rad/s^2 -> rad)."""
+    n = 2 * len(a)
+    f = np.fft.rfftfreq(n, 1 / RATE)
+    h = -1.0 / ((2 * np.pi) ** 2 * (hz**2 - f**2 + 2j * damping * hz * f))
+    h[0] = 0.0  # the still pose is part of the calibration
+    return np.fft.irfft(np.fft.rfft(a, n) * h, n)[: len(a)]
+
+
+def invent_latents(rng, w0, f0, bike, load):
+    """[T, NL] latents in idlml's order. Bending and flex mostly follow the load,
+    because they are springs: that matters, since a part that yields in step with
+    the frame's motion looks to the pods like extra travel."""
     n = len(w0)
+    num = lambda v: v.detach().numpy().astype(float)
+    up, fwd, axis = num(bike.up), num(bike.fwd), num(bike.steer_axis)
     q = np.zeros((n, NL))
     q[:, D], q[:, S] = invent_travel(rng, w0, f0, up, fwd, load)
     q[:, PSI] = np.radians(rng.uniform(1, 9)) * _noise(rng, n, 0.05, 2.0) + np.radians(rng.uniform(0, 1.5)) * _noise(rng, n, 2.0, 10.0)
     rough = np.sqrt(np.maximum(_band((_band(f0, 8, 45) ** 2).sum(1), None, 1.0), 0)) / 15.0
-    vib = lambda lo, hi, amp: rng.uniform(0.3, 1.5) * amp * rough * _noise(rng, n, lo, hi)
-    brake = _band(np.clip(-(f0 @ fwd), 0, None), None, 3.0) / G
-    q[:, B_FA] = rng.uniform(0, 0.003) * brake + vib(12, 40, 0.0017)
-    q[:, B_LAT] = vib(12, 45, 0.0013)
-    q[:, R_ROLL], q[:, R_YAW] = vib(10, 45, 0.0014), vib(10, 45, 0.0014)
-    for i in FRAME_ROT:
-        q[:, i] = vib(8, 40, 0.0008)
-    for i in FRAME_TRANS:
-        q[:, i] = vib(8, 40, 0.00025)
+    vib = lambda lo, hi, amp: rng.uniform(0.2, 1.0) * amp * rough * _noise(rng, n, lo, hi)
+    alpha = _band(np.gradient(w0, 1 / RATE, axis=0), None, 60.0)
+    at = lambda r: f0 + np.cross(alpha, r) + np.cross(w0, np.cross(w0, r))
+    fore = fwd - axis * (axis @ fwd)
+    fore /= np.linalg.norm(fore)
+    lat = np.cross(axis, fore)
+    # each part's share of what a free mass on its spring would do, its natural frequency and damping
+    spring = lambda a, lo, hi: rng.uniform(0.2, 1.1) * _springy(a, rng.uniform(lo, hi), rng.uniform(0.1, 0.35))
+    axle, arm = at(num(bike.fork_lever)), float(bike.bend_k * bike.bend_len)
+    q[:, B_FA] = -spring(axle @ fore, 17, 32) / arm + vib(12, 40, 0.0008)
+    q[:, B_LAT] = spring(axle @ lat, 24, 45) / arm + vib(12, 45, 0.0006)
+    rear = at(num(bike.rear_lever))
+    left = np.cross(up, fwd)
+    q[:, R_ROLL], q[:, R_YAW] = (rng.choice([-1, 1]) * spring(rear @ left, 25, 45) / 0.4 + vib(10, 45, 0.0008) for _ in range(2))
+    for k, i in enumerate(FRAME_ROT):
+        q[:, i] = spring(alpha[:, k], 28, 60) + vib(8, 40, 0.0003)
+    for k, i in enumerate(FRAME_TRANS):
+        q[:, i] = spring(f0[:, k], 28, 60) + vib(8, 40, 0.0001)
     return q
 
 
@@ -162,6 +188,9 @@ def _record(rng, g, a, e, pod, rough):
     """What a sensor writes down for true readings g, a [T,3]. Returns gyro, accel, clipped."""
     n = len(g)
     mis = np.eye(3) + np.diag(rng.normal(0, e.accel_scale, 3)) + so3.skew(torch.tensor(rng.normal(0, 1, 3) * e.accel_misalign)).numpy()
+    if pod:
+        turn = so3.exp(torch.tensor(rng.normal(0, 1, 3) * e.mount)).numpy()
+        g, a = g @ turn.T, a @ turn.T
     a = a @ mis.T + rng.normal(0, e.accel_bias, 3) * (1.0 if pod else 0.3)
     g = g + rng.normal(0, e.gyro_bias, 3)
     if pod and e.clock:
