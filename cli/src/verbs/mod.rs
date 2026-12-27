@@ -256,6 +256,7 @@ pub fn run(row: &CommandRow, ctx: &Ctx, m: &ArgMatches) -> Result<VerbOutput, Cl
         ("workbook", "data") => workbook::data(ctx, m),
         ("workbook", "export") => workbook::export(ctx, m),
         ("track", "list") => catalog::track_list(ctx, m),
+        ("track", "laps") => catalog::track_laps(ctx, m),
         ("track", "detect") => catalog::track_detect(ctx, m),
         ("bike", "list") => bike::list(ctx, m),
         ("bike", "show") => bike::show(ctx, m),

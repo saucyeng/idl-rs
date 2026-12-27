@@ -534,6 +534,60 @@ pub fn list_laps(data_root: &Path, session_id: &str) -> Result<Vec<LapSummary>, 
     Ok(out)
 }
 
+/// One lap of a track, with what tells it apart from the track's other laps.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct TrackLap {
+    pub session_id: String,
+    /// The ride's start, Unix epoch milliseconds; 0 = unknown.
+    pub timestamp_utc_ms: i64,
+    pub rider: String,
+    pub bike: String,
+    /// 1-based within its ride.
+    pub lap_number: i32,
+    /// Milliseconds.
+    pub lap_time_ms: i64,
+    pub kind: idl_rs::laps::LapKind,
+    pub ignored: bool,
+}
+
+/// Every lap ridden on one track, the newest ride first and each ride's laps in order. A track nobody has
+/// ridden has none; one that isn't in the library is not-found.
+pub fn list_track_laps(data_root: &Path, track_id: &str) -> Result<Vec<TrackLap>, CatalogError> {
+    let conn = open_catalog(&data_root.join("catalog.sqlite"))?;
+    if conn.query_row("SELECT 1 FROM tracks WHERE track_id = ?1", [track_id], |_| Ok(())).is_err() {
+        return Err(not_found(format!("track {track_id} not found")));
+    }
+    let mut stmt = conn.prepare(
+        "SELECT s.session_id, s.timestamp_utc_ms, s.rider, s.bike, l.lap_number, l.lap_time_ms \
+         FROM laps l JOIN sessions s ON s.session_id = l.session_id WHERE l.track_id = ?1 \
+         ORDER BY s.timestamp_utc_ms DESC, s.session_id, l.lap_number",
+    )?;
+    let mut laps = stmt
+        .query_map([track_id], |r| {
+            Ok(TrackLap {
+                session_id: r.get(0)?,
+                timestamp_utc_ms: r.get(1)?,
+                rider: r.get(2)?,
+                bike: r.get(3)?,
+                lap_number: r.get(4)?,
+                lap_time_ms: r.get(5)?,
+                kind: Default::default(),
+                ignored: false,
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+
+    // The catalog has neither a lap's kind nor whether it is ignored.
+    for ride in laps.chunk_by_mut(|a, b| a.session_id == b.session_id) {
+        let doc = read_session_json(&data_root.join("sessions").join(&ride[0].session_id).join("session.json")).map_err(io_like)?;
+        for lap in ride {
+            lap.kind = doc.laps.iter().find(|l| i64::from(l.lap_number) == i64::from(lap.lap_number)).map(|l| l.kind).unwrap_or_default();
+            lap.ignored = doc.ignored_lap_numbers.iter().any(|n| i64::from(*n) == i64::from(lap.lap_number));
+        }
+    }
+    Ok(laps)
+}
+
 /// C3 §3.2 `rebuild_catalog()` — returns `catalog::RebuildReport`
 /// unchanged; the C3 four-field mapping and timing happen at the command
 /// boundary (`idl1-bridge`), not here.
@@ -1015,6 +1069,53 @@ mod tests {
         assert_eq!(laps[0].channel_stats[0].channel_id, "Roll (deg)");
         assert_eq!(laps[1].lap_number, 2);
         assert_eq!(laps[1].channel_stats.len(), 1);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn list_track_laps_two_rides_on_a_track_newest_first_with_kind_and_ignored() {
+        // Arrange
+        let root = temp_root();
+        let lap = |lap_number, lap_time_ms, kind| LapJson {
+            lap_number,
+            kind,
+            start_timestamp_ms: 0,
+            end_timestamp_ms: lap_time_ms,
+            raw_elapsed_ms: lap_time_ms,
+            lap_time_ms,
+            start_time_secs: 0.0,
+            end_time_secs: 1.0,
+            sectors: Vec::new(),
+            neutral_zone_visits: Vec::new(),
+        };
+        for (id, start_ms) in [("older", 1_000), ("newer", 2_000)] {
+            let mut doc = empty_session_json(id);
+            doc.laps = vec![lap(1, 90_000, idl_rs::laps::LapKind::Out), lap(2, 60_000, Default::default())];
+            doc.ignored_lap_numbers = if id == "newer" { vec![2] } else { Vec::new() };
+            write_full_session(&root, id, start_ms, &doc);
+        }
+        rebuild_catalog(&root).unwrap();
+        let conn = open_catalog(&root.join("catalog.sqlite")).unwrap();
+        conn.execute(
+            "INSERT INTO tracks (track_id, name, venue_name, created_at_ms, updated_at_ms, full_json) VALUES ('t1', 'A Line', '', 0, 0, '{}')",
+            [],
+        )
+        .unwrap();
+        conn.execute("UPDATE laps SET track_id = 't1'", []).unwrap();
+        drop(conn);
+
+        // Act
+        let laps = list_track_laps(&root, "t1").unwrap();
+        let unknown = list_track_laps(&root, "nope").unwrap_err();
+
+        // Assert
+        let seen: Vec<_> = laps.iter().map(|l| (l.session_id.as_str(), l.lap_number, l.lap_time_ms, l.kind.is_normal(), l.ignored)).collect();
+        assert_eq!(
+            seen,
+            [("newer", 1, 90_000, false, false), ("newer", 2, 60_000, true, true), ("older", 1, 90_000, false, false), ("older", 2, 60_000, true, false)]
+        );
+        assert_eq!(unknown.kind, CatalogErrorKind::NotFound);
 
         let _ = std::fs::remove_dir_all(&root);
     }

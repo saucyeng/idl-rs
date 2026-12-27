@@ -336,6 +336,21 @@ List the tracks in the library.
 
 Calls `idl_rs::track_artifact::path::list_track_files + idl_rs::track_artifact::read::read_track`; `--json` emits `TrackSummary[]`.
 
+### `idl-rs track laps <track_id>`
+
+List every lap ridden on a track, the newest ride first.
+
+| Argument | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `track_id` | text | yes | Track id, as `track list` prints it |
+
+| Flag | Value | Meaning |
+| --- | --- | --- |
+| `--data-dir` | path | Data directory root (contract C4 §1's <data>); defaults to $IDL1_DATA_DIR |
+| `--json` | switch | Emit the result as JSON on stdout (schema_version 1); errors become typed JSON on stderr |
+
+Calls `idl_library::catalog_read::list_track_laps`; `--json` emits `TrackLap[]`.
+
 ### `idl-rs track detect <id>`
 
 Re-detect track visits and laps for one session.

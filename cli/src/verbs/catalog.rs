@@ -7,7 +7,7 @@ use clap::ArgMatches;
 use serde_json::{json, Value};
 
 use idl_library::catalog::{rebuild_catalog, RebuildReport};
-use idl_library::catalog_read::TrackSummary;
+use idl_library::catalog_read::{list_track_laps, TrackSummary};
 use idl_rs::track_artifact::path::{list_track_files, tracks_dir};
 use idl_rs::track_artifact::read::read_track;
 use idl_library::lap_index::{self, LapIndexReport};
@@ -56,6 +56,24 @@ fn list_tracks_from_files(root: &std::path::Path) -> Result<Vec<TrackSummary>, C
         .collect();
     tracks.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.track_id.cmp(&b.track_id)));
     Ok(tracks)
+}
+
+/// `track laps` — every lap of one track, across rides.
+pub fn track_laps(ctx: &Ctx, m: &ArgMatches) -> Result<VerbOutput, CliError> {
+    let laps = list_track_laps(ctx.data_dir()?, &text(m, "track_id")?)?;
+
+    let text = laps
+        .iter()
+        .map(|l| {
+            let kind = serde_json::to_value(l.kind).unwrap_or_default();
+            let mark = if l.ignored { "ignored" } else { kind.as_str().unwrap_or_default() };
+            format!("{}  lap {}  {:.3} s  {}  {}  {}", l.session_id, l.lap_number, l.lap_time_ms as f64 / 1000.0, l.bike, mark, l.timestamp_utc_ms)
+        })
+        .chain(std::iter::once(format!("({} lap(s))", laps.len())))
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    Ok(VerbOutput::new(text, json!({ "laps": laps })))
 }
 
 /// `track detect` — re-run lap indexing for one session.
