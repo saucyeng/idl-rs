@@ -38,6 +38,7 @@ pub mod sync;
 pub mod verify;
 /// Linking MP4s to sessions (video spec §3–§4, C1 §6 `videos`).
 pub mod video;
+pub mod workbook_file;
 
 /// The engine's per-thread allocation counter measures the memory-shape
 /// tests in `import`.

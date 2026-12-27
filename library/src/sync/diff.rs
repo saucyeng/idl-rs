@@ -252,9 +252,15 @@ fn item_of(action: &SyncAction) -> &SyncItem {
     }
 }
 
-fn sort_key(action: &SyncAction) -> (u8, &str, &str) {
+/// By class, except that a session's files stay together, its data before its
+/// notes: a run cut short leaves whole rides.
+fn sort_key(action: &SyncAction) -> (u8, &str, u8, &str) {
     let item = item_of(action);
-    (class_rank(item.class), item.key.as_str(), item.session_id.as_deref().unwrap_or(""))
+    let class = class_rank(item.class);
+    match &item.session_id {
+        Some(id) => (class_rank(SyncClass::DataParquet), id, class, &item.key),
+        None => (class, "", 0, &item.key),
+    }
 }
 
 fn diff_blobs(local: &Manifest, remote: &Manifest, actions: &mut Vec<SyncAction>) {

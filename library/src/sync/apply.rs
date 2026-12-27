@@ -16,6 +16,7 @@ use crate::sync::diff::{SyncClass, SyncItem};
 use crate::sync::ids::{is_valid_id, safe_join, IdClass};
 use crate::sync::manifest::{SyncError, SyncErrorKind};
 use crate::sync::session_merge::merge_session_json;
+use crate::workbook_file::free_workbook_path;
 use idl_rs::track_artifact::model::Track;
 use idl_rs::track_artifact::read::parse_track;
 use idl_rs::track_artifact::write::{write_track, TrackWriteError};
@@ -49,9 +50,8 @@ pub struct InstallContext {
     /// merge's LWW tiebreak (see `session_merge`'s doc comment).
     pub peer_session_json_updated_at_ms: Option<i64>,
     /// `SyncClass::Workbook`: the peer manifest's `file_name` for this
-    /// `workbook_id` — the name a brand-new local file is written under,
-    /// and what the local file is renamed to when it differs from the
-    /// local file's own current name (C4 §6: "id wins").
+    /// `workbook_id`, which the local file is renamed to (C4 §6: "id wins").
+    /// `None` keeps the local file's name.
     pub peer_workbook_file_name: Option<String>,
 }
 
@@ -333,15 +333,7 @@ fn install_workbook(data_root: &Path, item: &SyncItem, bytes: &[u8], peer_name: 
             // First-ever sync of this workbook — nothing to merge against,
             // unless a local copy is created at this exact path by a race
             // (see this function's doc comment), which `rederive` handles.
-            let file_name = ctx
-                .peer_workbook_file_name
-                .as_deref()
-                .ok_or_else(|| malformed("workbook: install called with no peer_workbook_file_name in InstallContext"))?;
-            // `file_name` is free-text (the workbook's display name, not an id
-            // shape), so it is not checked against `is_valid_id` — the
-            // post-join guard is this path's only defence, and it is
-            // sufficient regardless of `file_name`'s content.
-            let target = joined_or_err(data_root, &["workbooks", &format!("{file_name}.idl1wb")])?;
+            let target = free_workbook_path(data_root, &peer_doc.name);
 
             let outcome = std::cell::Cell::new(InstallOutcome::Installed);
             let last_written = std::cell::RefCell::new(bytes.to_vec());
@@ -368,7 +360,11 @@ fn install_workbook(data_root: &Path, item: &SyncItem, bytes: &[u8], peer_name: 
             let target_file_name = ctx.peer_workbook_file_name.clone().unwrap_or(local_file_name.clone());
             // See the first-sync branch above: `target_file_name` is
             // free-text, so the post-join guard is the defence here too.
-            let target_path = joined_or_err(data_root, &["workbooks", &format!("{target_file_name}.idl1wb")])?;
+            let mut target_path = joined_or_err(data_root, &["workbooks", &format!("{target_file_name}.idl1wb")])?;
+            if target_path != local_path && target_path.exists() {
+                // Another workbook has that file here.
+                target_path = local_path.clone();
+            }
 
             let based_on_hash = if target_path == local_path { Some(sha256_hex(&local_bytes)) } else { None };
 
