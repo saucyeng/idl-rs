@@ -298,7 +298,7 @@ fn measure(data_root: &Path, session_id: &str, doc: &SessionJson, laps: &[RideLa
     let values = laps
         .iter()
         .map(|l| {
-            let v = evaluate_scalar(metric, &handle, &window_lap_context(Some(doc), l.bounds)).map_err(|e| err(PredictionErrorKind::Metric, format!("{metric} over {session_id}{}: {}", l.lap.map_or(String::new(), |n| format!(" lap {n}")), e.message)))?;
+            let v = evaluate_scalar(metric, &handle, &window_lap_context(data_root, Some(doc), l.bounds)).map_err(|e| err(PredictionErrorKind::Metric, format!("{metric} over {session_id}{}: {}", l.lap.map_or(String::new(), |n| format!(" lap {n}")), e.message)))?;
             Ok(LapValue { session_id: session_id.to_string(), lap: l.lap, value: Some(v).filter(|v| v.is_finite()) })
         })
         .collect::<Result<Vec<_>, PredictionError>>()?;

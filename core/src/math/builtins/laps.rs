@@ -3,7 +3,8 @@
 
 use std::sync::Arc;
 
-use crate::math::eval::{channel, channel_shared, err, lap_shaped, main_lap_window, mean_across_overlays, require_ref_channel, require_scalar, resolve_time_base, type_name, ChannelLookup, MathOverlay};
+use crate::gps::GpsFix;
+use crate::math::eval::{channel, channel_shared, combine_t_us, err, lap_shaped, main_lap_window, mean_across_overlays, require_ref_channel, require_same_shape, require_scalar, resolve_time_base, type_name, ChannelLookup, MathOverlay};
 use crate::math::registry::Ctx;
 use crate::math::value::{ChannelValue, Value, ValueAxis};
 use crate::math::{MathEvalError, MathEvalErrorKind};
@@ -197,6 +198,24 @@ fn lap_delta(ctx: &Ctx, x: &Value, variance: VarianceFn) -> Result<Value, MathEv
         t_us: main_t_us,
         axis: ValueAxis::Time,
     }))
+}
+
+/// `track_position("name", lat, lon, travelled)`: metres along that track's
+/// reference line at each fix ([`crate::laps::position_along`]).
+pub(super) fn track_position(ctx: &Ctx, track: String, lat: ChannelValue, lon: ChannelValue, travelled: ChannelValue) -> Result<Value, MathEvalError> {
+    let name = ctx.name();
+    let mut t_us = lat.t_us.clone();
+    for other in [&lon, &travelled] {
+        require_same_shape(name, &lat, other)?;
+        t_us = combine_t_us(name, &t_us, &other.t_us)?;
+    }
+    let tracks = ctx.lap().tracks.as_ref().ok_or_else(|| {
+        err(MathEvalErrorKind::Runtime, format!("{name}: no track library to find \"{track}\" in; call it in a math cell, on a ride in the library"))
+    })?;
+    let line = tracks.reference_line(&track)?;
+    let fixes: Vec<GpsFix> =
+        lat.samples.iter().zip(lon.samples.iter()).map(|(&lat, &lon)| GpsFix { timestamp_ms: 0, lat, lon }).collect();
+    Ok(channel(crate::laps::position_along(&fixes, &travelled.samples, &line), lat.sample_rate_hz, t_us))
 }
 
 /// `lap_delta_time([ch])`: main minus overlay at equal elapsed time, in the

@@ -10,6 +10,8 @@ use crate::config::VersionedConfig;
 use crate::gps::GpsFix;
 use crate::laps::detect_laps;
 use crate::laps::model::{Gate, Lap, LapTiming, NeutralZone, SectorGate};
+use crate::math::eval::TrackLines;
+use crate::math::{MathEvalError, MathEvalErrorKind};
 use crate::session::handle::SessionHandle;
 use crate::tracks::{detect_visits, TrackRef, VisitParams};
 
@@ -58,6 +60,22 @@ impl Track {
             .enumerate()
             .map(|(i, lap)| Lap { lap_number: (i + 1) as u32, ..lap })
             .collect()
+    }
+}
+
+impl TrackLines for Vec<Track> {
+    fn reference_line(&self, name: &str) -> Result<Vec<GpsFix>, MathEvalError> {
+        let mut named = self.iter().filter(|t| t.name == name);
+        let problem = match (named.next(), named.next()) {
+            (Some(track), None) => return Ok(track.reference_polyline.clone()),
+            (Some(_), Some(_)) => format!("more than one track is named \"{name}\"; rename one"),
+            (None, _) => {
+                let mut names: Vec<&str> = self.iter().map(|t| t.name.as_str()).collect();
+                names.sort_unstable();
+                format!("no track named \"{name}\"; the tracks are: {}", names.join(", "))
+            }
+        };
+        Err(MathEvalError::new(MathEvalErrorKind::Runtime, problem))
     }
 }
 
@@ -295,6 +313,33 @@ impl From<&Track> for TrackArtifact {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reference_line_a_name_no_track_or_two_tracks_have_is_an_error_that_says_which() {
+        // Arrange
+        let track = |name: &str, lat: f64| Track {
+            id: format!("{name}{lat}"),
+            name: name.into(),
+            venue: String::new(),
+            timing: None,
+            sector_gates: Vec::new(),
+            neutral_zones: Vec::new(),
+            reference_polyline: vec![GpsFix { timestamp_ms: 0, lat, lon: 0.0 }],
+            created_at_ms: 0,
+            updated_at_ms: 0,
+        };
+        let tracks = vec![track("Twin", 1.0), track("Flow", 2.0), track("Twin", 3.0)];
+
+        // Act
+        let flow = tracks.reference_line("Flow");
+        let twin = tracks.reference_line("Twin").unwrap_err();
+        let absent = tracks.reference_line("flow").unwrap_err();
+
+        // Assert
+        assert_eq!(flow.unwrap()[0].lat, 2.0);
+        assert!(twin.message.contains("more than one"), "{}", twin.message);
+        assert!(absent.message.ends_with("the tracks are: Flow, Twin, Twin"), "{}", absent.message);
+    }
 
     /// A spread of physical decimal-degree values chosen to catch a regression
     /// from `/ 1e7` to `* 1e-7` on the `.idl0t` wire boundary

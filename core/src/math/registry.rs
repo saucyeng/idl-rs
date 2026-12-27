@@ -475,8 +475,9 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
+    use crate::gps::GpsFix;
     use crate::math::catalog::math_builtin_catalog;
-    use crate::math::eval::{eval_with, require_channel, require_scalar, require_string, LapSpan, LookupChannel, MathOverlay};
+    use crate::math::eval::{eval_with, require_channel, require_scalar, require_string, LapSpan, LookupChannel, MathOverlay, TrackLines};
     use crate::math::parse::parse;
     use crate::math::value::ValueAxis;
     use crate::session::handle::SessionHandle;
@@ -498,7 +499,7 @@ mod tests {
                 // No wheel sensor on the fixture: its GPS fixes stand in as a
                 // pulse event channel, the same samples at their recorded
                 // times with no rate.
-                "WheelFront" => return self.0.lookup("GPS_SpeedKmh").map(|c| LookupChannel { sample_rate_hz: 0.0, ..c }),
+                "WheelFront" | "WheelRear" => return self.0.lookup("GPS_SpeedKmh").map(|c| LookupChannel { sample_rate_hz: 0.0, ..c }),
                 other => other,
             };
             self.0.lookup(stand_in)
@@ -533,6 +534,16 @@ mod tests {
         ExampleLookup(handle)
     }
 
+    /// Every track name is the fixture's own path.
+    #[derive(Debug)]
+    struct FixtureLine;
+
+    impl TrackLines for FixtureLine {
+        fn reference_line(&self, _name: &str) -> Result<Vec<GpsFix>, MathEvalError> {
+            Ok(crate::gps::build_gps_track(&fixture().0))
+        }
+    }
+
     /// Three equal laps of two sectors each over the fixture's span, lap 1
     /// the main lap and the whole fixture again as the overlay, so every lap
     /// builtin has something to read.
@@ -552,6 +563,7 @@ mod tests {
             main_lap_number: Some(1),
             overlay: vec![MathOverlay { lookup: Arc::new(fixture()), lap_start_ms: f64::MIN, lap_end_ms: f64::MAX, lap_start_uniform_sec: 0.0 }],
             laps,
+            tracks: Some(Arc::new(FixtureLine)),
             ..MathLapContext::empty()
         }
     }
@@ -612,6 +624,7 @@ mod tests {
             (_, "nperseg") => "128",
             (_, "noverlap") => "64",
             (_, "max_fraction") => "0.35",
+            (_, "pickups") => "12",
             _ => panic!("{name}: no test value for keyword {key}"),
         }
     }

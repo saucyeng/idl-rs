@@ -168,6 +168,17 @@ impl std::fmt::Debug for MathOverlay {
     }
 }
 
+/// The library's tracks, as `track_position` reads them: a reference line by the
+/// track's name. Asked only when a workbook names a track, so an
+/// implementation can read the track's file then.
+pub trait TrackLines: std::fmt::Debug + Send + Sync {
+    /// The reference line of the track called `name`, decimal degrees.
+    ///
+    /// # Errors
+    /// No track has that name, or more than one has.
+    fn reference_line(&self, name: &str) -> Result<Vec<crate::gps::GpsFix>, MathEvalError>;
+}
+
 /// One lap of the selected window, as the lap-shaped builtins read it (C2
 /// §3.6.1's `lap` axis). Session-relative seconds, matching
 /// [`MathLapContext::main_lap_bounds`].
@@ -261,6 +272,8 @@ pub struct MathLapContext {
     /// they read `main_lap_bounds` / `main_sectors`, the whole-session CLI
     /// shape.
     pub session_laps: Option<Vec<LapSpan>>,
+    /// The library's tracks, `None` where there is no library to read.
+    pub tracks: Option<Arc<dyn TrackLines>>,
 }
 
 impl MathLapContext {
@@ -306,6 +319,7 @@ impl MathLapContext {
             laps: Vec::new(),
             row_lap: None,
             session_laps: None,
+            tracks: None,
         }
     }
 }
@@ -3496,6 +3510,24 @@ mod tests {
         // Assert
         assert_eq!(default.len(), 4, "the 110 ms edge is dropped at the default fraction");
         assert_eq!(strict.len(), 5, "10 ms is not under 5 % of 90 ms, so it is kept");
+    }
+
+    #[test]
+    fn count_missed_pulses_a_rear_missing_every_third_pickup_reads_the_front_wheels_count_at_its_own_times() {
+        // Arrange — both wheels at 5 turns/s; the rear never sees pickups 2, 5, 8 and 11.
+        let front: Vec<i64> = (0..1200).map(|i| i * 16_667).collect();
+        let rear: Vec<i64> = front.iter().enumerate().filter(|(i, _)| i % 3 != 2).map(|(_, &t)| t).collect();
+        let count = |n: usize| (1..=n).map(|i| i as f64).collect::<Vec<_>>();
+        let lk = timed(&[("front", count(front.len()), 0.0, front.clone()), ("rear", count(rear.len()), 0.0, rear.clone())]);
+
+        // Act
+        let got = channel_samples(eval_expr("count_missed_pulses([rear], [front])", &lk).unwrap());
+        let bad = eval_expr("count_missed_pulses([rear], [front], pickups=0)", &lk).unwrap_err();
+
+        // Assert
+        let want: Vec<f64> = (0..1200).filter(|i| i % 3 != 2).map(|i| i as f64 + 1.0).collect();
+        assert_eq!(got, want);
+        assert_eq!(bad.kind, MathEvalErrorKind::Runtime);
     }
 
     // ---- per-sample t_us propagation ----

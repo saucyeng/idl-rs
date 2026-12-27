@@ -56,7 +56,7 @@ A single selected window is byte-identical to having no window concept at all:
 `laps` is the active session's lap table — `{ number, startT, endT }[]`, with
 `number` 1-based.
 
-The lap functions divide into three groups:
+The lap functions divide into four groups:
 
 - **Where am I?** `current_lap()` gives the 1-based lap number at each sample
   and `0` outside any lap; `sector_number()` gives the 0-based sector index and
@@ -81,11 +81,43 @@ The lap functions divide into three groups:
   arc-length-matched respectively — and take the mean across every overlay when
   more than one is selected. Both carry `ch`'s own units: they are a difference
   of two `[ch]` series, not a time or a distance.
+- **How far down the trail?** `track_position(track, lat, lon, travelled)` is
+  metres along a library track's own line, the same place on every run whatever
+  line was ridden. It needs no lap; see
+  [Comparing two runs of a trail](#comparing-two-runs-of-a-trail).
 
 `channel(name, { lap: n })` fixes a lookup to one lap, and
 `channel(name, { from: a, to: b })` to a stretch of session seconds; see
 [The data a chart gets](#the-data-a-chart-gets). A different session is
 reached by selecting its window, not from cell code.
+
+### Comparing two runs of a trail
+
+Plot against metres down the trail, not time, and the same corner lines up on
+every run:
+
+```
+trail_m = track_position("Mystery Meat", [GPS_Latitude], [GPS_Longitude], cumulative_trapezoid([GPS_SpeedKmh]) / 3.6)
+```
+
+Select the runs, and draw how much further behind the first the second is at
+each metre. The line climbs where the second run loses time:
+
+```js
+const [a, b] = d3.groups(channel("trail_m").filter((p) => p.v > 0), (p) => p.w).map(([, run]) => run);
+const clock = d3.scaleLinear(a.map((p) => p.v), a.map((p) => p.tr));
+return Plot.plot({
+  x: { label: "Metres down the trail" },
+  y: { label: "Seconds behind" },
+  marks: [Plot.ruleY([0]), Plot.line(b, { x: "v", y: (p) => p.tr - clock(p.v) })]
+});
+```
+
+For any other channel, put the position on its samples and use the two as a
+scatter chart's x and y: `fork_m = resample([trail_m], [front_travel])`.
+
+Two runs line up to 1 or 2 m, a few metres at worst. That separates one corner
+or rock garden from the next, not one root from another.
 
 ### The lap-relative time axis
 
