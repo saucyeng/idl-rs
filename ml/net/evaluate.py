@@ -7,8 +7,9 @@ Test rides, all on the two laps held out of training:
   ideal    training's kind of ride, sensors and geometry exact (only noise and bias)
   errors   the same with calibration, geometry and clock errors neither method is told about
   synth    `idlml.sim.synth`: another generator, never used in training
-  replay   travel the solver found on the real ride, played back through the
+  replay   what the solver found on the real ride, played back through the
            forward model, so the truth is known and shaped like real riding
+           (less the fast motion it made up while a pod was clipped)
   replay+  replay with the unknown errors of `errors`
   air      the real ride in free fall, where travel should be near 0. No truth
            beyond that, and a network taught rides that follow load has been told it.
@@ -19,6 +20,7 @@ import os
 
 import numpy as np
 import torch
+from scipy.ndimage import gaussian_filter1d
 from scipy.signal import butter, sosfiltfilt
 
 from idlml.data.cache import load
@@ -33,26 +35,32 @@ from . import features, model, rides
 from .train import HELD_OUT, SESSION, bike, frame_motion
 
 OUT = os.path.join("runs", "net")
-SECONDS = 20
-EDGE = 1.0  # s left out of the score at each end
+SEGMENT = 16384  # samples at 400 Hz: 41 s, what a network is shown
+SOLVED = slice(4192, 12192)  # the middle 20 s of it, what the solver is given (the engine solves 12 s at a time)
+SCORED = slice(4592, 11792)  # the middle 18 s, what counts
 KINDS = ("ideal", "errors", "synth", "replay", "replay+")
 EXACT = Weights()  # what the simulator's noise is
 REAL = Weights(gyro_sigma=0.05, accel_sigma=1.0, frame_accel_sigma=1.0)  # what ride_fit.py uses on real rides
 
 
-def test_rides(kind, count):
-    """`count` recordings of SECONDS s with known latents."""
+def test_rides(kind, count, zero=()):
+    """`count` recordings of SEGMENT samples with known latents. zero: latents
+    of a replay to hold at 0."""
     b = bike()
     w, f, d = frame_motion()
-    n = int(SECONDS * rides.RATE)
+    n = SEGMENT
     replay = np.load(os.path.join("runs", "real", "ride_fit_v2_air.npz"), allow_pickle=True)
+    low = sosfiltfilt(butter(2, 10.0, fs=400, output="sos"), replay["q"], axis=0)
+    seen = gaussian_filter1d((replay["mask_fork"] & replay["mask_rear"]).astype(float), 8)[:, None]
+    replayed = low + (replay["q"] - low) * seen**2
     busy = [i for i in range(int(HELD_OUT[0] * 400), int(HELD_OUT[1] * 400) - n, n // 2) if np.sqrt((w[i:i + n] ** 2).sum(1).mean()) > 0.4]
     out = []
     for k in range(count):
         rng = np.random.default_rng([20_000_000, KINDS.index(kind), k])
         if kind.startswith("replay"):
-            at = (len(replay["q"]) - n) * k // max(count - 1, 1)
-            i, q = int(round(replay["t"][at] * 400)), np.array(replay["q"][at:at + n], float)
+            at = (len(replayed) - n) * k // max(count - 1, 1)
+            i, q = int(round(replay["t"][at] * 400)), np.array(replayed[at:at + n], float)
+            q[:, list(zero)] = 0.0
         else:
             i = busy[(k * 7) % len(busy)]
         w0, f0 = np.asarray(w[i:i + n], float), np.asarray(f[i:i + n], float)
@@ -70,8 +78,9 @@ def test_rides(kind, count):
     return out
 
 
-def solve(r, b, weights):
-    """The physics solver's travel [T, 2], m, and its seconds."""
+def solve(r, b, weights, part=SOLVED):
+    """The physics solver's travel over `part` of a recording [T, 2], m, and its seconds."""
+    r = {"q": r["q"][part], **{k: [v[part] for v in r[k]] for k in ("gyro", "accel", "clipped")}}
     t = lambda x: torch.tensor(x, dtype=torch.float32)
     n = len(r["q"])
     pods = {p: {"gyro": t(r["gyro"][k]), "accel": t(r["accel"][k]), "mask": torch.tensor(~r["clipped"][k - 1])} for k, p in ((1, "fork"), (2, "rear"))}
@@ -85,9 +94,9 @@ def solve(r, b, weights):
         return obj.latents(v)[0].numpy()[:, [0, 4]], info["seconds"]
 
 
-def solve_all(count):
+def solve_all(count, kinds):
     os.makedirs(OUT, exist_ok=True)
-    for kind in KINDS:
+    for kind in kinds:
         path, b = os.path.join(OUT, f"solver_{kind}.npz"), bike()
         if os.path.exists(path):
             continue
@@ -95,7 +104,7 @@ def solve_all(count):
             p.requires_grad_(False)
         res = [solve(r, b, EXACT if kind in ("ideal", "synth", "replay") else REAL) for r in test_rides(kind, count)]
         np.savez(path, travel=np.stack([x[0] for x in res]), seconds=[x[1] for x in res])
-        print(f"{kind}: {np.mean([x[1] for x in res]):.0f} s per {SECONDS} s ride", flush=True)
+        print(f"{kind}: {np.mean([x[1] for x in res]):.0f} s per 20 s of ride", flush=True)
 
 
 def air_events(d):
@@ -117,7 +126,7 @@ def solve_air():
     path = os.path.join(OUT, "solver_air.npz")
     if os.path.exists(path):
         return
-    b, d, half = bike(), load(SESSION), SECONDS * 200
+    b, d, half = bike(), load(SESSION), 4000
     ev = air_events(d)
     part = path + ".part.npy"  # an hour's work: kept as it goes
     med, done = np.load(part) if os.path.exists(part) else np.full((len(ev), 2), np.nan), None
@@ -138,10 +147,13 @@ def solve_air():
 
 
 def bands(err):
-    """RMS error in mm of [T, 2] travel at 200 Hz: everything, below 1 Hz, above it; then of wheel speed, mm/s (below 40 Hz)."""
-    e = err[int(EDGE * 200):-int(EDGE * 200)]
-    slow = sosfiltfilt(butter(2, 1.0, fs=200, output="sos"), err, axis=0)[int(EDGE * 200):-int(EDGE * 200)]
-    speed = np.gradient(sosfiltfilt(butter(2, 40.0, fs=200, output="sos"), err, axis=0), 1 / 200, axis=0)[int(EDGE * 200):-int(EDGE * 200)]
+    """RMS error in mm of [SEGMENT / 2, 2] travel at 200 Hz over SCORED: everything, below 1 Hz, above it;
+    then of wheel speed, mm/s (below 40 Hz)."""
+    inner = slice(SOLVED.start // 2, SOLVED.stop // 2)  # filter only what every method has
+    err, cut = err[inner], slice((SCORED.start - SOLVED.start) // 2, (SCORED.stop - SOLVED.start) // 2)
+    e = err[cut]
+    slow = sosfiltfilt(butter(2, 1.0, fs=200, output="sos"), err, axis=0)[cut]
+    speed = np.gradient(sosfiltfilt(butter(2, 40.0, fs=200, output="sos"), err, axis=0), 1 / 200, axis=0)[cut]
     return 1e3 * np.sqrt(np.stack([(x**2).mean(0) for x in (e, slow, e - slow, speed)]))
 
 
@@ -177,11 +189,12 @@ def score(paths, count):
             truth = r["q"][::2, [0, 4]]
             est = {"constant": np.broadcast_to(truth.mean(0), truth.shape), "integral": integral(x)}
             if solver is not None:
-                est["solver"] = solver[k][::2]
+                est["solver"] = np.zeros_like(truth)
+                est["solver"][SOLVED.start // 2:SOLVED.stop // 2] = solver[k][::2]
             for name, net in nets.items():
                 y, sig = model.run(net, x)
                 est[name] = y
-                inside.setdefault(name, []).append((np.abs(y - truth) < sig).mean(0))
+                inside.setdefault(name, []).append((np.abs(y - truth) < sig)[SCORED.start // 2:SCORED.stop // 2].mean(0))
             for name, y in est.items():
                 rows.setdefault(name, []).append(bands(y - truth))
         for name, e in rows.items():
@@ -217,6 +230,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("what", choices=("solve", "solve-air", "score"))
     ap.add_argument("nets", nargs="*")
-    ap.add_argument("--count", type=int, default=8, help="rides of each kind")
+    ap.add_argument("--count", type=int, default=6, help="rides of each kind")
+    ap.add_argument("--kinds", nargs="*", default=KINDS, choices=KINDS, help="for solve")
     a = ap.parse_args()
-    {"solve": lambda: solve_all(a.count), "solve-air": solve_air, "score": lambda: score(a.nets, a.count)}[a.what]()
+    {"solve": lambda: solve_all(a.count, a.kinds), "solve-air": solve_air, "score": lambda: score(a.nets, a.count)}[a.what]()
