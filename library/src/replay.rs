@@ -3,8 +3,9 @@
 //! the bike's side plane by the calibration the session's bike had then, the
 //! rear travel the physics estimator solves over the stretch, and GPS speed.
 //!
-//! The estimator runs through [`estimate_physics`], so unless told to write
-//! nothing its channels are kept as the session's derived file too. A bike whose calibration has no current
+//! A stretch already solved is read back; else the estimator runs through
+//! [`estimate_physics`], so unless told to write nothing its channels are kept
+//! as the session's derived file too. A bike whose calibration has no current
 //! physics fit is fitted on the whole session first (the fit wants a minute
 //! of riding to pick its windows from); only the stretch is solved.
 
@@ -18,7 +19,8 @@ use idl_rs::store::parquet::open_session_lazy;
 use idl_rs::store::session_json::{effective_start_ms, read_session_json};
 
 use crate::bikelog::{calibration_for_session, read_bike_file};
-use crate::physics::{estimate_physics, PhysicsError, PhysicsErrorKind, PhysicsOptions, PhysicsReport};
+use crate::estimated::estimated_channel;
+use crate::physics::{estimate_physics, PhysicsError, PhysicsErrorKind, PhysicsOptions};
 
 /// Longest stretch a replay takes, s.
 pub const MAX_REPLAY_S: f64 = 120.0;
@@ -28,8 +30,8 @@ pub const MAX_REPLAY_S: f64 = 120.0;
 pub struct Replay {
     /// The inputs, time 0 at the stretch's start.
     pub excitation: Excitation,
-    /// The estimator run that gave the rear travel.
-    pub physics: PhysicsReport,
+    /// When the ride started, UTC ms.
+    pub start_ms: i64,
     /// Mean ground speed over the stretch, m/s.
     pub mean_speed_mps: f64,
     /// Share of the stretch's travel the estimator left unsolved or put
@@ -39,6 +41,21 @@ pub struct Replay {
 
 fn fail(kind: PhysicsErrorKind, message: impl Into<String>) -> PhysicsError {
     PhysicsError { kind, message: message.into() }
+}
+
+/// Session `session_id`'s rear travel, (s, m), from `from_s` to `to_s`, if
+/// its solves cover the stretch end to end.
+fn solved_travel(data_root: &Path, session_id: &str, from_s: f64, to_s: f64) -> Option<Vec<(f64, f64)>> {
+    let c = estimated_channel(data_root, session_id, "Rear travel (mm)")?;
+    let travel: Vec<(f64, f64)> = c.t_us.iter().zip(&c.values).map(|(&t, &v)| (t as f64 / 1e6, v / 1000.0)).filter(|(t, _)| (from_s..=to_s).contains(t)).collect();
+    // a stop is written as unsolved samples; a hole between samples was never tried
+    let edge_s = 0.1;
+    if travel.windows(2).any(|w| w[1].0 - w[0].0 > edge_s) {
+        return None;
+    }
+    let mut solved = travel.iter().filter(|(_, s)| s.is_finite()).map(|(t, _)| *t);
+    let (first, last) = (solved.next()?, solved.next_back()?);
+    (first <= from_s + edge_s && last >= to_s - edge_s).then_some(travel)
 }
 
 /// Session `session_id` from `from_s` to `to_s` (s from its first sample) as
@@ -61,10 +78,15 @@ pub fn replay(data_root: &Path, session_id: &str, from_s: f64, to_s: f64, cutoff
     let mount = Mount { up: cal.fit.up, forward, gyro_bias_rad_s: cal.fit.imu0_gyro_bias_rad_s };
 
     // rear travel: fit on the whole session first if the calibration has no current fit
-    phase("estimating travel");
-    let span_ms = Some(((from_s * 1000.0).floor() as i64, (to_s * 1000.0).ceil() as i64));
-    let physics = estimate_physics(data_root, session_id, &PhysicsOptions { span_ms, fit_whole_session: true, dry_run, ..PhysicsOptions::default() })?;
-    let travel: Vec<(f64, f64)> = physics.grid_us.iter().zip(&physics.rear_travel_m).map(|(&t, &s)| (t as f64 / 1e6, s)).collect();
+    let travel = match solved_travel(data_root, session_id, from_s, to_s) {
+        Some(t) => t,
+        None => {
+            phase("estimating travel");
+            let span_ms = Some(((from_s * 1000.0).floor() as i64, (to_s * 1000.0).ceil() as i64));
+            let r = estimate_physics(data_root, session_id, &PhysicsOptions { span_ms, fit_whole_session: true, dry_run, ..PhysicsOptions::default() })?;
+            r.grid_us.iter().zip(&r.rear_travel_m).map(|(&t, &s)| (t as f64 / 1e6, s)).collect()
+        }
+    };
 
     phase("reading IMU0");
     let lookup = Cropped { inner: &handle, from_us: (from_s * 1e6) as i64, to_us: (to_s * 1e6) as i64 };
@@ -76,7 +98,7 @@ pub fn replay(data_root: &Path, session_id: &str, from_s: f64, to_s: f64, cutoff
     let rec = Recording { t0_s: input.t0_s, dt_s: input.dt, accel: &accel, gyro: &gyro, travel: &travel, travel_max_m, speed: &speed };
     let (excitation, unsolved) = excitation(&rec, &mount, cutoff_hz).map_err(|e| fail(PhysicsErrorKind::Unusable, e.to_string()))?;
     let mean_speed_mps = excitation.speed_mps.iter().sum::<f64>() / excitation.speed_mps.len() as f64;
-    Ok(Replay { excitation, physics, mean_speed_mps, unsolved })
+    Ok(Replay { excitation, start_ms, mean_speed_mps, unsolved })
 }
 
 #[cfg(test)]
@@ -95,6 +117,28 @@ mod tests {
         // Assert
         assert_eq!(backwards.unwrap_err().kind, PhysicsErrorKind::Unusable);
         assert_eq!(long.unwrap_err().kind, PhysicsErrorKind::Unusable);
+    }
+
+    #[test]
+    fn solved_travel_covers_a_stretch_only_without_holes_and_to_both_ends() {
+        // Arrange: solved from 10 to 12 s and from 14 to 16 s
+        use crate::derived::{write_derived_parquet, DerivedOutput};
+        let root = std::env::temp_dir().join(format!("idl-replay-{}", uuid::Uuid::new_v4()));
+        for (at_ms, start_s) in [(1, 10), (2, 14)] {
+            let t_us: Vec<i64> = (0..=200).map(|i| start_s * 1_000_000 + i * 10_000).collect();
+            let out = DerivedOutput { channel_id: "Physics rear travel (mm)".into(), values: vec![40.0; t_us.len()], t_us, nominal_rate_hz: 100.0, unit: "mm".into() };
+            write_derived_parquet(&root, "s", "physics", &[], &serde_json::json!({ "start": start_s }), &[out], at_ms).unwrap();
+        }
+
+        // Act
+        let inside = solved_travel(&root, "s", 10.5, 11.5);
+        let past_the_end = solved_travel(&root, "s", 11.0, 13.0);
+        let across = solved_travel(&root, "s", 11.0, 15.0);
+
+        // Assert
+        assert!(inside.unwrap().iter().all(|(_, s)| (s - 0.04).abs() < 1e-12));
+        assert_eq!((past_the_end, across), (None, None));
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

@@ -9,7 +9,7 @@ use super::dynamics::{simulate, DynConfig, DynResult};
 use super::excite::{BumpTrain, Excitation};
 use super::kinematics::{anti_squat_pct, drawn_snapshot, gear_curves, snapshot_near, GearCurves, Snapshot};
 use super::path::chain_fit;
-use super::ride::{ride_pedalling, Damper, Pedalling, RearEnd, RideOut, Terrain};
+use super::ride::{changed_travel, ride_pedalling, Damper, Pedalling, RearEnd, RideOut, Terrain};
 use super::suspension::{air_spring, shock_stroke, wheel_loads_n, End, G, PSI_PA};
 use super::tyre::{Insert, Tyre};
 use super::{SimError, SimErrorKind};
@@ -41,6 +41,14 @@ pub const REAR_END_FIELDS: &[&str] = &[
     "wheels.rear.hub_kg", "wheels.rear.spokes_kg", "wheels.rear.rim_kg", "wheels.rear.axle_kg",
     "mass.bike_kg", "mass.frame_kg", "mass.rear_rotor_kg", "mass.rear_caliper_kg", "mass.cassette_kg", "mass.derailleur_kg",
     "rider.mass_kg",
+];
+
+/// The parameters a recorded ride can be re-run with ([`Model::change_recorded`]):
+/// the shock's. The rest of [`REAR_END_FIELDS`] is mass, or a tyre whose
+/// path the recording holds.
+pub const RECORDED_FIELDS: &[&str] = &[
+    "shock.psi", "shock.volume_spacers", "shock.lsc", "shock.hsc", "shock.lsr", "shock.hsr",
+    "shock.piston_area_cm2", "shock.positive_volume_cc", "shock.negative_volume_cc", "shock.spacer_cc",
 ];
 
 /// The rear wheel riding over bumps instead of following a prescribed
@@ -291,6 +299,16 @@ impl Model {
         let out = ride_pedalling(&self.bike, rear, &terrain, input.speed_mps, input.duration_s() + 0.3, RATE_HZ, pedal.as_ref())?;
         let chain = self.chain(gear, &out.excitation, progress)?;
         Ok(BumpRun { ride: out, terrain, chain })
+    }
+
+    /// A stretch recorded with the rear end `before` as it would have moved
+    /// with `after`'s shock, the wheel's path and every other load kept
+    /// ([`changed_travel`]).
+    pub fn change_recorded(&self, before: &RearEnd, after: &RearEnd, recorded: &Excitation) -> Result<Excitation, SimError> {
+        recorded.validate()?;
+        let (n, t) = (recorded.t_s.len(), &recorded.t_s);
+        let travel_m = changed_travel(&self.bike, before, after, &recorded.travel_m, (n - 1) as f64 / (t[n - 1] - t[0]))?;
+        Ok(Excitation { travel_m, ..recorded.clone() })
     }
 
     /// The chain over a recorded stretch, its travel held within this bike's.

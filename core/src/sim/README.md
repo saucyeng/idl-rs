@@ -41,7 +41,7 @@ From the command line, on a bike in the data directory (`--json` on each):
 idl-rs sim kinematics <bike>                                    # leverage, chain growth, kickback, anti-squat
 idl-rs sim sag <bike> --set shock.psi=205                       # static sag, now against the change
 idl-rs sim run <bike> --set shock.psi=205                       # over a train of bumps
-idl-rs sim run <bike> --session <id> --from-ms 0 --to-ms 5000   # the travel a ride recorded
+idl-rs sim run <bike> --session <id> --from-ms 0 --to-ms 5000   # the travel a ride recorded; --set re-runs it
 ```
 
 `model::Model` is the entry the app and the commands share. One level down:
@@ -91,8 +91,9 @@ In order of how much each matters:
    on the suspension, so "how much does the clutch stiffen the rear" is not
    answerable yet. Fixing this is D8 of the whole-bike spec.
 3. **The input is a synthetic bump train or a recorded stretch.** A recorded
-   stretch replays the travel that happened, so it can't say what another
-   setup would have done; only the bump train can. The train defines rear travel over time, not a ground shape;
+   stretch says what another shock setup would have done only as far as the
+   wheel keeps its path and the frame its other loads (`ride::changed_travel`):
+   the change in travel then needs neither the ground nor the rider. The train defines rear travel over time, not a ground shape;
    `BumpTrain::ground_height` gives the ground that alone would produce it
    (rigid tyre, level frame), which the app draws scrolling under the wheel.
 4. **The clutch is a plain one-way brake after its free play.** It holds the
@@ -155,8 +156,6 @@ on the main pivot keeps growth smooth through travel.
 ## Next steps
 
 - Clutch free play, and the measured drivetrain (spec §11).
-- Replay (`replay`, done 2026-11-21) re-solves the stretch each run; reuse the
-  session's physics derived file.
 - Tyre (`tyre`, done 2026-11-21): measure an MTB tyre and fit it. Rider (legs and arms) model.
 - Two-way coupling with a suspension model (whole-bike spec phase 1), so the
   clutch's effect on the rear and an idler's benefit can be predicted.
