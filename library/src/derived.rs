@@ -66,14 +66,12 @@ pub fn derived_input_hash(channel_id: &str, t_us: &[i64], values: &[f64]) -> [u8
 }
 
 /// The canonical config JSON bytes C1 §5 step 2 requires: recursively
-/// key-sorted, compact, no trailing newline. `serde_json::Value`'s default
-/// `Map` (this crate's `serde_json` dependency does **not** enable the
-/// `preserve_order` feature — confirmed in `core/Cargo.toml`) is
-/// `BTreeMap`-backed, so every object — nested included — is *already*
-/// serialized in ascending-key order by plain `serde_json::to_vec`; no
-/// hand-rolled recursive sort is needed.
+/// key-sorted, compact, no trailing newline. Sorted here because the order of a
+/// `serde_json` map is the build's choice: any crate in it can turn on `preserve_order`.
 pub fn canonical_config_json(config: &serde_json::Value) -> Result<Vec<u8>, DerivedStoreError> {
-    serde_json::to_vec(config)
+    let mut config = config.clone();
+    config.sort_all_objects();
+    serde_json::to_vec(&config)
         .map_err(|e| DerivedStoreError::new(DerivedStoreErrorKind::Schema, format!("config serialisation: {e}")))
 }
 

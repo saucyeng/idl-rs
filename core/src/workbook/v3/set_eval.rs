@@ -234,7 +234,12 @@ pub fn member_key(plan: &SetPlan, data_identity: &str, laps_identity: &str, engi
 pub fn laps_identity(doc: Option<&crate::store::session_json::SessionJson>) -> String {
     match doc {
         None => String::new(),
-        Some(d) => serde_json::json!({ "laps": d.laps, "lap_detector_version": d.lap_detector_version }).to_string(),
+        Some(d) => {
+            let mut laps = serde_json::json!({ "laps": d.laps, "lap_detector_version": d.lap_detector_version });
+            // The order of a map is the build's choice (`preserve_order`); this text is a key.
+            laps.sort_all_objects();
+            laps.to_string()
+        }
     }
 }
 
