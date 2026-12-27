@@ -10,7 +10,7 @@
 //! nearly flat travel modes; the problem is close to linear).
 
 use super::objective::{basis, huber2, Objective, Vars, NROW, SENSOR_ROWS};
-use super::bike::NL;
+use super::bike::{D, NL, S};
 use super::la::{exp, V3};
 use super::forces::{NFL, NFR};
 use super::nav::NNAV;
@@ -160,6 +160,19 @@ impl Layout {
             *g += d;
         }
         out
+    }
+
+    /// The most the step `dl` moves front or rear travel at any of its knots, m.
+    fn travel_step(&self, dl: &[f64]) -> f64 {
+        let mut most = 0.0f64;
+        for g in &self.groups {
+            if g.z[0] == Some(D) || g.z[0] == Some(S) {
+                // a cubic B-spline's value at a knot
+                let at_knots = g.pos.windows(3).map(|p| (dl[p[0]] + 4.0 * dl[p[1]] + dl[p[2]]).abs() / 6.0);
+                most = at_knots.fold(most, |m, x| m.max(x * g.scale));
+            }
+        }
+        most
     }
 }
 
@@ -634,6 +647,15 @@ const LM_FIRST_DAMPING: f64 = 1e-6;
 const LM_MAX_GROWTH: f64 = 8.0;
 /// The most one step moves a force parameter, log units (a factor of 1.65).
 const LM_MAX_PAR_STEP: f64 = 0.5;
+/// The most one step moves front or rear travel at any knot, m. The first step is nearly undamped;
+/// where clipped readings leave travel loose it could throw it far past the end stops, into
+/// another basin the solve never left.
+const LM_MAX_TRAVEL_STEP_M: f64 = 0.03;
+
+/// `limit` over `x`, at most 1: how far to scale a step whose largest move is `x`.
+fn step_scale(x: f64, limit: f64) -> f64 {
+    if x > limit { limit / x } else { 1.0 }
+}
 
 /// Levenberg-Marquardt over several windows that share their globals (sensor
 /// biases and, when fitting, the bike's geometry); the latents are per window.
@@ -708,14 +730,17 @@ pub fn gauss_newton_multi(objs: &[Objective], mut vs: Vec<Vars>, iters: usize, t
                 let xg = solve_globals(&s, &rhs, ng, lays[0].n_loc)?;
                 (fs.iter().map(|f| back_substitute(f, &xg)).collect(), xg)
             };
-            // a trust region on the force parameters: no step moves one by more than
-            // LM_MAX_PAR_STEP (the whole step scaled, its direction kept); from a cold start one
-            // step could throw the shock's HSC to 800x and the fit into another basin
+            // a trust region on the force parameters and on travel: no step moves one by more than
+            // LM_MAX_PAR_STEP or LM_MAX_TRAVEL_STEP_M (the whole step scaled, its direction kept);
+            // from a cold start one step could throw the shock's HSC to 800x and the fit into
+            // another basin
             let (mut xls, mut xg) = (xls, xg);
             let fg0 = objs[0].force_glob0();
             // the log-scale factors only: an additive parameter (kg, rad) has its own units
             let big = xg.iter().enumerate().skip(fg0).filter(|(i, _)| !super::forces::additive(i - fg0)).fold(0.0f64, |m, (_, x)| m.max(x.abs()));
-            let alpha = if objs[0].forces.is_some() && big > LM_MAX_PAR_STEP { LM_MAX_PAR_STEP / big } else { 1.0 };
+            let par = if objs[0].forces.is_some() { step_scale(big, LM_MAX_PAR_STEP) } else { 1.0 };
+            let travel_m = lays.iter().zip(&xls).map(|(lay, xl)| lay.travel_step(xl)).fold(0.0, f64::max);
+            let alpha = par.min(step_scale(travel_m, LM_MAX_TRAVEL_STEP_M));
             if alpha < 1.0 {
                 xls.iter_mut().flatten().for_each(|x| *x *= alpha);
                 xg.iter_mut().for_each(|x| *x *= alpha);
@@ -998,7 +1023,6 @@ pub fn force_latents(obj: &Objective, v: &Vars) -> Vec<[f64; NFL]> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::estimate::physics::bike::{D, S};
     use crate::estimate::physics::fixture;
     use crate::estimate::physics::objective::{Spec, Weights, Window};
 
@@ -1006,9 +1030,8 @@ mod tests {
         serde_json::from_value(j.clone()).unwrap()
     }
 
-    #[test]
-    fn solve_of_a_real_window_matches_the_pytorch_solver() {
-        // Arrange: 2 s of the Beacon ride with a jump, as the PyTorch solver saw it
+    /// 2 s of the Beacon ride with a jump, as the PyTorch solver saw it, and that solver's file.
+    fn golden(w: Weights) -> (Objective, serde_json::Value) {
         let doc: serde_json::Value = serde_json::from_str(include_str!("../../../tests/fixtures/physics_window.json")).unwrap();
         let bike = fixture::bike(&doc["bike"]);
         let win = Window {
@@ -1033,20 +1056,42 @@ mod tests {
                 centre[3 * i + a] = c.as_f64().unwrap_or_else(|| c[a].as_f64().unwrap());
             }
         }
-        // the PyTorch solver's problem: plain least squares, no fork torsion (both this port's additions)
-        let w = Weights { huber: 0.0, fork_twist_sigma: 1e-9, ..Weights::default() };
-        let obj = Objective::new(bike, win, Spec::standard(n, 1.0 / 400.0), w, centre);
+        (Objective::new(bike, win, Spec::standard(n, 1.0 / 400.0), w, centre), doc)
+    }
+
+    #[test]
+    fn gauss_newton_first_step_with_clipped_readings_moves_travel_no_further_than_the_limit() {
+        // Arrange: the fork and rear pods clipped for 0.5 s, so travel is loose there
+        let (mut obj, _) = golden(Weights::default());
+        obj.win.mask_fork[300..500].fill(false);
+        obj.win.mask_rear[300..500].fill(false);
+        let start = obj.initial_vars();
+        let before = latents(&obj, &start);
 
         // Act
-        let (v, info) = gauss_newton(&obj, obj.initial_vars(), 30, 1.0).unwrap();
+        let (v, _) = gauss_newton(&obj, start, 1, 1.0).unwrap();
+
+        // Assert: past the limit only by the spline between its knots
+        let moved = latents(&obj, &v).iter().zip(&before).flat_map(|(a, b)| [(a[D] - b[D]).abs(), (a[S] - b[S]).abs()]).fold(0.0, f64::max);
+        assert!(moved > 0.5 * LM_MAX_TRAVEL_STEP_M && moved < 1.1 * LM_MAX_TRAVEL_STEP_M, "travel moved {:.1} mm", moved * 1e3);
+    }
+
+    #[test]
+    fn solve_of_a_real_window_matches_the_pytorch_solver() {
+        // Arrange: the PyTorch solver's problem: plain least squares, no fork torsion (both this port's additions)
+        let (obj, doc) = golden(Weights { huber: 0.0, fork_twist_sigma: 1e-9, ..Weights::default() });
+        let n = obj.spec.n;
+
+        // Act: to the minimum itself; at the usual tolerance (1.0) slow travel stops up to 0.8 mm short
+        let (v, info) = gauss_newton(&obj, obj.initial_vars(), 30, 1e-4).unwrap();
         let q = latents(&obj, &v);
 
         // Assert: the same minimum (PyTorch runs the physics in float32, so not bit-equal)
         let want: Vec<Vec<f64>> = serde_json::from_value(doc["solution"]["q"].clone()).unwrap();
         let want_loss = doc["solution"]["loss"].as_f64().unwrap();
         let rms = |lat: usize| (q.iter().zip(&want).map(|(a, b)| (a[lat] - b[lat]).powi(2)).sum::<f64>() / n as f64).sqrt();
-        assert!(rms(D) < 5e-4, "front travel differs by {:.2} mm rms", rms(D) * 1e3);
-        assert!(rms(S) < 5e-4, "rear travel differs by {:.2} mm rms", rms(S) * 1e3);
+        assert!(rms(D) < 2e-4, "front travel differs by {:.2} mm rms", rms(D) * 1e3);
+        assert!(rms(S) < 2e-4, "rear travel differs by {:.2} mm rms", rms(S) * 1e3);
         let loss = *info.loss.last().unwrap();
         eprintln!("rust: loss {loss:.2} in {} iterations ({:.2} s); pytorch {want_loss:.2}; travel rms difference front {:.3} mm, rear {:.3} mm",
                   info.iterations, info.seconds.iter().sum::<f64>(), rms(D) * 1e3, rms(S) * 1e3);

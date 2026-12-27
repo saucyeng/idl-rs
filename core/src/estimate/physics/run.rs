@@ -18,7 +18,7 @@ use super::solve::{gauss_newton, gauss_newton_multi, latents, warm_start, SolveE
 /// Version of the estimator's output. Bump when the same inputs give
 /// different channels (a model or solver change); stored in the output file
 /// so an older file can be shown as stale.
-pub const PHYSICS_ESTIMATOR_VERSION: u32 = 4; // 2: IMUs low-passed at 0.4 x the grid rate; 3: Huber (k 3) on the sensor rows; 4: fork torsional vibration
+pub const PHYSICS_ESTIMATOR_VERSION: u32 = 6; // 2: IMUs low-passed at 0.4 x the grid rate; 3: Huber (k 3) on the sensor rows; 4: fork torsional vibration; 6: travel moves at most 30 mm per solver step, up to 60 steps
 
 /// How a run is set up.
 #[derive(Clone, Debug)]
@@ -33,9 +33,6 @@ pub struct Config {
     pub fit_air_windows: usize,
     /// Bike-fit windows chosen for frame rotation (the lever-arm terms).
     pub fit_busy_windows: usize,
-    /// Gauss-Newton iteration cap for each side's bike fit (the shared geometry takes longer
-    /// than a window solve).
-    pub fit_iters: usize,
     /// Gauss-Newton iteration cap, per solve.
     pub iters: usize,
     /// Stop when an iteration gains less loss than this.
@@ -75,8 +72,7 @@ impl Default for Config {
             fit_window_s: 15.0, // 30 s windows held ~170 MB of normal matrix each
             fit_air_windows: 2,
             fit_busy_windows: 2,
-            fit_iters: 60,
-            iters: 20,
+            iters: 60, // at 20, a window whose first step is scaled far down could stop short
             tol: 1.0,
             air_anchor: true,
             nav: false,
@@ -134,7 +130,7 @@ pub fn fit_bike(r: &Ride, bike: &Bike<f64>, bias_centre: [f64; NG], cfg: &Config
             .map(|&(a, b)| Objective { threads: inner, ..Objective::fitting(start.clone(), window(r, a, b, cfg.air_anchor), Spec::standard(b - a, r.input.dt), cfg.weights.clone(), bias_centre) })
             .collect();
         let vs = objs.iter().map(Objective::initial_vars).collect();
-        let (vs, info) = gauss_newton_multi(&objs, vs, cfg.fit_iters, cfg.tol)?;
+        let (vs, info) = gauss_newton_multi(&objs, vs, cfg.iters, cfg.tol)?;
         let geometry: Geometry = std::array::from_fn(|i| vs[0].glob[NG + i]);
         Ok(FitReport { geometry, windows: windows.clone(), info })
     };
