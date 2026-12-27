@@ -211,6 +211,68 @@ impl Pedalling {
     }
 }
 
+/// The rear travel, m, where the slow spring holds the sprung weight.
+/// Errors: `Excitation` for a shock too soft to hold it.
+fn static_sag(bike: &SimBike, rear: &RearEnd) -> Result<f64, SimError> {
+    let hold = |s: f64| {
+        let lr = leverage_ratio(bike, s).unwrap_or(3.0).max(0.5);
+        rear.spring.force_n(rear.gauge_pa, shock_stroke(bike, s).unwrap_or(s / lr), 1.0) / lr - rear.sprung_kg * G
+    };
+    let (mut a, mut b) = (0.0, bike.travel_max_m);
+    if hold(b) < 0.0 {
+        return Err(SimError::new(SimErrorKind::Excitation, "the shock can't hold the rear's weight: it sits bottomed out (more pressure)"));
+    }
+    for _ in 0..60 {
+        let m = 0.5 * (a + b);
+        if hold(m) < 0.0 {
+            a = m;
+        } else {
+            b = m;
+        }
+    }
+    Ok(0.5 * (a + b))
+}
+
+/// The travel, m, that `travel_m` (recorded at `rate_hz` with the rear end
+/// `before`) would have been with `after`'s spring and damper.
+///
+/// The wheel keeps its path and the frame every other load it had (rider,
+/// pitch, gravity), so those cancel between the two rides and need no model:
+/// the travel's change δ obeys m δ″ = F_before(s, v) − F_after(s + δ, v + δ′).
+/// So it can't show the wheel leaving the ground sooner, or the rider or
+/// the line reacting to the change. Tyres and masses must be the same.
+/// Errors: `Excitation` for fewer than two samples, a non-positive rate,
+/// another sprung mass, or a shock that can't hold its load.
+pub fn changed_travel(bike: &SimBike, before: &RearEnd, after: &RearEnd, travel_m: &[f64], rate_hz: f64) -> Result<Vec<f64>, SimError> {
+    if travel_m.len() < 2 || !(rate_hz > 0.0) {
+        return Err(SimError::new(SimErrorKind::Excitation, "a recorded ride needs at least two travel samples and a positive rate"));
+    }
+    if before.sprung_kg != after.sprung_kg {
+        return Err(SimError::new(SimErrorKind::Excitation, "a recorded ride can only be re-run with the same masses"));
+    }
+    let (x0, x1) = (shock_stroke(bike, static_sag(bike, before)?).unwrap_or(0.0), shock_stroke(bike, static_sag(bike, after)?).unwrap_or(0.0));
+    let steps = (1.0 / rate_hz / 1.0e-4).ceil().max(1.0) as usize;
+    let dt = 1.0 / rate_hz / steps as f64;
+    // the ride starts settled into the change
+    let (mut d, mut dv) = (static_sag(bike, after)? - static_sag(bike, before)?, 0.0);
+    let mut out = Vec::with_capacity(travel_m.len());
+    for pair in travel_m.windows(2) {
+        out.push((pair[0] + d).clamp(0.0, bike.travel_max_m));
+        let v = (pair[1] - pair[0]) * rate_hz;
+        for k in 0..steps {
+            let s = pair[0] + v * k as f64 * dt;
+            // semi-implicit Euler, as `ride_pedalling`
+            dv += dt * (wheel_force(bike, before, x0, s, v) - wheel_force(bike, after, x1, s + d, v + dv)) / before.sprung_kg;
+            d += dt * dv;
+        }
+        if !d.is_finite() {
+            return Err(SimError::new(SimErrorKind::Excitation, "the ride diverged"));
+        }
+    }
+    out.push((travel_m[travel_m.len() - 1] + d).clamp(0.0, bike.travel_max_m));
+    Ok(out)
+}
+
 /// Rides the rear end over `terrain` at `speed_mps` for `duration_s`,
 /// sampling the result at `rate_hz`, from rest at sag on the flat, coasting.
 /// Errors: `Excitation` for a non-positive speed, duration or rate, or a
@@ -225,24 +287,7 @@ pub fn ride_pedalling(bike: &SimBike, rear: &RearEnd, terrain: &Terrain, speed_m
         return Err(SimError::new(SimErrorKind::Excitation, "a ride needs a positive speed, duration and sample rate"));
     }
     let (ms, mu) = (rear.sprung_kg, rear.unsprung_kg.max(0.5));
-    // static sag: the wheel force holding the sprung weight (slow spring)
-    let hold = |s: f64| {
-        let lr = leverage_ratio(bike, s).unwrap_or(3.0).max(0.5);
-        rear.spring.force_n(rear.gauge_pa, shock_stroke(bike, s).unwrap_or(s / lr), 1.0) / lr - ms * G
-    };
-    let (mut a, mut b) = (0.0, bike.travel_max_m);
-    if hold(b) < 0.0 {
-        return Err(SimError::new(SimErrorKind::Excitation, "the shock can't hold the rear's weight: it sits bottomed out (more pressure)"));
-    }
-    for _ in 0..60 {
-        let m = 0.5 * (a + b);
-        if hold(m) < 0.0 {
-            a = m;
-        } else {
-            b = m;
-        }
-    }
-    let sag = 0.5 * (a + b);
+    let sag = static_sag(bike, rear)?;
     let x_sag = shock_stroke(bike, sag).unwrap_or(0.0);
     // axle height above the flat (the tyre's centre over its undeformed radius) and the frame's datum
     let squash0 = rear.tyre.deflection_under((ms + mu) * G);
@@ -366,6 +411,70 @@ mod tests {
         assert!(peak > out.sag_m + 0.02, "peak {peak} sag {}", out.sag_m);
         let last = *out.excitation.travel_m.last().unwrap();
         assert!((last - out.sag_m).abs() < 0.01, "{last}");
+    }
+
+    #[test]
+    fn changed_travel_with_nothing_changed_is_the_recorded_travel() {
+        // Arrange
+        let bike = SimBike::new(&gt_force_linkage(), &gt_force_drivetrain()).unwrap();
+        let r = rear(&bike);
+        let ridden = ride(&bike, &r, &Terrain::bumps(3, 0.08, 0.6, 2.0, 1.0), 6.0, 1.5, 500.0).unwrap().excitation.travel_m;
+
+        // Act
+        let again = changed_travel(&bike, &r, &r, &ridden, 500.0).unwrap();
+
+        // Assert
+        let off = again.iter().zip(&ridden).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max);
+        assert!(off < 1e-9, "{off}");
+    }
+
+    #[test]
+    fn changed_travel_at_rest_moves_to_the_new_sag() {
+        // Arrange: held at sag, where the fast spring about sag and the slow one agree
+        let bike = SimBike::new(&gt_force_linkage(), &gt_force_drivetrain()).unwrap();
+        let soft = rear(&bike);
+        let firm = RearEnd { gauge_pa: soft.gauge_pa * 1.13, ..soft };
+        let (s0, s1) = (static_sag(&bike, &soft).unwrap(), static_sag(&bike, &firm).unwrap());
+
+        // Act
+        let out = changed_travel(&bike, &soft, &firm, &vec![s0; 1000], 500.0).unwrap();
+
+        // Assert
+        assert!(s1 < s0 - 2e-3, "{s0} {s1}");
+        assert!(out.iter().all(|s| (s - s1).abs() < 1e-4), "{s1} {:?}", out.last());
+    }
+
+    #[test]
+    fn changed_travel_agrees_with_riding_the_same_ground_on_the_new_spring() {
+        // Arrange: rollers the wheel stays on, so both rides share its path
+        let bike = SimBike::new(&gt_force_linkage(), &gt_force_drivetrain()).unwrap();
+        let soft = rear(&bike);
+        let firm = RearEnd { gauge_pa: soft.gauge_pa * 1.13, ..soft };
+        let rollers = Terrain::bumps(6, 0.10, 3.0, 3.0, 1.0);
+        let run = |r: &RearEnd| ride(&bike, r, &rollers, 5.0, 4.0, 500.0).unwrap();
+        let (a, b) = (run(&soft), run(&firm));
+
+        // Act
+        let predicted = changed_travel(&bike, &soft, &firm, &a.excitation.travel_m, 500.0).unwrap();
+
+        // Assert: the change itself, not just the travel, to a fifth
+        assert!(a.tyre_n.iter().chain(&b.tyre_n).all(|f| *f > 0.0));
+        let rms = |x: &[f64], y: &[f64]| (x.iter().zip(y).map(|(p, q)| (p - q).powi(2)).sum::<f64>() / x.len() as f64).sqrt();
+        let (miss, change) = (rms(&predicted, &b.excitation.travel_m), rms(&a.excitation.travel_m, &b.excitation.travel_m));
+        assert!(change > 2e-3 && miss < 0.2 * change, "miss {miss} of {change}");
+    }
+
+    #[test]
+    fn changed_travel_with_another_mass_is_refused() {
+        // Arrange
+        let bike = SimBike::new(&gt_force_linkage(), &gt_force_drivetrain()).unwrap();
+        let r = rear(&bike);
+
+        // Act
+        let heavier = changed_travel(&bike, &r, &RearEnd { sprung_kg: r.sprung_kg + 5.0, ..r }, &[0.04; 10], 500.0);
+
+        // Assert
+        assert_eq!(heavier.unwrap_err().kind, SimErrorKind::Excitation);
     }
 
     #[test]

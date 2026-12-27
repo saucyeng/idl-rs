@@ -10,7 +10,7 @@ use serde::Serialize;
 use idl_rs::calibration::params::{self, mass_table, number, ParamKind, Params};
 use idl_rs::sim::dynamics::DynResult;
 use idl_rs::sim::kinematics::gear_curves;
-use idl_rs::sim::model::{BumpRun, Model, DEFAULT_COG_HEIGHT_M, DEFAULT_COG_SHARE, REAR_END_FIELDS};
+use idl_rs::sim::model::{BumpRun, Model, DEFAULT_COG_HEIGHT_M, DEFAULT_COG_SHARE, RECORDED_FIELDS, REAR_END_FIELDS};
 use idl_rs::sim::suspension::{air_spring, fit, fork_axial_share, leverage_ratio, rear_sag_travel_m, rear_wheel_force_n, shock_stroke, wheel_loads_n, AirSpring, End, SagTest, G, N_DYNAMIC, N_STATIC, PSI_PA};
 use idl_rs::sim::SimError;
 
@@ -18,6 +18,9 @@ use crate::bikelog::{effective_parameters, read_bike_file, sag_measurements, Bik
 
 /// What a bump run or a replay models, for every output that shows one.
 pub const RUN_COVERS: &str = "The rear end and the chain only, in the bike's side plane: no fork or front wheel, no frame pitch, no rider movement. The suspension drives the chain; the chain does not push back. Damping per click and tyre stiffness are placeholders until measured, and the chain's peaks are chaotic: compare differences, not absolute numbers, and never one peak.";
+
+/// What a recorded ride re-run with another shock setup leaves out.
+pub const CHANGED_COVERS: &str = "With a changed shock, the wheel keeps the path it had and the frame every other load: the rider, the line and the speed don't react, and the wheel doesn't leave the ground sooner or later.";
 
 /// What the sag calculation models.
 pub const SAG_COVERS: &str = "Static air springs and weight only, fork and shock: no friction, no damping, no movement. A coil spring rate is not used.";
@@ -121,6 +124,11 @@ impl SavedBike {
         self.with(set, REAR_END_FIELDS, |p| Ok(self.model.rear_end(p)?.0))
     }
 
+    /// This bike with `set` on top, for a recorded ride re-run with it.
+    pub fn with_recorded_values(&self, set: &Params) -> Result<SavedBike, SimulateError> {
+        self.with(set, RECORDED_FIELDS, |p| Ok(self.model.rear_end(p)?.0))
+    }
+
     /// This bike with `set` on top, for its static sag.
     pub fn with_sag_values(&self, set: &Params) -> Result<SavedBike, SimulateError> {
         self.with(set, SAG_FIELDS, |p| Ok(Springs::new(&self.model, p, &mut Vec::new())))
@@ -215,9 +223,19 @@ pub fn bump_metrics(run: &BumpRun) -> Vec<Metric> {
     out
 }
 
-/// The numbers a replayed stretch is summed up by.
-pub fn replay_metrics(chain: &DynResult) -> Vec<Metric> {
-    chain_metrics(chain).to_vec()
+/// The numbers a recorded stretch is summed up by: the travel it moved
+/// through, m, and the chain on it.
+pub fn replay_metrics(travel_m: &[f64], chain: &DynResult) -> Vec<Metric> {
+    let mut sorted = travel_m.to_vec();
+    sorted.sort_by(f64::total_cmp);
+    let at = |share: f64| sorted.get(((sorted.len().max(1) - 1) as f64 * share).round() as usize).map(|s| s * 1000.0);
+    let mut out = vec![
+        metric("Rear wheel travel, mean", "mm", travel_m.iter().sum::<f64>() / travel_m.len() as f64 * 1000.0),
+        metric("Rear wheel travel, 95th percentile", "mm", at(0.95)),
+        metric("Rear wheel travel, peak", "mm", at(1.0)),
+    ];
+    out.extend(chain_metrics(chain));
+    out
 }
 
 /// One gear's kinematics at even steps of travel.
@@ -599,6 +617,22 @@ mod tests {
         assert!(same.unwrap_err().message.contains("changes nothing"));
         assert!(unread.unwrap_err().message.contains("wheels.rear.hub_kg"));
         assert!(negative.unwrap_err().message.contains("0 or more"));
+    }
+
+    #[test]
+    fn a_recorded_what_if_takes_the_shock_but_not_a_mass_or_a_tyre() {
+        // Arrange
+        let bike = saved(&[("shock.psi", json!(190))]);
+
+        // Act
+        let shock = bike.with_recorded_values(&params_of(&[("shock.psi", json!(215))]));
+        let mass = bike.with_recorded_values(&params_of(&[("rider.mass_kg", json!(90))]));
+        let tyre = bike.with_recorded_values(&params_of(&[("rear_tyre.psi", json!(20))]));
+
+        // Assert
+        assert_eq!(shock.unwrap().params["shock.psi"], json!(215));
+        assert!(mass.unwrap_err().message.contains("does not use rider.mass_kg"));
+        assert!(tyre.unwrap_err().message.contains("does not use rear_tyre.psi"));
     }
 
     #[test]

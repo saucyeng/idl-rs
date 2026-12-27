@@ -2,9 +2,9 @@
 //! what-if (`--set`) or another bike (`--versus`).
 
 use clap::ArgMatches;
-use idl_library::simulate::{bump_metrics, gear_table, replay_metrics, sag_metrics, suspension, Metric, SavedBike, SimulateError, SimulateErrorKind, KINEMATICS_COVERS, RUN_COVERS, SAG_COVERS, SAG_FIELDS};
+use idl_library::simulate::{bump_metrics, gear_table, replay_metrics, sag_metrics, suspension, Metric, SavedBike, SimulateError, SimulateErrorKind, CHANGED_COVERS, KINEMATICS_COVERS, RUN_COVERS, SAG_COVERS, SAG_FIELDS};
 use idl_rs::sim::excite::BumpTrain;
-use idl_rs::sim::model::{BumpRide, REAR_END_FIELDS};
+use idl_rs::sim::model::{BumpRide, RECORDED_FIELDS, REAR_END_FIELDS};
 use idl_rs::time::now_ms;
 use serde_json::{json, Value};
 
@@ -150,32 +150,41 @@ fn cog(m: &ArgMatches) -> Result<Option<u32>, CliError> {
 /// `sim run` — bumps, or a stretch of a recorded ride.
 pub fn run(ctx: &Ctx, m: &ArgMatches) -> Result<VerbOutput, CliError> {
     let set = changes(m, "set")?;
-    let at_ms = opt_integer(m, "at").unwrap_or_else(now_ms);
     let cog = cog(m)?;
     if let Some(session_id) = opt_text(m, "session") {
-        if !set.is_empty() {
-            return Err(CliError::usage("--set can't change a replay: the suspension moves as it was recorded, whatever the setup. Ride bumps instead, or compare a bike with another linkage or drivetrain with --versus"));
+        if !set.is_empty() && opt_text(m, "versus").is_some() {
+            return Err(CliError::usage("a recorded ride takes --set (its shock changed) or --versus (another bike's chain), not both"));
         }
         let (Some(from), Some(to)) = (opt_integer(m, "from-ms"), opt_integer(m, "to-ms")) else {
             return Err(CliError::usage("--session needs --from-ms and --to-ms, at most 120 s apart"));
         };
-        let bikes = bikes(ctx, m, at_ms, |b| Ok(b.clone()), false)?;
         let cutoff = idl_rs::sim::replay::DEFAULT_CUTOFF_HZ;
         let r = idl_library::replay::replay(ctx.data_dir()?, &session_id, from as f64 / 1000.0, to as f64 / 1000.0, cutoff, true, &mut |phase| eprintln!("{phase}"))?;
+        // the setup it was ridden with, unless told
+        let at_ms = opt_integer(m, "at").unwrap_or(r.start_ms);
+        let bikes = bikes(ctx, m, at_ms, |b| b.with_recorded_values(&set), !set.is_empty())?;
         let outcomes = bikes
             .iter()
             .map(|b| {
-                let (_, chain) = b.model.run_recorded(b.gear(cog)?, &r.excitation, &mut |_| {})?;
-                Ok(Outcome::new(b, replay_metrics(&chain), Vec::new(), &[], json!({ "cog_teeth": b.model.bike.drivetrain.cassette_teeth[chain.gear] })))
+                let (excitation, assumed, fields) = if b.set.is_empty() {
+                    (r.excitation.clone(), Vec::new(), &[][..])
+                } else {
+                    let (rear, assumed) = b.model.rear_end(&b.params)?;
+                    (b.model.change_recorded(&bikes[0].model.rear_end(&bikes[0].params)?.0, &rear, &r.excitation)?, assumed, RECORDED_FIELDS)
+                };
+                let (ridden, chain) = b.model.run_recorded(b.gear(cog)?, &excitation, &mut |_| {})?;
+                Ok(Outcome::new(b, replay_metrics(&ridden.travel_m, &chain), assumed, fields, json!({ "cog_teeth": b.model.bike.drivetrain.cassette_teeth[chain.gear] })))
             })
             .collect::<Result<Vec<_>, CliError>>()?;
         let note = format!("  mean speed {:.1} km/h; {:.0} % of the stretch's travel was not solved and is bridged", r.mean_speed_mps * 3.6, r.unsolved * 100.0);
+        let covers = if set.is_empty() { RUN_COVERS.to_string() } else { format!("{RUN_COVERS} {CHANGED_COVERS}") };
         let input = json!({ "session_id": session_id, "from_ms": from, "to_ms": to, "mean_speed_mps": r.mean_speed_mps, "travel_unsolved": r.unsolved });
-        return Ok(report(RUN_COVERS, input, &outcomes, note));
+        return Ok(report(&covers, input, &outcomes, note));
     }
     if opt_integer(m, "from-ms").is_some() || opt_integer(m, "to-ms").is_some() {
         return Err(CliError::usage("--from-ms and --to-ms cut a ride: give --session"));
     }
+    let at_ms = opt_integer(m, "at").unwrap_or_else(now_ms);
     let value = |name: &str| opt_integer(m, name).unwrap_or(0) as f64;
     let train = BumpTrain {
         speed_mps: value("speed-kmh") / 3.6,
@@ -259,12 +268,12 @@ mod tests {
 
         // Act
         let fork = sim(&root, &["run", "gt", "--set", "fork.psi=80"]).err().unwrap();
-        let replayed = sim(&root, &["run", "gt", "--session", "s", "--from-ms", "0", "--to-ms", "9", "--set", "shock.psi=215"]).err().unwrap();
+        let both = sim(&root, &["run", "gt", "--session", "s", "--from-ms", "0", "--to-ms", "9", "--set", "shock.psi=215", "--versus", "idler"]).err().unwrap();
         let drawn = sim(&root, &["kinematics", "gt", "--set", "shock.psi=215"]).err().unwrap();
 
         // Assert
         assert!(fork.contains("does not use fork.psi"), "{fork}");
-        assert!(replayed.contains("can't change a replay"), "{replayed}");
+        assert!(both.contains("not both"), "{both}");
         assert!(drawn.contains("--set"), "{drawn}");
         std::fs::remove_dir_all(&root).unwrap();
     }

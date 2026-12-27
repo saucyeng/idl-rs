@@ -526,7 +526,7 @@ Work out a bike's static sag and spring forces, fork and shock, beside its logge
 | --- | --- | --- |
 | `--set` | text | A what-if setup value as `key=value` in the bike log's own keys, e.g. `shock.psi=210`; repeat for several. The answer compares it with the bike as it is. A value the model does not use is an error |
 | `--versus` | text | Compare with this bike, e.g. a variant with another linkage or drivetrain |
-| `--at` | integer | The bike's setup as of this Unix epoch millisecond; default now |
+| `--at` | integer | The bike's setup as of this Unix epoch millisecond; default now, or the ride's start with `--session` |
 | `--data-dir` | path | Data directory root (contract C4 §1's <data>); defaults to $IDL1_DATA_DIR |
 | `--json` | switch | Emit the result as JSON on stdout (schema_version 1); errors become typed JSON on stderr |
 
@@ -552,7 +552,7 @@ Calls `idl_library::simulate::gear_table`; `--json` emits `SimReport`.
 
 ### `idl-rs sim run <bike_id>`
 
-Ride a bike's rear end over bumps, or its chain over a recorded stretch, and sum up what the suspension and chain did.
+Ride a bike's rear end over bumps, or over a recorded stretch with its shock as it was or changed, and sum up what the suspension and chain did.
 
 | Argument | Type | Required | Meaning |
 | --- | --- | --- | --- |
@@ -562,7 +562,7 @@ Ride a bike's rear end over bumps, or its chain over a recorded stretch, and sum
 | --- | --- | --- |
 | `--set` | text | A what-if setup value as `key=value` in the bike log's own keys, e.g. `shock.psi=210`; repeat for several. The answer compares it with the bike as it is. A value the model does not use is an error |
 | `--versus` | text | Compare with this bike, e.g. a variant with another linkage or drivetrain |
-| `--at` | integer | The bike's setup as of this Unix epoch millisecond; default now |
+| `--at` | integer | The bike's setup as of this Unix epoch millisecond; default now, or the ride's start with `--session` |
 | `--cog` | integer | The gear, as the cog's teeth; default the middle of the cassette |
 | `--bump-height-mm` | integer | Each bump's height, mm; negative for a step down (default `80`) |
 | `--bump-length-mm` | integer | Each bump's length along the trail, mm (default `600`) |
@@ -571,13 +571,13 @@ Ride a bike's rear end over bumps, or its chain over a recorded stretch, and sum
 | `--speed-kmh` | integer | Ground speed, km/h (default `22`) |
 | `--pedal-nm` | integer | Mean crank torque, N m; 0 coasts (default `0`) |
 | `--cadence-rpm` | integer | Cadence while pedalling, rpm (default `80`) |
-| `--session` | text | Replay a stretch of this ride instead of bumps: its recorded motion drives the chain, so no setup value can be changed (`--set` is an error) |
+| `--session` | text | Replay a stretch of this ride instead of bumps: its recorded motion drives the chain, and `--set` re-runs its rear travel with another shock setup |
 | `--from-ms` | integer | Start of the stretch, ms from the ride's first sample |
 | `--to-ms` | integer | End of the stretch, at most 120 s later |
 | `--data-dir` | path | Data directory root (contract C4 §1's <data>); defaults to $IDL1_DATA_DIR |
 | `--json` | switch | Emit the result as JSON on stdout (schema_version 1); errors become typed JSON on stderr |
 
-Calls `idl_rs::sim::model::Model::run_bumps + run_recorded`; `--json` emits `SimReport`.
+Calls `idl_rs::sim::model::Model::run_bumps + change_recorded + run_recorded`; `--json` emits `SimReport`.
 
 ## `catalog`
 

@@ -245,14 +245,15 @@ and can undo everything you add.
 store what you expect in a number a ride can measure:
 
 ```
-idl-rs sim run gt-force --set shock.psi=205                       # now against the change, and what the model leaves out
+idl-rs sim run gt-force --set shock.psi=205 --session <id> --from-ms <lap start> --to-ms <lap end>   # that lap, as ridden and with the change
 idl-rs bike note gt-force --text "+15 psi shock" --change shock.psi=205 --device agent --json   # gives entry_id
 idl-rs bike predict gt-force <entry_id> --metric "max([Rear travel (mm)])" --expect-change -5 --plus-minus 3 \
-  --baseline <session_id> --model "sim run gt-force --set shock.psi=205"
+  --baseline <session_id> --model "sim run gt-force --set shock.psi=205 --session <id> --from-ms A --to-ms B"
 idl-rs bike check gt-force <prediction_id>                        # after the next ride
 ```
 
-The metric is any workbook expression that gives one number per lap. `sim`
+Without `--session` the change rides a train of bumps instead. The metric is
+any workbook expression that gives one number per lap. `sim`
 models the rear end and the chain, not the fork or the rider: read its
 "assumed" and "not used" lines and make `--plus-minus` wide enough for them.
 "Not distinguishable" means the laps can't tell; ask for more laps, not a

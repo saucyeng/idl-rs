@@ -347,7 +347,7 @@ const SIM_SET_FLAG: Flag = Flag {
     help: "A what-if setup value as `key=value` in the bike log's own keys, e.g. `shock.psi=210`; repeat for several. The answer compares it with the bike as it is. A value the model does not use is an error",
 };
 
-const SIM_AT_FLAG: Flag = Flag::value("at", ValueKind::Integer, "The bike's setup as of this Unix epoch millisecond; default now");
+const SIM_AT_FLAG: Flag = Flag::value("at", ValueKind::Integer, "The bike's setup as of this Unix epoch millisecond; default now, or the ride's start with `--session`");
 
 const SIM_VERSUS_FLAG: Flag = Flag::value("versus", ValueKind::Text, "Compare with this bike, e.g. a variant with another linkage or drivetrain");
 
@@ -1105,13 +1105,13 @@ pub const COMMANDS: &[CommandRow] = &[
             integer_or("speed-kmh", "22", "Ground speed, km/h"),
             integer_or("pedal-nm", "0", "Mean crank torque, N m; 0 coasts"),
             integer_or("cadence-rpm", "80", "Cadence while pedalling, rpm"),
-            Flag::value("session", ValueKind::Text, "Replay a stretch of this ride instead of bumps: its recorded motion drives the chain, so no setup value can be changed (`--set` is an error)"),
+            Flag::value("session", ValueKind::Text, "Replay a stretch of this ride instead of bumps: its recorded motion drives the chain, and `--set` re-runs its rear travel with another shock setup"),
             Flag::value("from-ms", ValueKind::Integer, "Start of the stretch, ms from the ride's first sample"),
             Flag::value("to-ms", ValueKind::Integer, "End of the stretch, at most 120 s later"),
         ],
-        core_fn: "idl_rs::sim::model::Model::run_bumps + run_recorded",
+        core_fn: "idl_rs::sim::model::Model::run_bumps + change_recorded + run_recorded",
         json_shape: Some("SimReport"),
-        help: "Ride a bike's rear end over bumps, or its chain over a recorded stretch, and sum up what the suspension and chain did",
+        help: "Ride a bike's rear end over bumps, or over a recorded stretch with its shock as it was or changed, and sum up what the suspension and chain did",
         tier: Tier::Occasional,
         status: Status::Current,
         data_dir: true,
