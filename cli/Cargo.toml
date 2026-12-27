@@ -9,6 +9,10 @@ readme = "README.md"
 keywords = ["telemetry", "datalogger", "parquet", "imu", "cli"]
 categories = ["command-line-utilities", "science"]
 
+[lib]
+name = "idl_rs_cli"
+path = "src/lib.rs"
+
 [[bin]]
 name = "idl-rs"
 path = "src/main.rs"

@@ -674,8 +674,8 @@ fn hex(bytes: &[u8]) -> String {
 /// The canonical bytes the session identity and the header CRC are taken
 /// over: the configuration and the generator version, compact JSON.
 ///
-/// `serde_json`'s map is ordered, so this string is stable for a given
-/// configuration; including [`SYNTH_VERSION`] means a generator change gives
+/// Its keys are sorted, so this string is stable for a given configuration in
+/// every build (`preserve_order` or not); including [`SYNTH_VERSION`] means a generator change gives
 /// the session a new identity rather than silently reusing the old one.
 ///
 /// # Panics
@@ -684,11 +684,12 @@ fn hex(bytes: &[u8]) -> String {
 /// `f64`, and the only two `f64` fields are rejected by
 /// [`SynthConfig::validate`], which every caller runs first.
 fn identity_bytes(config: &SynthConfig) -> Vec<u8> {
-    let value = serde_json::json!({
+    let mut value = serde_json::json!({
         "generator": "idl-rs session synth",
         "generator_version": SYNTH_VERSION,
         "config": config,
     });
+    value.sort_all_objects();
     serde_json::to_string(&value).expect("SynthConfig serialises").into_bytes()
 }
 
