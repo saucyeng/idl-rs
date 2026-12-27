@@ -11,6 +11,7 @@ use super::nav::{GpsFix, NavSpec, NavStart, NavWindow};
 use super::objective::{Ctx, Objective, Spec, Vars, Weights, NG};
 use super::pipeline::{airtime_score, bike_axes, first_start, gps_latency, gps_on_grid, moving, pick_windows, rotation_score, window, Ride};
 use super::so3spline::rotation;
+use super::setup;
 use super::setup::{geometry, with_geometry, Geometry};
 use super::solve::{gauss_newton, gauss_newton_multi, latents, warm_start, SolveError, SolveInfo};
 
@@ -32,6 +33,9 @@ pub struct Config {
     pub fit_air_windows: usize,
     /// Bike-fit windows chosen for frame rotation (the lever-arm terms).
     pub fit_busy_windows: usize,
+    /// Gauss-Newton iteration cap for each side's bike fit (the shared geometry takes longer
+    /// than a window solve).
+    pub fit_iters: usize,
     /// Gauss-Newton iteration cap, per solve.
     pub iters: usize,
     /// Stop when an iteration gains less loss than this.
@@ -71,6 +75,7 @@ impl Default for Config {
             fit_window_s: 15.0, // 30 s windows held ~170 MB of normal matrix each
             fit_air_windows: 2,
             fit_busy_windows: 2,
+            fit_iters: 60,
             iters: 20,
             tol: 1.0,
             air_anchor: true,
@@ -111,6 +116,11 @@ pub struct FitReport {
 /// from the ride's most informative windows: some with the most airtime,
 /// the rest with the most frame rotation, all solved together with shared
 /// geometry and biases. `exclude`: grid ranges not to fit on (e.g. held out).
+///
+/// Which fork leg carries the pod is not recorded, and a fit started with the
+/// steering axis on the wrong side of the pod can settle there at a higher
+/// loss instead of crossing over. So it fits from `bike` and from its
+/// [`setup::other_side`], and keeps the lower loss.
 pub fn fit_bike(r: &Ride, bike: &Bike<f64>, bias_centre: [f64; NG], cfg: &Config, exclude: &[(usize, usize)]) -> Result<FitReport, SolveError> {
     let n = (cfg.fit_window_s * r.rate()) as usize;
     let mut windows = if cfg.fit_air_windows > 0 { pick_windows(&airtime_score(r), n, cfg.fit_air_windows, exclude) } else { Vec::new() };
@@ -118,14 +128,28 @@ pub fn fit_bike(r: &Ride, bike: &Bike<f64>, bias_centre: [f64; NG], cfg: &Config
     windows.extend(pick_windows(&rotation_score(r), n, cfg.fit_busy_windows + cfg.fit_air_windows - windows.len(), &taken));
     windows.sort();
     let inner = (cfg.threads / windows.len().max(1)).max(1);
-    let objs: Vec<Objective> = windows
-        .iter()
-        .map(|&(a, b)| Objective { threads: inner, ..Objective::fitting(bike.clone(), window(r, a, b, cfg.air_anchor), Spec::standard(b - a, r.input.dt), cfg.weights.clone(), bias_centre) })
-        .collect();
-    let vs = objs.iter().map(Objective::initial_vars).collect();
-    let (vs, info) = gauss_newton_multi(&objs, vs, cfg.iters, cfg.tol)?;
-    let geometry: Geometry = std::array::from_fn(|i| vs[0].glob[NG + i]);
-    Ok(FitReport { geometry, windows, info })
+    let fit_from = |start: &Bike<f64>| -> Result<FitReport, SolveError> {
+        let objs: Vec<Objective> = windows
+            .iter()
+            .map(|&(a, b)| Objective { threads: inner, ..Objective::fitting(start.clone(), window(r, a, b, cfg.air_anchor), Spec::standard(b - a, r.input.dt), cfg.weights.clone(), bias_centre) })
+            .collect();
+        let vs = objs.iter().map(Objective::initial_vars).collect();
+        let (vs, info) = gauss_newton_multi(&objs, vs, cfg.fit_iters, cfg.tol)?;
+        let geometry: Geometry = std::array::from_fn(|i| vs[0].glob[NG + i]);
+        Ok(FitReport { geometry, windows: windows.clone(), info })
+    };
+    // one after the other: each holds every fit window's normal matrix
+    better_fit(fit_from(bike), fit_from(&setup::other_side(bike)))
+}
+
+/// The fit with the lower final loss, or the one that solved; the first's error if neither did.
+fn better_fit(a: Result<FitReport, SolveError>, b: Result<FitReport, SolveError>) -> Result<FitReport, SolveError> {
+    let loss = |r: &FitReport| r.info.loss.last().copied().unwrap_or(f64::INFINITY);
+    match (a, b) {
+        (Ok(a), Ok(b)) => Ok(if loss(&b) < loss(&a) { b } else { a }),
+        (Err(_), Ok(b)) => Ok(b),
+        (a, _) => a,
+    }
 }
 
 /// The estimate over a ride: latents per grid sample (NaN where not solved:
@@ -909,6 +933,83 @@ mod tests {
         assert_eq!(covered[2000..2350], mov[2000..2350]);
         let kept: usize = p.iter().map(|&(_, _, ks, ke)| ke - ks).sum();
         assert_eq!(kept, 1000 + 350);
+    }
+
+    /// `n` samples at `dt` s of a ride on `bike`, read by its pods without noise: the bars, both
+    /// ends and the chassis each move as a sine. The bars move little (0.02 rad), so a fit from
+    /// the wrong side alone stays there.
+    fn exact_ride(bike: &Bike<f64>, n: usize, dt: f64) -> Ride {
+        use crate::estimate::physics::readings::{pod_readings, Sample};
+        use crate::estimate::run::{EstimatorInput, ImuSeries};
+        let sine = |t: f64, amp: f64, hz: f64, phase: f64| {
+            let w = std::f64::consts::TAU * hz;
+            let (s, c) = (w * t + phase).sin_cos();
+            [amp * s, amp * w * c, -amp * w * w * s]
+        };
+        let bike_h = bike.map(num_dual::HyperDual::from_re);
+        let mut pods: [ImuSeries; 3] = std::array::from_fn(|_| ImuSeries { gyro: Vec::new(), accel: Vec::new() });
+        for i in 0..n {
+            let t = i as f64 * dt;
+            let (mut q, mut qd, mut qdd) = ([0.0; NL], [0.0; NL], [0.0; NL]);
+            for (lat, mean, [x, v, a]) in [(D, 0.07, sine(t, 0.03, 1.7, 0.3)), (S, 0.06, sine(t, 0.03, 2.1, 1.1)), (PSI, 0.0, sine(t, 0.02, 1.3, 0.7))] {
+                (q[lat], qd[lat], qdd[lat]) = (mean + x, v, a);
+            }
+            // rate and angular acceleration about each axis: a sine and its derivative
+            let w: [[f64; 3]; 3] = [sine(t, 1.5, 1.1, 0.2), sine(t, 2.0, 2.3, 0.9), sine(t, 1.2, 0.9, 2.0)];
+            let f_meas = bike.up.scale(9.8 + sine(t, 4.0, 1.9, 0.0)[0]) + bike.fwd.scale(sine(t, 2.0, 0.7, 0.5)[0]);
+            let s = Sample { q, qd, qdd, w0: V3(w.map(|x| x[0])), a0: V3(w.map(|x| x[1])), f_meas };
+            let r = pod_readings(&bike_h, &s);
+            let v = |k: usize| nalgebra::Vector3::new(r[k], r[k + 1], r[k + 2]);
+            pods[0].gyro.push(v(0));
+            pods[0].accel.push(nalgebra::Vector3::from(f_meas.0));
+            pods[1].gyro.push(v(3));
+            pods[1].accel.push(v(6));
+            pods[2].gyro.push(v(9));
+            pods[2].accel.push(v(12));
+        }
+        let [imu0, imu1, imu2] = pods;
+        Ride {
+            input: EstimatorInput { dt, t0_s: 0.0, imu0, imu1: Some(imu1), imu2: Some(imu2), gps: Vec::new() },
+            grid_us: (0..n).map(|i| (i as f64 * dt * 1e6).round() as i64).collect(),
+            clip: std::array::from_fn(|_| vec![false; n]),
+        }
+    }
+
+    #[test]
+    fn fit_bike_pod_on_either_leg_finds_its_side_from_either_start() {
+        // Arrange: the test bike's pod 60 mm to one side of the steering axis, and to the other
+        let doc: serde_json::Value = serde_json::from_str(include_str!("../../../tests/fixtures/physics_window.json")).unwrap();
+        let mut right = crate::estimate::physics::fixture::bike(&doc["bike"]);
+        let lat = right.steer_axis.cross(right.fwd).unit();
+        right.steer_point = right.fork_lever + lat.scale(0.06);
+        let left = setup::other_side(&right);
+        let beside = |g: &Geometry| (right.fork_lever - V3([g[0], g[1], g[2]])).dot(lat);
+        let cfg = Config { fit_window_s: 1.0, fit_air_windows: 0, fit_busy_windows: 1, threads: 1, ..Config::default() };
+
+        for (truth, want_m) in [(&left, 0.06), (&right, -0.06)] {
+            let ride = exact_ride(truth, 440, 1.0 / 400.0);
+
+            // Act: the default start is on the right
+            let rep = fit_bike(&ride, &right, [0.0; NG], &cfg, &[]).expect("fits");
+
+            // Assert
+            let got = beside(&rep.geometry);
+            assert!((got - want_m).abs() < 0.01, "pod {:.1} mm left of the axis, truth {:.1}", got * 1e3, want_m * 1e3);
+        }
+    }
+
+    #[test]
+    fn better_fit_two_reports_keeps_the_lower_loss_and_a_lone_success() {
+        // Arrange
+        let rep = |x: f64, loss: f64| Ok(FitReport { geometry: [x; 5], windows: vec![], info: SolveInfo { loss: vec![9.0, loss], iterations: 1, converged: true, seconds: [0.0; 3] } });
+        let failed = || Err(SolveError::NotPositiveDefinite { row: 0 });
+
+        // Act
+        let kept = [better_fit(rep(1.0, 5.0), rep(2.0, 4.0)), better_fit(rep(1.0, 4.0), rep(2.0, 5.0)), better_fit(failed(), rep(2.0, 5.0)), better_fit(rep(1.0, 5.0), failed())];
+
+        // Assert
+        assert_eq!(kept.map(|k| k.expect("one solved").geometry[0]), [2.0, 1.0, 2.0, 1.0]);
+        assert!(better_fit(failed(), failed()).is_err());
     }
 }
 

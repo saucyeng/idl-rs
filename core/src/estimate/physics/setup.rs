@@ -8,7 +8,8 @@ use super::la::{quat_to_mat, V3};
 use crate::calibration::bike::CalibrationFit;
 use crate::calibration::linkage::{Linkage, PhysicsFit};
 
-/// Default distance of the fork pod beside the steering axis before a fit, m (a guess).
+/// Default distance of the fork pod beside the steering axis before a fit, m (a guess, and so is
+/// the side: this puts the pod on the rider's right; [`other_side`] gives the left).
 pub const STEER_OFFSET_M: f64 = 0.06;
 /// Default crown-to-fork-pod length at top-out before a fit, m (a guess).
 pub const BEND_LEN_M: f64 = 0.45;
@@ -83,6 +84,16 @@ pub fn bike(cal: &CalibrationFit, linkage: Option<&Linkage>, fit: Option<&Physic
 pub fn geometry(b: &Bike<f64>) -> Geometry {
     let p = b.steer_point.0;
     [p[0], p[1], p[2], b.bend_len, b.link_scale]
+}
+
+/// `b` with its fork pod as far to the other side of the steering axis: the
+/// axis mirrored through the pod, across the bike.
+pub fn other_side(b: &Bike<f64>) -> Bike<f64> {
+    let lat = b.steer_axis.cross(b.fwd).unit();
+    let beside = (b.steer_point - b.fork_lever).dot(lat);
+    let mut out = b.clone();
+    out.steer_point = b.steer_point - lat.scale(2.0 * beside);
+    out
 }
 
 /// `b` with geometry `g`.
