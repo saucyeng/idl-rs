@@ -17,16 +17,17 @@ This folder is now the **reference**; the engine runs a Rust port of it
 (`core/src/estimate/physics/`, documented in `core/src/estimate/README.md`
 §"The physics estimator"), held equal to it by golden tests. The port runs
 whole sessions from the CLI (`idl-rs session estimate-physics`) and stores
-its channels in the library; the app does not show them yet. Networks and
+its channels in the library; the app does not show them yet. A first network
+is in [`net/`](net/README.md). Networks beyond it and
 the dynamics layer (loads, tyres, rider) are not started: the dynamics layer
 is planned in idl1-app's whole-bike sim loop spec (§5.2).
 
 ### The structure, in plain words
 
-Despite the folder name, **nothing here is trained yet**: there is no neural
-network. What runs today is *fitting*, closer to a least-squares curve fit
-than to machine learning. PyTorch is used because it computes exact
-derivatives of any formula automatically and runs on the GPU. The pieces:
+**The estimator itself is not trained**: it has no neural network (the one in
+[`net/`](net/README.md) is separate). What runs today is *fitting*, closer to a
+least-squares curve fit than to machine learning. PyTorch is used because it
+computes exact derivatives of any formula automatically and runs on the GPU. The pieces:
 
 1. **A physics model of the bike** (`idlml/bike/`). Give it a guess of the
    unknowns over time (front and rear travel, steer, fork bending, flex), plus
@@ -328,6 +329,7 @@ ml/
                 pod_lag.py (one-off real-data checks); profile_gn.py,
                 bench_solve.py, band.py, try_compile.py, explain_compile.py (speed)
   explore/      throwaway analysis (moto swingarm hinge test)
+  net/          a travel network trained on simulated rides (its own README)
   tools/        linkage.html: click a bike's pivots on a side photo, export the 4-bar
   tests/        kinematics vs brute-force world motion, solver vs reference
 ```
