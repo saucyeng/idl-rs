@@ -6,3 +6,7 @@ scipy>=1.18
 pyarrow>=25
 matplotlib>=3.11
 pytest
+# net/export.py only
+onnx
+onnxscript
+onnxruntime
