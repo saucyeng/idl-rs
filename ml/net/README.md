@@ -57,12 +57,15 @@ python experiments/net_flex_trace.py runs/net/load.pt # what misleads the front
 | replayed Beacon, calibration errors | 14.2 / 4.5 | 14.1 / 6.7 | 12.8 / 5.2 |
 | **real Beacon, median of 25 jumps (truth ~0)** | 5.8 / 14.0 | 19.3 / 10.3 | **40.6 / 17.4** |
 
-- **The real jumps decide it.** `blind` was never told that wheels hang at full
-  extension in free fall, and it reads 40 mm of front travel there: something on
-  the real bike that the simulated rides lack. `load` halves that only because
-  its training rides empty in the air, so its number is partly taught. The
-  solver ran without its airtime anchor, but its bike fit was made on this ride
-  with the anchor on.
+- **The front reads high in real jumps, for two reasons as far as we can tell.**
+  `blind` was never told that wheels hang at full extension in free fall. On the
+  same jumps simulated with exact geometry it already reads 23 mm (`load` 13):
+  when the evidence is thin it leans toward average travel. The rest, about 18 mm
+  (`load` 6), is what a fork pod 1 to 2.5 cm off along the steer axis would add
+  (`experiments/net_air_offset.py`), and the calibration's own spread is 1 to
+  3 cm. That is a fit, not a proof: a tape measurement would settle it. The solver
+  ran without its airtime anchor, but its bike fit was made on this ride with the
+  anchor on.
 - **The solver is the better instrument when the bike's geometry is right.** The
   network draws level or ahead when calibration is off by what two real
   calibrations disagree by, because it trained on such errors; the row above it
@@ -85,6 +88,6 @@ so use fp16. Not yet timed on an NPU.
 
 ## Next
 
-Find what the real bike does in the air that the simulated one does not. The
-clue is `blind`'s error, which can be measured on any ride with jumps. Then more
-rides' frame motion, and other bikes' geometry in training.
+Measure the fork pod's place along the fork, then score the jumps again. In
+training, vary that place by centimetres (it is 4 mm now) so the uncertainty
+owns up to it. Then more rides' frame motion, and other bikes' geometry.
